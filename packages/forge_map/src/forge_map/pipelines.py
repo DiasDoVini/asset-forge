@@ -13,6 +13,7 @@ Each version writes:
     heightmap.png     texture  — 16-bit heights (0 = lowest, 65535 = highest)
     terrain.glb       part     — terrain mesh with the baked albedo
     scatter.json      part     — the scatter instances
+    nav.png           part     — navigation overlay (walkable / blocked / water, semi-transparent, see nav.py)
     textures/*.png    texture  — material textures (AI or picked), when there are any
     report.json/.md   report   — validators (generic + genre rules)
 """
@@ -31,6 +32,7 @@ from forge_core.i18n import tr
 from forge_core.pipeline import Context
 
 from . import doc as docmod
+from . import nav
 from .assets import AssetResolver
 from .build import build
 from .materials import hex_rgb, rgb_hex
@@ -79,6 +81,8 @@ def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, label
     ctx.progress(0.75, tr("terrain mesh"))
     (out / "map.json").write_text(d.to_json(), encoding="utf-8")
     top.save(out / "topdown.png")
+    walk = nav.walkable(b)
+    nav.nav_image(b, top.size).save(out / "nav.png")
     base.save(out / "base.png")
     rows, cols = b.grid.shape
     h16, top_m = height16(b, rows, cols)
@@ -95,6 +99,7 @@ def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, label
              OutputFile(out / "heightmap.png", "texture", "image/png"),
              OutputFile(out / "terrain.glb", "part", "model/gltf-binary"),
              OutputFile(out / "scatter.json", "part", "application/json"),
+             OutputFile(out / "nav.png", "part", "image/png"),
              OutputFile(out / "report.json", "report", "application/json"),
              OutputFile(out / "report.md", "report", "text/markdown")]
     tex = out / "textures"
@@ -104,7 +109,7 @@ def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, label
     ex = ctx.meta.setdefault("extra", {})
     ex["map"] = {"size": list(d.size), "template": d.template, "theme": d.theme_preset, "objects": len(d.objects),
                  "scatter": len(b.instances), "materials": len(d.materials), "max_height_m": round(top_m, 2),
-                 "base_size": list(base.size)}
+                 "base_size": list(base.size), "nav": nav.stats(b, walk)}
     ex["validation"] = rep.summary()
     ctx.log(tr("map: {objects} objects, {scatter} scattered, report {status}", objects=len(d.objects),
                scatter=len(b.instances), status=tr("OK") if rep.ok else tr("with errors")))

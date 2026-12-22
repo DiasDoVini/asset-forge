@@ -25,6 +25,8 @@ def _built(ctx: ExportContext) -> Built:
 class EngineParams(ExportParams):
     include_scatter: bool = Field(True, description="also place the scatter instances (trees, rocks, lamps...)")
     topdown_size: int = Field(2048, ge=256, le=8192, description="side of the top-down picture in the package")
+    include_nav: bool = Field(True, description="navigation: nav.png overlay, a navmesh setup to bake in the engine and "
+                                                "colliders/obstacles on blocking objects")
 
 
 class GodotExport(Exporter):
@@ -39,7 +41,8 @@ class GodotExport(Exporter):
         from .engines import godot
 
         b = _built(ctx)
-        return godot.export(b, ctx.out_dir, render(b, RenderOptions(size=p.topdown_size)), p.include_scatter)
+        return godot.export(b, ctx.out_dir, render(b, RenderOptions(size=p.topdown_size)), p.include_scatter,
+                          include_nav=p.include_nav)
 
 
 class UnityExport(Exporter):
@@ -54,7 +57,8 @@ class UnityExport(Exporter):
         from .engines import unity
 
         b = _built(ctx)
-        return unity.export(b, ctx.out_dir, render(b, RenderOptions(size=p.topdown_size)), p.include_scatter)
+        return unity.export(b, ctx.out_dir, render(b, RenderOptions(size=p.topdown_size)), p.include_scatter,
+                          include_nav=p.include_nav)
 
 
 class UnrealExport(Exporter):
@@ -69,7 +73,8 @@ class UnrealExport(Exporter):
         from .engines import unreal
 
         b = _built(ctx)
-        return unreal.export(b, ctx.out_dir, render(b, RenderOptions(size=p.topdown_size)), p.include_scatter)
+        return unreal.export(b, ctx.out_dir, render(b, RenderOptions(size=p.topdown_size)), p.include_scatter,
+                          include_nav=p.include_nav)
 
 
 class TiledParams(ExportParams):

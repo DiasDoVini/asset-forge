@@ -47,6 +47,7 @@ Each version stores:
 - `heightmap.png`, a 16-bit heightmap
 - `terrain.glb`, the terrain mesh with its albedo
 - `scatter.json`, the scatter instances
+- `nav.png`, the navigation overlay (see [Navigation](#navigation))
 - `report.json` and `report.md`, the validators
 - `textures/` for generated textures
 
@@ -112,6 +113,9 @@ Every export is a folder with a README describing the import steps.
   Each instance is either the asset's glTF or a placeholder mesh.
 - Also included: `heightmap.r16` plus `map_info.json` for Terrain3D, the splat maps and `placements.json`.
 - Copy the folder into the project and open the scene.
+- Navigation: a `NavigationRegion3D` with a NavigationMesh (agent radius and max slope set) that parses the
+  `navigation_source` group (terrain and object layers, not the water). Blocking objects get a StaticBody3D with a
+  box or cylinder shape sized from their kind. Bake it once in the editor (**Bake NavigationMesh**).
 - Coordinates: X = x, Y = height, Z = y. Yaw = −rotation.
 
 **Unity (`map.unity`)**
@@ -120,6 +124,9 @@ Every export is a folder with a README describing the import steps.
 - To import, copy the folder under `Assets/` and run **Tools → Asset Forge → Import <name>**. The script creates a
   Terrain with layers and instantiates the prefabs and models.
 - glTF models need glTFast or UnityGLTF.
+- Navigation: blocking objects get a carving NavMeshObstacle. With the AI Navigation package
+  (`com.unity.ai.navigation`) the script adds a NavMeshSurface to the root and bakes it; the package is reached by
+  reflection, so the script compiles without it.
 - Coordinates: Z = height − y. Yaw offset is 180° for glTFast.
 
 **Unreal Engine 5 (`map.unreal`)**
@@ -129,6 +136,10 @@ Every export is a folder with a README describing the import steps.
   - `import_map.py`, an editor Python script that spawns actors and placeholders
   - `map_info.json`, whose `landscape` block gives the exact landscape scale and location
 - Units are centimeters. Z scale = range in cm / 512.
+- Navigation: the script spawns a NavMeshBoundsVolume over the map and its height range and marks blocking objects as
+  affecting navigation.
+
+The Godot, Unity and Unreal packages also ship `nav.png`; `include_nav = false` leaves the navigation out.
 
 **Tiled (`map.tiled`)** is a `.tmj` file with an image layer (the render) and object layers for regions, paths, scatter
 and objects, with their properties.
@@ -148,6 +159,7 @@ Generic checks:
 - blocking objects do not overlap
 - asset references resolve; objects without an asset are listed
 - lanes, roads and trails are clear of blocking objects
+- `nav.lanes`: both ends of every lane are in the same walkable component of the navigation layer
 
 Genre checks for MOBA maps:
 
@@ -158,6 +170,18 @@ Genre checks for MOBA maps:
 - the layout is point-symmetric (a warning when it is not)
 
 The report is saved with each version and shown in the UI and to agents.
+
+## Navigation
+
+`nav.py` computes a walkable mask on the build grid for an agent radius (0.5 m) and a max slope (35°). A cell is
+blocked by water, by a blocking object (the kind's `blocks` flag, footprint radius times scale, inflated by the agent
+radius; scatter instances included), by a slope steeper than the limit, or by a wall or fence path (its width plus the
+agent radius). `components()` labels the connected walkable regions (4-neighborhood).
+
+Each version writes `nav.png` (green walkable, red blocked, blue water, semi-transparent, the size of `topdown.png`)
+and `extra.map.nav = {walkable_ratio, components}`. The viewer's **Navigation** toggle draws it over the top-down render.
+Engines bake their own navmeshes from the exported geometry; `nav.png` is the engine-neutral preview and a ready 2D
+collision map.
 
 ## Research: what other tools do and what was adopted
 

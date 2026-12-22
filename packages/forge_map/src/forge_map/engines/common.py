@@ -22,6 +22,10 @@ from ..kinds import kind
 from ..materials import hex_rgb, rgb_hex
 
 
+NAV_AGENT_RADIUS = 0.5   # meters
+NAV_MAX_SLOPE = 35.0     # degrees
+
+
 def safe_name(text: str, fallback: str = "map") -> str:
     s = re.sub(r"[^A-Za-z0-9_-]+", "_", text).strip("_")
     return s or fallback
@@ -46,6 +50,7 @@ class Placement:
     width: float = 1.0              # placeholder diameter (m)
     height: float = 1.0             # placeholder height (m)
     light: bool = False
+    blocks: bool = False            # blocks movement: engines add a collider / nav obstacle (see nav.py)
     props: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -188,7 +193,7 @@ def collect_placements(pkg: Package, include_scatter: bool = True) -> list[Place
         r = (o.radius or k.radius)
         out.append(Placement(o.id, o.name or k.title, o.kind, o.layer, o.x, o.y, b.height_at(o.x, o.y) + o.z,
                              o.rotation, o.scale, o.team, team_color(o.team, b.doc.look.colors.get(o.kind, k.color)),
-                             rel, ak, k.shape, r * 2, k.height, k.category == "light",
+                             rel, ak, k.shape, r * 2, k.height, k.category == "light", k.blocks,
                              {kk: v for kk, v in o.props.items() if isinstance(v, (str, int, float, bool))}))
     if include_scatter:
         for i, it in enumerate(b.instances):
@@ -196,7 +201,7 @@ def collect_placements(pkg: Package, include_scatter: bool = True) -> list[Place
             rel, ak = _copy_asset(pkg, it.asset) if it.asset else (None, None)
             out.append(Placement(f"{it.rule}-{i}", k.title, it.kind, "scatter", it.x, it.y, b.height_at(it.x, it.y),
                                  it.rotation, it.scale, None, b.doc.look.colors.get(it.kind, k.color), rel, ak,
-                                 k.shape, k.radius * 2, k.height, k.category == "light"))
+                                 k.shape, k.radius * 2, k.height, k.category == "light", k.blocks))
     pkg.placements = out
     return out
 
@@ -211,6 +216,15 @@ def write_common(pkg: Package, topdown: Image.Image | None = None) -> None:
     write_glb(pkg.built, pkg.root / "terrain.glb")
     pkg.files.append(pkg.root / "terrain.glb")
     pkg.water_height = water_height(pkg.built)
+
+
+def write_nav(pkg: Package, size: tuple[int, int] | None = None) -> dict[str, Any]:
+    """nav.png (the navigation overlay, see nav.py) and the agent settings the engine bakes with."""
+    from .. import nav
+
+    pkg.add_image("nav.png", nav.nav_image(pkg.built, size, NAV_AGENT_RADIUS, NAV_MAX_SLOPE))
+    return {"overlay": "nav.png", "agent_radius_m": NAV_AGENT_RADIUS, "max_slope_deg": NAV_MAX_SLOPE,
+            **nav.stats(pkg.built, nav.walkable(pkg.built, NAV_AGENT_RADIUS, NAV_MAX_SLOPE))}
 
 
 def color_rgb01(c: str) -> tuple[float, float, float]:
@@ -234,4 +248,4 @@ def dump(obj: Any) -> str:
 
 __all__ = ["Package", "Placement", "collect_placements", "color_rgb01", "dump", "height16", "heights_at",
            "new_package", "png16", "rgb_hex", "safe_name", "summary", "water_height", "weights_at",
-           "write_common", "write_textures"]
+           "write_common", "write_nav", "write_textures", "NAV_AGENT_RADIUS", "NAV_MAX_SLOPE"]

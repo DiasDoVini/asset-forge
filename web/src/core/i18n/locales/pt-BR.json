@@ -2023,5 +2023,8 @@
  "Hidden layers are only hidden in the editor; locked layers cannot be selected. Engine exports put each layer in its own group.": "Camadas ocultas ficam ocultas só no editor; camadas travadas não podem ser selecionadas. As exportações para engines põem cada camada no seu próprio grupo.",
  "Hide side panel": "Ocultar painel lateral",
  "Show side panel": "Mostrar painel lateral",
- "Open the editor in full page": "Abrir o editor em tela cheia"
+ "Open the editor in full page": "Abrir o editor em tela cheia",
+ "Navigation": "Navegação",
+ "Show the walkable area (green), blocked cells (red) and water (blue) over the map": "Mostra a área transitável (verde), as células bloqueadas (vermelho) e a água (azul) sobre o mapa",
+ "{percent}% walkable · {count} regions": "{percent}% transitável · {count} regiões"
 }
