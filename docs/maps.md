@@ -63,6 +63,7 @@ The editor is a canvas, a tool bar and side panels. It has these tools:
 | Region | G | Draws a base, jungle, water, forest, brush, exclusion or other region. |
 | Sculpt | S | Raises, lowers, flattens or smooths the terrain. |
 | Paint | B | Paints a material. |
+| Tiles | T | Paints terrain cells on a grid (2 m by default); edges between cells are auto-tiled with a 16-tile corner set. The first stroke creates the tile layer, edited under Properties > Tiles. |
 | Pan | H | Moves the view. The middle button and Space also pan. |
 
 Editing:
@@ -142,7 +143,12 @@ Every export is a folder with a README describing the import steps.
 The Godot, Unity and Unreal packages also ship `nav.png`; `include_nav = false` leaves the navigation out.
 
 **Tiled (`map.tiled`)** is a `.tmj` file with an image layer (the render) and object layers for regions, paths, scatter
-and objects, with their properties.
+and objects, with their properties. When the map has a tile layer, each used terrain also becomes a tile layer with its
+tileset image (`tilesets/terrain_N.png`) and a corner Wang set, so Tiled's terrain brush can keep editing it; the map's
+tile size is then the cell size.
+
+The asset page also has a **3D view**: the terrain with the relief exaggerated (view only, adjustable), theme
+lighting, water, and stand-in shapes per kind for every object and scatter instance.
 
 **Top-down picture (`map.topdown`)** renders a large PNG, with or without labels and objects.
 
