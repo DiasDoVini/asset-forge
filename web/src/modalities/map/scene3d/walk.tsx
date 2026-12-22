@@ -47,10 +47,14 @@ export function WalkControls({ ground, w, h, blockers, start, onExit, onState }:
       pc.fov = 70
       pc.updateProjectionMatrix()
     }
-    const lock = () => { if (document.pointerLockElement !== el) el.requestPointerLock?.() }
+    const lock = () => {
+      // some embedded browsers refuse pointer lock: the view still moves with the keys
+      if (document.pointerLockElement !== el) Promise.resolve(el.requestPointerLock?.()).catch(() => {})
+    }
     lock()
     const onMove = (e: MouseEvent) => {
-      if (document.pointerLockElement !== el) return
+      // without pointer lock (refused, or before the first click) dragging with the left button looks around
+      if (document.pointerLockElement !== el && !(e.buttons & 1 && e.target === el)) return
       s.yaw -= e.movementX * 0.0022
       s.pitch = Math.max(-1.5, Math.min(1.5, s.pitch - e.movementY * 0.0022))
     }

@@ -265,7 +265,10 @@ export function Props({ items, kinds, models, teamColor, ground, colors }: {
   // generated models already have their size in meters; objects scale them, and a radius override fits the footprint
   const scaleFor = useMemo(() => (it: Instance, size: THREE.Vector3) => {
     const k = kinds.get(it.kind)
-    if (it.radius != null && k) return Math.max(0.05, (it.radius * 2) / Math.max(0.1, Math.max(size.x, size.z)))
+    // scatter instances carry their footprint (kind radius × scale): only a different radius is an explicit size
+    if (it.radius != null && k && Math.abs(it.radius - k.radius * it.scale) > 0.05) {
+      return Math.max(0.05, (it.radius * 2) / Math.max(0.1, Math.max(size.x, size.z)))
+    }
     return Math.max(0.05, it.scale)
   }, [kinds])
   return (
