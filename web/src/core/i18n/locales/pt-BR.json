@@ -2023,5 +2023,21 @@
  "Hidden layers are only hidden in the editor; locked layers cannot be selected. Engine exports put each layer in its own group.": "Camadas ocultas ficam ocultas só no editor; camadas travadas não podem ser selecionadas. As exportações para engines põem cada camada no seu próprio grupo.",
  "Hide side panel": "Ocultar painel lateral",
  "Show side panel": "Mostrar painel lateral",
- "Open the editor in full page": "Abrir o editor em tela cheia"
+ "Open the editor in full page": "Abrir o editor em tela cheia",
+ "Paint tiles: auto-tiled terrain cells (T)": "Pintar tiles: células de terreno com auto-tiling (T)",
+ "Tile terrain": "Terreno do tile",
+ "brush (cells)": "pincel (células)",
+ "the first stroke creates the tile layer": "o primeiro traço cria a camada de tiles",
+ "Tiles": "Tiles",
+ "A grid of terrain cells, auto-tiled with blended edges. Paint it with the Tiles tool (T).": "Uma grade de células de terreno, com auto-tiling e bordas mescladas. Pinte com a ferramenta Tiles (T).",
+ "Add tile layer": "Adicionar camada de tiles",
+ "Add terrain": "Adicionar terreno",
+ "Remove the tile layer": "Remover a camada de tiles",
+ "Cell size (m)": "Tamanho da célula (m)",
+ "Changing it resamples the painted cells": "Mudar reamostra as células pintadas",
+ "{rows} × {cols} cells": "{rows} × {cols} células",
+ "Remove terrain and its cells": "Remover o terreno e suas células",
+ "(flat color)": "(cor sólida)",
+ "{count} cells": "{count} células",
+ "Clear tiles": "Limpar tiles"
 }

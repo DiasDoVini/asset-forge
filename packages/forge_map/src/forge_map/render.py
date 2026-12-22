@@ -14,6 +14,7 @@ from .doc import MapObject
 from .geometry import path_points, resample, smoothstep
 from .kinds import kind
 from .materials import hex_rgb
+from .tiles import layer_coverage, terrain_color
 from .terrain import hillshade
 
 SS = 2  # supersampling of the vector overlay (anti-aliasing)
@@ -72,6 +73,7 @@ def terrain_image(b: Built, width: int, height: int, lighting: bool = True) -> n
             out += tex[ty[:, None], tx[None, :]] * wi[..., None]
     else:
         out[:] = (90, 110, 80)
+    out = _flat_tiles(b, out, xs, ys)
     hm = resample(b.heights, height, width)
     look = doc.look
     hs = hillshade(hm, W / width, H / height, doc.terrain.height_scale, look.sun_azimuth, look.sun_altitude,
@@ -111,6 +113,33 @@ def terrain_image(b: Built, width: int, height: int, lighting: bool = True) -> n
             vx = np.linspace(-1, 1, width)[None, :]
             v = 1 - look.vignette * smoothstep(0.55, 1.45, np.sqrt(vx * vx + vy * vy))
             out *= v[..., None]
+    return out
+
+
+def _flat_tiles(b: Built, out: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """Tile terrains without a material are painted in their flat color (terrains with a material are already in the
+    material weights), below paths: path surfaces cover them."""
+    doc = b.doc
+    layer = doc.tiles
+    if layer is None:
+        return out
+    flat = [t for t in layer.terrains if doc.material(t.material) is None]
+    if not flat:
+        return out
+    cov = {tid: a for tid, a in layer_coverage(layer, xs, ys).items() if any(t.id == tid for t in flat)}
+    if not cov:
+        return out
+    height, width = out.shape[:2]
+    keep = np.ones((height, width), np.float32)
+    for p in doc.paths:
+        if p.kind not in ("wall", "fence") and len(p.points) >= 2:
+            d = resample(b.grid.path_distance(p), height, width)
+            half = p.width / 2
+            keep *= 1 - smoothstep(half + 0.6, half - 0.6, d)
+    for tid, a in cov.items():
+        t = layer.terrain(tid)
+        a = (a * keep)[..., None]
+        out = out * (1 - a) + terrain_color(doc, t)[None, None, :] * a
     return out
 
 

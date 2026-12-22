@@ -1,10 +1,10 @@
 // Top-down map editor: the server evaluates the document (terrain, materials, scatter, render, validators) and the
 // browser draws the editable layers on top. Tools: select/move, place object, draw path, draw region, sculpt terrain,
-// paint material, pan. Symmetric editing mirrors objects and strokes (MOBA maps are point-symmetric).
+// paint material, paint tiles (auto-tiled terrain cells), pan. Symmetric editing mirrors objects and strokes (MOBA maps are point-symmetric).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Eye, EyeOff, Grid3x3, Hand, Layers, Loader2, Maximize, Mountain, MousePointer2, Paintbrush, PanelRightClose, PanelRightOpen,
+  Eye, EyeOff, Grid3x3, Hand, Layers, LayoutGrid, Loader2, Maximize, Mountain, MousePointer2, Paintbrush, PanelRightClose, PanelRightOpen,
   Pentagon, Redo2, Save, Spline, Tag, Undo2, MapPin,
 } from 'lucide-react'
 import type { Project } from '@/core/api'
@@ -19,9 +19,10 @@ import {
 } from './geometry'
 import { useHistory } from './history'
 import { AssetsPanel, InspectorPanel, LayersPanel, ReportPanel, ScatterPanel } from './panels'
+import { defaultCell, MAX_TILE_BRUSH, paintTiles, TILE_EMPTY, tileTerrains } from './tiles'
 import { docRefs, mapApi, PATH_KINDS, REGION_KINDS, type Evaluation, type Kind, type MapDoc, type MapObject, type PathKind, type Point, type RegionKind, type ResolvedRef } from './types'
 
-export type Tool = 'select' | 'object' | 'path' | 'region' | 'sculpt' | 'paint' | 'pan'
+export type Tool = 'select' | 'object' | 'path' | 'region' | 'sculpt' | 'paint' | 'tiles' | 'pan'
 export type ToolOptions = {
   kind: string
   team: string | null
@@ -32,6 +33,8 @@ export type ToolOptions = {
   brush: number
   strength: number
   material: string
+  tileTerrain: string // terrain id, or '.' to erase
+  tileBrush: number // cells, 1..8
   symmetry: Symmetry
   snap: number
 }
@@ -42,6 +45,7 @@ type Drag =
   | { mode: 'vertex'; type: 'path' | 'region'; id: string; index: number }
   | { mode: 'shape'; type: 'path' | 'region'; id: string; start: Point; orig: Point[] }
   | { mode: 'stroke'; points: Point[] }
+  | { mode: 'tiles'; doc: MapDoc; last: Point }
 
 const TOOLS: { id: Tool; icon: typeof Hand; label: string; key: string }[] = [
   { id: 'select', icon: MousePointer2, label: tr('Select and move (V)'), key: 'v' },
@@ -50,6 +54,7 @@ const TOOLS: { id: Tool; icon: typeof Hand; label: string; key: string }[] = [
   { id: 'region', icon: Pentagon, label: tr('Draw region: base, jungle, water, exclusion (G)'), key: 'g' },
   { id: 'sculpt', icon: Mountain, label: tr('Sculpt terrain (S)'), key: 's' },
   { id: 'paint', icon: Paintbrush, label: tr('Paint material (B)'), key: 'b' },
+  { id: 'tiles', icon: LayoutGrid, label: tr('Paint tiles: auto-tiled terrain cells (T)'), key: 't' },
   { id: 'pan', icon: Hand, label: tr('Pan (H, or middle button / Space)'), key: 'h' },
 ]
 
@@ -107,6 +112,7 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
   const [opts, setOpts] = useState<ToolOptions>(() => ({
     kind: 'tower', team: initial.teams[0]?.id ?? null, pathKind: 'road', pathWidth: 5, regionKind: 'jungle', sculpt: 'raise',
     brush: Math.max(3, initial.size[0] / 40), strength: 0.5, material: initial.materials[0]?.id ?? '', snap: 0,
+    tileTerrain: tileTerrains(initial)[0]?.id ?? TILE_EMPTY, tileBrush: 1,
     symmetry: initial.template === 'moba' ? 'point' : 'none',
   }))
   const [selection, setSelection] = useState<Selection>(null)
@@ -167,6 +173,18 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evalKey, project.slug])
   const stale = evalKey !== evalState.key
+  const terrains = tileTerrains(doc)
+  const tileTerrain = opts.tileTerrain === TILE_EMPTY || terrains.some((t) => t.id === opts.tileTerrain) ? opts.tileTerrain : terrains[0]?.id ?? TILE_EMPTY
+  const tileCell = doc.tiles?.cell ?? defaultCell(doc.size)
+  // painted cells are shown as an overlay until the server render catches up
+  const tileColors = useMemo(() => {
+    if (!stale || !doc.tiles) return null
+    const presets = new Map((catalog.data?.materials ?? []).map((m) => [m.id, m.color]))
+    return new Map(doc.tiles.terrains.map((t) => {
+      const m = doc.materials.find((x) => x.id === t.material)
+      return [t.id, t.color ?? m?.color ?? (m ? presets.get(m.preset) : undefined) ?? '#7a9a5a'] as [string, string]
+    }))
+  }, [stale, doc.tiles, doc.materials, catalog.data])
 
   // ---- draw
   useEffect(() => {
@@ -183,7 +201,7 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     const extra = selection?.type === 'object' && drag.current?.mode === 'move' ? drag.current.ids.filter((i) => i !== selection.id) : []
     drawMap(ctx, {
       doc, view, base: evalState.img, scatter: null, kinds, refs, selection, extraSelection: extra, draft,
-      draftClosed: tool === 'region', cursor, brush: tool === 'sculpt' || tool === 'paint' ? opts.brush : null, grid, labels, hidden,
+      draftClosed: tool === 'region', cursor, brush: tool === 'sculpt' || tool === 'paint' ? opts.brush : tool === 'tiles' ? (opts.tileBrush * tileCell) / 2 : null, grid, labels, hidden, tileColors,
     }, size.w, size.h)
   })
 
@@ -286,6 +304,14 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
       drag.current = { mode: 'stroke', points: [p] }
       return
     }
+    if (tool === 'tiles') {
+      if (locked.has(doc.tiles?.layer ?? 'regions')) return
+      hist.checkpoint()
+      const next = paintTiles(doc, null, p, tileTerrain, opts.tileBrush, opts.symmetry)
+      drag.current = { mode: 'tiles', doc: next, last: p }
+      if (next !== doc) hist.live(next)
+      return
+    }
     // select
     const hit = hitTest(doc, p[0], p[1], { radiusOf: (o) => objectRadius(o, kinds), tolerance: tolerance(), hidden: hiddenLayers, locked })
     if (!hit) {
@@ -319,6 +345,13 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
       setView({ ...d.view, ox: d.view.ox + e.clientX - d.sx, oy: d.view.oy + e.clientY - d.sy })
     } else if (d.mode === 'stroke') {
       d.points.push(p)
+    } else if (d.mode === 'tiles') {
+      const next = paintTiles(d.doc, d.last, p, tileTerrain, opts.tileBrush, opts.symmetry)
+      d.last = p
+      if (next !== d.doc) {
+        d.doc = next
+        hist.live(next)
+      }
     } else if (d.mode === 'move') {
       const dx = p[0] - d.start[0]
       const dy = p[1] - d.start[1]
@@ -490,6 +523,17 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
             )}
             <NumberField label={tr('brush')} value={opts.brush} min={0.5} step={0.5} onChange={(v) => set('brush', v)} />
             <NumberField label={tr('strength')} value={opts.strength} min={0.05} max={1} step={0.05} onChange={(v) => set('strength', v)} />
+          </>
+        )}
+        {tool === 'tiles' && (
+          <>
+            <NativeSelect size="sm" aria-label={tr('Tile terrain')} value={tileTerrain} onChange={(e) => set('tileTerrain', e.target.value)}>
+              {terrains.map((t) => <option key={t.id} value={t.id}>{t.name || t.material || t.id}</option>)}
+              <option value={TILE_EMPTY}>{tr('Eraser')}</option>
+            </NativeSelect>
+            <NumberField label={tr('brush (cells)')} value={opts.tileBrush} min={1} max={MAX_TILE_BRUSH} step={1}
+              onChange={(v) => set('tileBrush', Math.max(1, Math.min(MAX_TILE_BRUSH, Math.round(v))))} />
+            {!doc.tiles && <span className="text-xs text-muted-foreground">{tr('the first stroke creates the tile layer')}</span>}
           </>
         )}
         <span className="ml-auto" />

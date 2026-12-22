@@ -1,7 +1,7 @@
 """Terrain materials: procedural seamless textures (no AI needed) and the per-material weights (splat maps).
 
 Weights are composited in layers, like painting: the first material covers everything, then material rules, regions,
-paths and paint strokes cover what is under them. The result always sums to 1 per sample.
+tile cells (see tiles.py), paths and paint strokes cover what is under them. The result always sums to 1 per sample.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from PIL import Image
 from .doc import MapDoc, Material
 from .geometry import Grid, smoothstep
 from .noise import fbm, worley
+from .tiles import masks as tile_masks
 from .terrain import slope_degrees
 
 
@@ -263,6 +264,14 @@ def weights(doc: MapDoc, hm: np.ndarray, g: Grid) -> np.ndarray:
     for r in doc.regions:
         if r.material in index and len(r.polygon) >= 3:
             _alpha_over(w, index[r.material], g.region_soft(r, feather=min(r.feather, 3.0)))
+    if doc.tiles is not None:
+        # the tile coverages are a partition (they never add up to more than 1), so they go over together
+        cov = [(index[t.material], a) for tid, a in tile_masks(doc, g).items()
+               if (t := doc.tiles.terrain(tid)) is not None and t.material in index]
+        if cov:
+            w *= (1 - np.clip(sum(a for _, a in cov), 0, 1))[None]
+            for i, a in cov:
+                w[i] += a
     edge_noise = fbm(g.shape, max(2.0, 3 / g.cell), doc.seed + 77, octaves=3)
     for p in doc.paths:
         if p.material in index and len(p.points) >= 2:

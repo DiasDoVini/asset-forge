@@ -1,5 +1,10 @@
-"""Tiled JSON map (.tmj) for 2D games: the top-down render as an image layer and object layers for objects, scatter,
-regions (polygons) and paths (polylines). Opens in Tiled and loads in Godot/Unity 2D through their Tiled importers."""
+"""Tiled JSON map (.tmj) for 2D games: the top-down render as an image layer, the tile layer of the document as one
+auto-tiled tile layer per terrain (with a generated 16-tile corner tileset and a Wang set, so it stays editable with
+Tiled's terrain brush), and object layers for objects, scatter, regions (polygons) and paths (polylines). Opens in
+Tiled and loads in Godot/Unity 2D through their Tiled importers.
+
+With a tile layer, the map's tiles are the document's cells (`tiles.cell` meters) and the tile layers are the
+"dual grid" of the cells: one tile more per side, offset by half a tile up and left (see tiles.py)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,6 +14,7 @@ from PIL import Image
 from ..build import Built
 from ..geometry import path_points
 from ..kinds import kind
+from ..tiles import TILE_COUNT, TILESET_COLUMNS, char_grid, corner_indices, terrain_color, tileset_image, used_terrains
 from .common import dump, new_package
 
 
@@ -54,21 +60,56 @@ def export(b: Built, out_dir: Path, topdown: Image.Image, pixels_per_meter: floa
                                                           for x, y in path_points(p)],
                  properties=props(width=float(p.width), material=p.material, team=p.team)) for p in doc.paths
              if len(p.points) >= 2]
+    width, height = max(1, round(W * ppm / tile_size)), max(1, round(H * ppm / tile_size))
+    tile_layers: list[dict] = []
+    tilesets: list[dict] = []
+    terrains = used_terrains(doc.tiles)
+    if doc.tiles is not None and terrains:
+        layer = doc.tiles
+        tile_size = max(1, round(layer.cell * ppm))
+        chars = char_grid(layer)
+        rows, cols = chars.shape
+        width, height = cols + 1, rows + 1
+        for k, t in enumerate(terrains):
+            firstgid = 1 + k * TILE_COUNT
+            m = doc.material(t.material)
+            sheet = tileset_image(b.texture(m.id) if m else None, terrain_color(doc, t), tile_size)
+            image = f"tilesets/terrain_{k}.png"
+            pkg.add_image(image, sheet)
+            label = t.name or (m.name if m and m.name else None) or t.material or t.id
+            idx = corner_indices(chars == t.id)
+            data = [int(firstgid + i) if i else 0 for i in idx.reshape(-1)]
+            tile_layers.append({"name": f"tiles: {label}", "type": "tilelayer", "width": width, "height": height,
+                                "data": data, "opacity": 1, "visible": True, "x": 0, "y": 0,
+                                "offsetx": -tile_size / 2, "offsety": -tile_size / 2,
+                                "properties": props(terrain=t.id, material=t.material)})
+            # wangid order: top, top-right, right, bottom-right, bottom, bottom-left, left, top-left (corners only)
+            wangtiles = [{"tileid": i, "wangid": [0, int(bool(i & 2)), 0, int(bool(i & 4)), 0, int(bool(i & 8)), 0,
+                                                  int(bool(i & 1))]} for i in range(1, TILE_COUNT)]
+            color = "#{:02x}{:02x}{:02x}".format(*(int(c) for c in terrain_color(doc, t)[:3]))
+            tilesets.append({"firstgid": firstgid, "name": label, "image": image, "imagewidth": tile_size * 4,
+                             "imageheight": tile_size * 4, "tilewidth": tile_size, "tileheight": tile_size,
+                             "tilecount": TILE_COUNT, "columns": TILESET_COLUMNS, "margin": 0, "spacing": 0,
+                             "wangsets": [{"name": label, "type": "corner", "tile": 15,
+                                           "colors": [{"name": label, "color": color, "tile": 15, "probability": 1}],
+                                           "wangtiles": wangtiles}]})
     layers = [
-        {"id": 1, "name": "terrain", "type": "imagelayer", "image": "topdown.png", "opacity": 1, "visible": True,
+        {"name": "terrain", "type": "imagelayer", "image": "topdown.png", "opacity": 1, "visible": True,
          "x": 0, "y": 0},
-        {"id": 2, "name": "regions", "type": "objectgroup", "objects": regions, "opacity": 1, "visible": True,
+        *tile_layers,
+        {"name": "regions", "type": "objectgroup", "objects": regions, "opacity": 1, "visible": True,
          "x": 0, "y": 0},
-        {"id": 3, "name": "paths", "type": "objectgroup", "objects": paths, "opacity": 1, "visible": True, "x": 0, "y": 0},
-        {"id": 4, "name": "scatter", "type": "objectgroup", "objects": scatter, "opacity": 1, "visible": True,
+        {"name": "paths", "type": "objectgroup", "objects": paths, "opacity": 1, "visible": True, "x": 0, "y": 0},
+        {"name": "scatter", "type": "objectgroup", "objects": scatter, "opacity": 1, "visible": True,
          "x": 0, "y": 0},
-        {"id": 5, "name": "objects", "type": "objectgroup", "objects": objects, "opacity": 1, "visible": True,
+        {"name": "objects", "type": "objectgroup", "objects": objects, "opacity": 1, "visible": True,
          "x": 0, "y": 0},
     ]
+    layers = [{"id": i, **la} for i, la in enumerate(layers, 1)]
     tmj = {"type": "map", "version": "1.10", "tiledversion": "1.11.0", "orientation": "orthogonal",
            "renderorder": "right-down", "infinite": False, "tilewidth": tile_size, "tileheight": tile_size,
-           "width": max(1, round(W * ppm / tile_size)), "height": max(1, round(H * ppm / tile_size)),
-           "nextlayerid": 6, "nextobjectid": nid, "layers": layers, "tilesets": [],
+           "width": width, "height": height,
+           "nextlayerid": len(layers) + 1, "nextobjectid": nid, "layers": layers, "tilesets": tilesets,
            "properties": props(meters_per_pixel=round(1 / ppm, 5), source="asset-forge-map")}
     pkg.add(f"{pkg.name}.tmj", dump(tmj))
     return pkg.files
