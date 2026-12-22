@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import numpy as np
 import trimesh
 
-from .bridge import from_meshlab, to_meshlab
+from .bridge import from_meshlab, to_meshlab, weld
 
 
 def simplify(
@@ -30,6 +31,7 @@ def simplify(
     target_faces = max(4, int(target_faces))
     if target_faces >= len(mesh.faces):
         return mesh.copy()
+    mesh = _without_bad_faces(mesh)
 
     ms, uv = to_meshlab(mesh, keep_uv=preserve_uv)
     common = dict(
@@ -46,3 +48,21 @@ def simplify(
     else:
         ms.meshing_decimation_quadric_edge_collapse(preservetopology=preserve_topology, autoclean=True, **common)
     return from_meshlab(ms, source=mesh, uv=uv)
+
+
+def _without_bad_faces(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
+    """Drops faces that collapse to a line once UV seams are welded, and repeated faces: both make pymeshlab's quadric
+    decimation crash the whole process (access violation), seen on dense generated foliage."""
+    pos, faces, _ = weld(mesh)
+    flat = trimesh.Trimesh(pos, faces, process=False)
+    good = flat.nondegenerate_faces()
+    _, first = np.unique(np.sort(faces, axis=1), axis=0, return_index=True)
+    unique = np.zeros(len(faces), dtype=bool)
+    unique[first] = True
+    good &= unique
+    if good.all():
+        return mesh
+    out = mesh.copy()
+    out.update_faces(good)
+    out.remove_unreferenced_vertices()
+    return out

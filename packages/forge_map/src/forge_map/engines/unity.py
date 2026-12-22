@@ -14,8 +14,9 @@ import numpy as np
 from PIL import Image
 
 from ..build import Built
+from ..lods import LOD_CULL, SCREEN_HEIGHTS
 from .common import (NAV_AGENT_RADIUS, NAV_MAX_SLOPE, collect_placements, dump, height16, new_package, summary,
-                     weights_at, write_common, write_nav, write_textures)
+                     weights_at, write_common, write_lods, write_nav, write_textures)
 
 
 def resolution_for(n: int) -> int:
@@ -27,10 +28,12 @@ def resolution_for(n: int) -> int:
 
 
 def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_scatter: bool = True,
-           include_nav: bool = True, texture_size: int = 2048) -> list[Path]:
+           include_nav: bool = True, texture_size: int = 2048, include_lods: bool = True) -> list[Path]:
     pkg = new_package(b, out_dir, "unity")
     write_common(pkg, topdown)
     collect_placements(pkg, include_scatter)
+    if include_lods:
+        write_lods(pkg)
     textures = write_textures(pkg, "opengl", texture_size)
     W, H = b.doc.size
     res = resolution_for(max(b.grid.shape))
@@ -58,7 +61,7 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
             "heightmap_resolution": res, "alphamap_resolution": ar, "splats": splats,
             "layers": [{"id": mid, **t} for mid, t in textures.items()],
             "has_water": pkg.water_height is not None, "water_height": round(pkg.water_height or 0.0, 3),
-            "water_color": b.doc.look.water_color, "include_nav": include_nav,
+            "water_color": b.doc.look.water_color, "include_nav": include_nav, "lod_heights": [*SCREEN_HEIGHTS, LOD_CULL],
             "nav_agent_radius": NAV_AGENT_RADIUS, "nav_max_slope": NAV_MAX_SLOPE, "placements": placements}
     pkg.add(f"{pkg.name}.mapdata.json", dump(data))
     cls = "AssetForgeMap_" + "".join(ch for ch in pkg.name if ch.isalnum())
@@ -76,6 +79,8 @@ README = """# {name} — Unity
    **glTFast** (`com.unity.cloud.gltfast`) or UnityGLTF; without one of them the objects come in as placeholders.
 2. Menu **Tools > Asset Forge > Import {name}**. It creates `Terrain/` (TerrainData, TerrainLayers, materials) and a
    `{name}` GameObject with the terrain, the water plane and every object grouped by layer.
+
+Models with `_lod1` and `_lod2` files get a **LODGroup** that swaps to them when the object is small on screen.
 
 Manual import: `heightmap.raw` is {res}×{res}, 16-bit, little-endian (Byte Order: Windows), no vertical flip,
 terrain size {w} × {top} × {h} m. `splat_N.png` hold the layer weights (RGBA = four layers each).
@@ -115,7 +120,7 @@ public static class __CLASS__
     [System.Serializable] class Placement
     {
         public string id; public string name; public string kind; public string layer; public string team; public string color;
-        public string asset; public string asset_kind; public string shape;
+        public string asset; public string asset_kind; public string shape; public string[] lods;
         public float ux; public float uy; public float uz; public float yaw; public float scale; public float width; public float height;
         public bool light; public bool blocks;
     }
@@ -124,7 +129,7 @@ public static class __CLASS__
         public string name; public float size_x; public float size_z; public float height;
         public string heightmap; public int heightmap_resolution; public int alphamap_resolution;
         public string[] splats; public Layer[] layers; public bool has_water; public float water_height; public string water_color;
-        public bool include_nav; public float nav_agent_radius; public float nav_max_slope;
+        public bool include_nav; public float nav_agent_radius; public float nav_max_slope; public float[] lod_heights;
         public Placement[] placements;
     }
 
@@ -231,7 +236,7 @@ public static class __CLASS__
             if (p.asset_kind == "mesh" && !string.IsNullOrEmpty(p.asset))
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(dir + "/" + p.asset);
-                if (prefab != null) go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                if (prefab != null) go = WithLods((GameObject)PrefabUtility.InstantiatePrefab(prefab), p, map, dir);
             }
             if (go == null)
             {
@@ -265,6 +270,32 @@ public static class __CLASS__
         Undo.RegisterCreatedObjectUndo(root, "Import Asset Forge map");
         Selection.activeObject = root;
         Debug.Log("Asset Forge: imported " + map.name + " (" + map.placements.Length + " objects)");
+    }
+
+    // The model and its lighter copies under one object, with a LODGroup that swaps them by height on screen.
+    static GameObject WithLods(GameObject full, Placement p, MapData map, string dir)
+    {
+        if (p.lods == null || p.lods.Length == 0 || map.lod_heights == null || map.lod_heights.Length <= p.lods.Length) return full;
+        var parts = new List<GameObject> { full };
+        foreach (var file in p.lods)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(dir + "/" + file);
+            if (prefab != null) parts.Add((GameObject)PrefabUtility.InstantiatePrefab(prefab));
+        }
+        if (parts.Count == 1) return full;
+        var root = new GameObject(full.name);
+        var levels = new LOD[parts.Count];
+        for (int i = 0; i < parts.Count; i++)
+        {
+            parts[i].transform.SetParent(root.transform, false);
+            // each level is used down to its height; the last one down to the culling height
+            float until = i == parts.Count - 1 ? map.lod_heights[map.lod_heights.Length - 1] : map.lod_heights[i];
+            levels[i] = new LOD(until, parts[i].GetComponentsInChildren<Renderer>());
+        }
+        var group = root.AddComponent<LODGroup>();
+        group.SetLODs(levels);
+        group.RecalculateBounds();
+        return root;
     }
 
     // Carving obstacle sized from the kind (world size divided by the object's scale); placeholders are centered,

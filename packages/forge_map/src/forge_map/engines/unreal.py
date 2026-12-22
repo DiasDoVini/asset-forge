@@ -14,6 +14,7 @@ import numpy as np
 from PIL import Image
 
 from ..build import Built
+from ..lods import LEVELS, SCREEN_HEIGHTS
 from .common import (NAV_AGENT_RADIUS, NAV_MAX_SLOPE, collect_placements, dump, height16, new_package, png16,
                      safe_name, summary, weights_at, write_common, write_nav, write_textures)
 
@@ -34,7 +35,7 @@ def landscape_settings(width_m: float, height_m: float, top_m: float, res: int) 
 
 
 def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_scatter: bool = True,
-           include_nav: bool = True, texture_size: int = 2048) -> list[Path]:
+           include_nav: bool = True, texture_size: int = 2048, include_lods: bool = True) -> list[Path]:
     pkg = new_package(b, out_dir, "unreal")
     write_common(pkg, topdown)
     collect_placements(pkg, include_scatter)
@@ -59,6 +60,7 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
     data = {"name": pkg.name, "landscape": ls, "layers": layers, "water_height_cm":
             None if pkg.water_height is None else round(pkg.water_height * 100, 2),
             "size_cm": [W * 100, H * 100], "water_color": b.doc.look.water_color, "placements": actors,
+            "lods": [[r, s] for (r, *_), s in zip(LEVELS, SCREEN_HEIGHTS)] if include_lods else [],
             "nav": None if not include_nav else {"height_cm": round(top * 100, 2), "agent_radius_cm": NAV_AGENT_RADIUS * 100,
                                                  "agent_max_slope": NAV_MAX_SLOPE}}
     pkg.add(f"{pkg.name}.mapdata.json", dump(data))
@@ -142,6 +144,21 @@ def import_files(paths):
     return out
 
 
+def build_lods(mesh):
+    """LOD1 and LOD2 reduced by the engine from the imported model (share of the triangles, screen size)."""
+    if not data.get("lods") or not isinstance(mesh, unreal.StaticMesh):
+        return
+    try:
+        levels = [(1.0, 1.0)] + [tuple(x) for x in data["lods"]]
+        options = unreal.StaticMeshReductionOptions()
+        options.auto_compute_lod_screen_size = False
+        options.reduction_settings = [unreal.StaticMeshReductionSettings(percent_triangles=t, screen_size=s) for t, s in levels]
+        unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_lods(mesh, options)
+        unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+    except Exception as e:
+        unreal.log_warning("Asset Forge: no LODs for {}: {}".format(mesh.get_name(), e))
+
+
 _materials = {}
 
 
@@ -187,6 +204,9 @@ def main():
     if SPAWN_TERRAIN_MESH:
         files.append("terrain.glb")
     imported = import_files(files) if files else {}
+    for path, mesh in imported.items():
+        if path != "terrain.glb":
+            build_lods(mesh)
     shapes = {k: unreal.load_asset(v) for k, v in SHAPES.items()}
     with unreal.ScopedSlowTask(len(pl), "Spawning " + NAME) as task:
         task.make_dialog(True)

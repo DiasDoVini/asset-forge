@@ -19,7 +19,7 @@ import { Slider } from '@/components/ui/slider'
 import { tr } from '@/core/i18n'
 import { cn } from '@/lib/utils'
 import { mapApi, type Kind, type MapDoc, type Point } from '../types'
-import { blockers, Props, yaw, type Instance, type ModelInfo, type TeamColor } from './props'
+import { blockers, Props, ShadowUpdates, yaw, type Instance, type ModelInfo, type TeamColor } from './props'
 import {
   buildGeometry, fetchHeights, loadLayers, loadSplat, MAX_LAYERS, paintDab, pickTerrain, refreshGeometry, sampleHeight,
   sculptDab, splatMaterial, type Heights, type SculptMode, type SplatData, type Surface,
@@ -430,10 +430,12 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   // 3D models of the linked assets
   const items = useMemo<Instance[]>(() => doc.objects.map((o) => ({ ...o })), [doc.objects])
   const refs = useMemo(() => [...new Set([...items, ...scatter].map((i) => i.asset).filter((a): a is string => !!a))].sort(), [items, scatter])
-  const resolved = useQuery({ queryKey: ['map-refs', project, refs.join('|')], queryFn: () => mapApi.resolve(project, refs), enabled: refs.length > 0, staleTime: 30_000 })
+  const resolved = useQuery({ queryKey: ['map-refs', project, refs.join('|')], queryFn: () => mapApi.resolve(project, refs), enabled: refs.length > 0, staleTime: 30_000,
+    // the first time a model is used its light copies are still being made: it shows as a stand-in until they are ready
+    refetchInterval: (query) => (Object.values(query.state.data ?? {}).some((r) => r?.lods_pending) ? 1500 : false) })
   const models = useMemo(() => {
     const m = new Map<string, ModelInfo>()
-    for (const [ref, info] of Object.entries(resolved.data ?? {})) if (info?.is_3d && info.mesh_url) m.set(ref, { url: info.mesh_url })
+    for (const [ref, info] of Object.entries(resolved.data ?? {})) if (info?.is_3d && info.mesh_url && !info.lods_pending) m.set(ref, { url: info.mesh_url, lods: info.lod_urls })
     return m
   }, [resolved.data])
 
@@ -454,7 +456,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   }, [hm, autoExag, S, maxH])
   const exag = mode === 'walk' ? 1 : exagSet ?? autoExag ?? 1
   const [geometry, setGeometry] = useState<THREE.BufferGeometry | null>(null)
-  const [, setTick] = useState(0)
+  const [tick, setTick] = useState(0)
   const onPreview = useCallback(() => setTick((t) => (t + 1) % 1e6), [])
 
   const ground = useMemo(() => (hm ? (x: number, y: number) => sampleHeight(hm, x, y) * exag : () => 0), [hm, exag])
@@ -509,6 +511,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         )}
         {hm && kinds.size > 0 && showObjects && <Props items={items} kinds={kinds} models={models} teamColor={teamColor} ground={ground} colors={look?.colors} />}
         {hm && kinds.size > 0 && showScatter && <Props items={scatter} kinds={kinds} models={models} teamColor={teamColor} ground={ground} colors={look?.colors} />}
+        <ShadowUpdates deps={[items, scatter, kinds, models, ground, geometry, tick, showObjects, showScatter, W, H, look?.sun_azimuth, look?.sun_altitude]} />
         {mode === 'walk' && hm ? (
           <WalkControls ground={(x, y) => sampleHeight(hm, x, y)} w={W} h={H} blockers={walls} start={target.current.clone()}
             onExit={() => setMode('orbit')} onState={setWalk} />

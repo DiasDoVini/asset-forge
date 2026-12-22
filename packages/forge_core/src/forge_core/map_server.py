@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 
 from .i18n import tr
@@ -103,6 +103,7 @@ def _file_url(path: Path | None, projects_root: Path) -> str | None:
 
 _TEX_CACHE: dict[tuple, bytes] = {}
 _TEX_CACHE_MAX = 48
+_LOD_SLOTS = asyncio.Semaphore(3)  # each one is a process with its own copy of a model
 
 
 def build_router(projects) -> APIRouter:
@@ -363,9 +364,21 @@ def build_router(projects) -> APIRouter:
         from forge_map.assets import AssetResolver
 
         p = project_or_404(slug)
+        from urllib.parse import urlencode
+
+        from forge_map import lods
+
         res = AssetResolver(p)
         root = p.root.parent
         out: dict[str, Any] = {}
+
+        def lod_info(a) -> dict[str, Any]:
+            n, pending = lods.request(a, root)
+            pinned = f"{a.project}:{a.slug}@v{a.version:03d}"  # a fixed version: the browser can keep the file
+            return {"lods_pending": pending,
+                    "lod_urls": [f"/api/projects/{slug}/map/lod.glb?" + urlencode({"ref": pinned, "level": i, "r": lods.VERSION})
+                                 for i in range(1, n + 1)]}
+
         for ref in body.refs[:500]:
             a = res.resolve(ref)
             if a is None:
@@ -374,7 +387,27 @@ def build_router(projects) -> APIRouter:
             out[ref] = {"project": a.project, "slug": a.slug, "version": a.version, "modality": a.modality,
                         "kind": a.kind, "name": a.name, "is_3d": a.is_3d,
                         "preview_url": _file_url(a.preview or a.image, root),
-                        "image_url": _file_url(a.image, root), "mesh_url": _file_url(a.mesh, root)}
+                        "image_url": _file_url(a.image, root), "mesh_url": _file_url(a.mesh, root),
+                        **lod_info(a)}
         return out
+
+    @r.get("/api/projects/{slug}/map/lod.glb")
+    async def map_lod(slug: str, ref: str, level: int = 1) -> FileResponse:
+        """A lighter copy of a 3D model for the distance (see lod_urls in /map/resolve); the model itself when it could
+        not be reduced."""
+        _map()
+        from forge_map import lods
+        from forge_map.assets import AssetResolver
+
+        p = project_or_404(slug)
+        a = AssetResolver(p).resolve(ref)
+        if a is None or a.mesh is None:
+            raise HTTPException(404, tr("asset not found: {asset}", asset=ref))
+        async with _LOD_SLOTS:
+            files = await asyncio.to_thread(lods.ensure, a, p.root.parent)
+        if files and 1 <= level <= len(files):
+            return FileResponse(files[level - 1], media_type="model/gltf-binary",
+                                headers={"Cache-Control": "max-age=31536000, immutable"})
+        return FileResponse(a.mesh, media_type="model/gltf-binary", headers={"Cache-Control": "no-cache"})
 
     return r

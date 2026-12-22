@@ -163,7 +163,7 @@ export type AssetJob = {
   params: Record<string, unknown>
   depends_on: string | null
 }
-export type ResolvedRef = { project: string; slug: string; version: number; modality: string; kind: string; name: string; is_3d: boolean; preview_url: string | null; image_url: string | null; mesh_url: string | null }
+export type ResolvedRef = { project: string; slug: string; version: number; modality: string; kind: string; name: string; is_3d: boolean; preview_url: string | null; image_url: string | null; mesh_url: string | null; lod_urls?: string[]; lods_pending?: boolean }
 
 async function req<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const r = await fetch(url, { method, signal, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? undefined : { 'Content-Type': 'application/json' } })

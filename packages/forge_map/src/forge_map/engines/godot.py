@@ -225,7 +225,8 @@ README = """# {name} — Godot 4
 2. Open `{name}.tscn`. Godot imports `terrain.glb` and the assets in `assets/` on the first scan.
 3. The scene holds the terrain mesh, a water plane, every object and scatter instance (grouped by layer) and an
    OmniLight3D on each lamp and fire. Objects without an asset are colored placeholders: replace them by dragging a
-   scene onto the node (keep the transform). Metadata `kind` and `team` are set on every node.
+   scene onto the node (keep the transform). Metadata `kind` and `team` are set on every node. Godot makes the levels
+   of detail of the models on import (Generate LODs, on by default).
 
 Map size: {w} × {h} m, heights 0..{top} m. +X = map right, +Z = map down, +Y = up.
 

@@ -1,8 +1,9 @@
 // Objects and scatter instances in the 3D map view. An instance whose asset resolves to a 3D model (glTF) is drawn
 // with that model — one InstancedMesh per mesh of the model, base on the ground, the model's own size in meters
-// (generators write models in meters) times the instance scale. Kinds without a model get a stand-in built from a few
+// (generators write models in meters) times the instance scale, at the level of detail its size on screen asks for. Kinds without a model get a stand-in built from a few
 // primitive parts (towers with team-colored roofs, glowing lamps and crystals, layered tree crowns...).
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import type { Kind } from '../types'
@@ -207,39 +208,152 @@ function modelParts(scene: THREE.Object3D): { parts: ModelPart[]; size: THREE.Ve
   return { parts, size: box.getSize(new THREE.Vector3()) }
 }
 
-function ModelInstances({ url, items, ground, scaleFor }: { url: string; items: Instance[]; ground: Ground; scaleFor: (it: Instance, size: THREE.Vector3) => number }) {
+type Model = ReturnType<typeof modelParts>
+
+// a level is used while the model takes less than this fraction of the view height (same values as forge_map/lods.py)
+const LOD_HEIGHTS = [0.3, 0.1]
+const HYSTERESIS = 0.12 // a model near a limit must not flicker between two levels
+
+/** Which level (0 = full model) fits a model that takes `frac` of the view height; `prev` keeps it steady near a limit. */
+export function lodLevel(frac: number, levels: number, prev = -1): number {
+  let l = 0
+  while (l < levels - 1 && l < LOD_HEIGHTS.length) {
+    const limit = LOD_HEIGHTS[l] * (prev < 0 ? 1 : prev > l ? 1 + HYSTERESIS : 1 - HYSTERESIS)
+    if (frac >= limit) break
+    l++
+  }
+  return l
+}
+
+/** One level of a model: loads its file and hands its instanced meshes to the group, which fills them. */
+function LodLevel({ url, capacity, onReady }: { url: string; capacity: number; onReady: (model: Model, meshes: THREE.InstancedMesh[]) => () => void }) {
   const gltf = useGLTF(url)
   const model = useMemo(() => modelParts(gltf.scene), [gltf])
   const refs = useRef<(THREE.InstancedMesh | null)[]>([])
-  useLayoutEffect(() => {
-    const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
-    const inst = new THREE.Matrix4(), out = new THREE.Matrix4()
-    model.parts.forEach((part, pi) => {
-      const mesh = refs.current[pi]
-      if (!mesh) return
-      items.forEach((it, i) => {
-        const k = scaleFor(it, model.size)
-        q.setFromAxisAngle(up, yaw(it.rotation))
-        p.set(it.x, ground(it.x, it.y) - 0.02 * k, it.y)
-        s.setScalar(k)
-        inst.compose(p, q, s)
-        mesh.setMatrixAt(i, out.multiplyMatrices(inst, part.matrix))
-      })
-      mesh.instanceMatrix.needsUpdate = true
-      mesh.computeBoundingSphere()
-    })
-  }, [items, model, ground, scaleFor])
+  useLayoutEffect(() => onReady(model, refs.current.slice(0, model.parts.length).filter((m) => m != null)), [model, capacity, onReady])
   return (
     <>
       {model.parts.map((part, pi) => (
-        <instancedMesh key={`${pi}-${items.length}`} ref={(m) => { refs.current[pi] = m }} args={[part.geometry, part.material, items.length]}
-          castShadow receiveShadow frustumCulled={false} />
+        <instancedMesh key={`${pi}-${capacity}`} ref={(m) => { refs.current[pi] = m }} args={[part.geometry, part.material, capacity]}
+          count={0} castShadow receiveShadow frustumCulled={false} />
       ))}
     </>
   )
 }
 
-export type ModelInfo = { url: string }
+/** Every instance of a model, each drawn with the level of detail its size on screen asks for. The lightest level loads
+ *  first; a finer one is only fetched when the camera gets close to an instance. */
+function ModelInstances({ urls: list, items, ground, scaleFor }: { urls: string[]; items: Instance[]; ground: Ground; scaleFor: (it: Instance, size: THREE.Vector3) => number }) {
+  const key = list.join('|')
+  const urls = useMemo(() => key.split('|'), [key]) // the list is rebuilt on every edit, its contents rarely change
+  const n = urls.length
+  const [finest, setFinest] = useState(n - 1)
+  const ready = useRef<({ model: Model; meshes: THREE.InstancedMesh[] } | null)[]>([])
+  const state = useRef({ dirty: true, wanted: new Int8Array(0), cam: new THREE.Matrix4(), at: 0 })
+  const scene = useThree((s) => s.scene)
+  const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(items.length || 1))) // grows in steps: placing objects does not remount
+  const ready0 = useMemo(() => urls.map((_, level) => (model: Model, meshes: THREE.InstancedMesh[]) => {
+    ready.current[level] = { model, meshes }
+    state.current.dirty = true
+    touchShadows(scene)
+    return () => {
+      ready.current[level] = null
+      state.current.dirty = true
+    }
+  }), [urls, scene])
+  useLayoutEffect(() => { state.current.dirty = true }, [items, ground, scaleFor])
+
+  useFrame(({ camera }) => {
+    const st = state.current
+    const now = performance.now()
+    const moved = !st.cam.equals(camera.matrixWorld)
+    if (!st.dirty && (!moved || now - st.at < 80)) return
+    const have = ready.current
+    const any = have.find((r) => r)
+    if (!any) return
+    st.at = now
+    st.cam.copy(camera.matrixWorld)
+    if (st.wanted.length !== items.length) {
+      st.wanted = new Int8Array(items.length).fill(-1)
+      st.dirty = true
+    }
+    const size = any.model.size
+    const view = 2 * Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360)
+    let changed = st.dirty
+    let need = n - 1
+    items.forEach((it, i) => {
+      const tall = Math.max(size.y, size.x, size.z) * scaleFor(it, size)
+      const dist = Math.hypot(it.x - camera.position.x, ground(it.x, it.y) + tall / 2 - camera.position.y, it.y - camera.position.z)
+      const l = lodLevel(tall / Math.max(1e-3, dist * view), n, st.wanted[i])
+      if (l !== st.wanted[i]) {
+        st.wanted[i] = l
+        changed = true
+      }
+      if (l < need) need = l
+    })
+    if (need < finest) setFinest(need)
+    if (!changed) return
+    st.dirty = false
+    // a level that is still loading is stood in for by the closest one that is there (coarser first)
+    const use = urls.map((_, l) => {
+      for (let d = 0; d < n; d++) for (const c of [l + d, l - d]) if (have[c]) return c
+      return -1
+    })
+    const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
+    const inst = new THREE.Matrix4(), out = new THREE.Matrix4()
+    const counts = urls.map(() => 0)
+    items.forEach((it, i) => {
+      const l = use[st.wanted[i]]
+      const r = have[l]
+      if (!r) return
+      const k = scaleFor(it, size)
+      q.setFromAxisAngle(up, yaw(it.rotation))
+      p.set(it.x, ground(it.x, it.y) - 0.02 * k, it.y)
+      s.setScalar(k)
+      inst.compose(p, q, s)
+      const at = counts[l]++
+      r.meshes.forEach((m, pi) => m.setMatrixAt(at, out.multiplyMatrices(inst, r.model.parts[pi].matrix)))
+    })
+    have.forEach((r, l) => r?.meshes.forEach((m) => {
+      m.count = counts[l]
+      m.visible = counts[l] > 0
+      m.instanceMatrix.needsUpdate = true
+    }))
+  })
+  return (
+    <>
+      {urls.map((url, l) => l >= finest && (
+        <Suspense key={url} fallback={null}>
+          <LodLevel url={url} capacity={capacity} onReady={ready0[l]} />
+        </Suspense>
+      ))}
+    </>
+  )
+}
+
+/** The shadow map is only drawn again for a moment after something that casts shadows changed (see ShadowUpdates). */
+export function touchShadows(scene: THREE.Scene): void {
+  scene.userData.shadowsUntil = performance.now() + 400
+}
+
+/** Static shadows: they do not depend on the camera, and drawing them every frame costs as much as the view itself.
+ *  `deps` are the values that move, add or remove casters or the sun. */
+export function ShadowUpdates({ deps }: { deps: unknown[] }) {
+  const gl = useThree((s) => s.gl)
+  const scene = useThree((s) => s.scene)
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false
+    return () => { gl.shadowMap.autoUpdate = true }
+  }, [gl])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => touchShadows(scene), [scene, ...deps])
+  useFrame(() => {
+    if (performance.now() < (scene.userData.shadowsUntil ?? 0)) gl.shadowMap.needsUpdate = true
+  })
+  return null
+}
+
+export type ModelInfo = { url: string; lods?: string[] }
 
 /** Every object/instance: models where the asset resolves to a 3D model, stand-ins otherwise. */
 export function Props({ items, kinds, models, teamColor, ground, colors }: {
@@ -252,15 +366,17 @@ export function Props({ items, kinds, models, teamColor, ground, colors }: {
 }) {
   const groups = useMemo(() => {
     const byModel = new Map<string, Instance[]>()
+    const urls = new Map<string, string[]>()
     const byKind = new Map<string, Instance[]>()
     for (const it of items) {
       const m = it.asset ? models.get(it.asset) : undefined
+      if (m && !urls.has(m.url)) urls.set(m.url, [m.url, ...(m.lods ?? [])])
       const [map, key] = m ? [byModel, m.url] : [byKind, it.kind]
       const list = map.get(key)
       if (list) list.push(it)
       else map.set(key, [it])
     }
-    return { byModel: [...byModel.entries()], byKind: [...byKind.entries()] }
+    return { byModel: [...byModel.entries()].map(([url, list]) => [urls.get(url)!, list] as const), byKind: [...byKind.entries()] }
   }, [items, models])
   // generated models already have their size in meters; objects scale them, and a radius override fits the footprint
   const scaleFor = useMemo(() => (it: Instance, size: THREE.Vector3) => {
@@ -276,10 +392,8 @@ export function Props({ items, kinds, models, teamColor, ground, colors }: {
       {groups.byKind.map(([kind, list]) => (
         <StandIns key={kind} kind={kind} items={list} kinds={kinds} teamColor={teamColor} ground={ground} colors={colors} />
       ))}
-      {groups.byModel.map(([url, list]) => (
-        <Suspense key={url} fallback={null}>
-          <ModelInstances url={url} items={list} ground={ground} scaleFor={scaleFor} />
-        </Suspense>
+      {groups.byModel.map(([urls, list]) => (
+        <ModelInstances key={urls[0]} urls={urls} items={list} ground={ground} scaleFor={scaleFor} />
       ))}
     </>
   )

@@ -46,6 +46,7 @@ class Placement:
     color: str = "#a3a3a3"
     asset: str | None = None        # path inside the package (assets/...)
     asset_kind: str | None = None   # "mesh" | "image"
+    lods: list[str] = field(default_factory=list)   # lighter copies of the mesh, finest first (see write_lods)
     shape: str = "box"
     width: float = 1.0              # placeholder diameter (m)
     height: float = 1.0             # placeholder height (m)
@@ -204,6 +205,27 @@ def collect_placements(pkg: Package, include_scatter: bool = True) -> list[Place
     return out
 
 
+def write_lods(pkg: Package) -> None:
+    """assets/<model>_lod1.glb, _lod2.glb for the engines that do not make their own, listed on each placement."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ..lods import ensure
+
+    res = pkg.built.resolver
+    if res is None or res.projects_dir is None:
+        return
+    refs = {rel: ref for ref, rel in pkg.asset_files.items() if rel.endswith(".glb")}  # one per file
+    with ThreadPoolExecutor(3) as ex:
+        made = dict(zip(refs, ex.map(lambda ref: ensure(res.resolve(ref), res.projects_dir), refs.values())))
+    names = {}
+    for rel, files in made.items():
+        names[rel] = [f"{rel[:-4]}_lod{i}.glb" for i, _ in enumerate(files, 1)]
+        for name, src in zip(names[rel], files):
+            pkg.add(name, src=src)
+    for p in pkg.placements:
+        p.lods = list(names.get(p.asset or "", []))
+
+
 def write_common(pkg: Package, topdown: Image.Image | None = None) -> None:
     """map.json, the top-down picture and the terrain mesh, in every package."""
     from ..mesh import write_glb
@@ -246,4 +268,4 @@ def dump(obj: Any) -> str:
 
 __all__ = ["Package", "Placement", "collect_placements", "color_rgb01", "dump", "height16", "heights_at",
            "new_package", "png16", "rgb_hex", "safe_name", "summary", "water_height", "weights_at",
-           "write_common", "write_nav", "write_textures", "NAV_AGENT_RADIUS", "NAV_MAX_SLOPE"]
+           "write_common", "write_lods", "write_nav", "write_textures", "NAV_AGENT_RADIUS", "NAV_MAX_SLOPE"]

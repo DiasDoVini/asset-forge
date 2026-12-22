@@ -30,6 +30,8 @@ class EngineParams(ExportParams):
     texture_size: int = Field(2048, ge=256, le=4096, description="maximum side of each material texture (AI or picked "
                                                                  "textures keep their own size up to it; procedural "
                                                                  "ones are made at 1024)")
+    include_lods: bool = Field(True, description="lighter copies of the 3D models for the distance: a LODGroup in Unity, "
+                                                 "engine-made LODs in Unreal (Godot makes its own on import)")
 
 
 class GodotExport(Exporter):
@@ -61,7 +63,7 @@ class UnityExport(Exporter):
 
         b = _built(ctx)
         return unity.export(b, ctx.out_dir, render(b, RenderOptions(size=p.topdown_size)), p.include_scatter,
-                          include_nav=p.include_nav, texture_size=p.texture_size)
+                          include_nav=p.include_nav, texture_size=p.texture_size, include_lods=p.include_lods)
 
 
 class UnrealExport(Exporter):
@@ -77,7 +79,7 @@ class UnrealExport(Exporter):
 
         b = _built(ctx)
         return unreal.export(b, ctx.out_dir, render(b, RenderOptions(size=p.topdown_size)), p.include_scatter,
-                          include_nav=p.include_nav, texture_size=p.texture_size)
+                          include_nav=p.include_nav, texture_size=p.texture_size, include_lods=p.include_lods)
 
 
 class TiledParams(ExportParams):

@@ -112,6 +112,13 @@ The asset page (**3D terrain**) and the 3D editor share one scene:
 - **Objects:** an object or scatter instance whose asset is a 3D model is drawn with that model (instanced, base on the
   ground, the model's size in meters times the instance scale). Kinds without a model get stand-ins built from a few
   parts (team-colored roofs, glowing lamps and crystals, layered tree crowns).
+- **Levels of detail:** models of 800 faces or more get two lighter copies (30% and 10% of the faces, at most 3000 and
+  900, with 512 and 256 px textures baked from the original), used while the model takes less than 30% and 10% of the
+  view height. `POST /api/projects/{slug}/map/resolve` lists them in `lod_urls`; the first time it starts making them in
+  the background and answers `lods_pending`, and the model shows as a stand-in until they are ready. They are cached in
+  `.forge/lods/` of the project that owns the model; the asset is not changed. A model that cannot be reduced is drawn
+  in full (`*.failed` in the cache holds the reason; delete it to try again).
+- **Shadows** are drawn again only when an object, the terrain or the sun changes.
 - **Light:** the look's sun, tint (softened) and ambient, plus an environment map so metallic models have something to
   reflect. **Daylight** switches to a neutral light to edit dark maps; it only changes the view.
 - **Cameras:** Orbit, Top view and **Walk / fly**. Walk/fly is first person with the pointer locked: the mouse looks,
@@ -189,6 +196,9 @@ write their textures at `texture_size` (default 2048; Unreal gets DirectX normal
 The asset page also has a **3D view**; see [3D scene, walk and fly](#3d-scene-walk-and-fly).
 
 **Top-down picture (`map.topdown`)** renders a large PNG, with or without labels and objects.
+
+**Levels of detail (`include_lods`, on by default):** Unity gets the `_lod1`/`_lod2` files and a LODGroup per model;
+the Unreal script asks the engine to reduce each imported mesh; Godot makes its own levels on import.
 
 The Godot scene was checked for structure. The Unity script was compiled with Unity's C# compiler against the Unity
 6 editor assemblies. The Unreal script passes Python compilation. Engine round trips are not part of the automated
