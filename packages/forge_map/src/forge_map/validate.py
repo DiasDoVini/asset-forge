@@ -1,6 +1,6 @@
-"""Map validators: generic checks (bounds, water, overlaps, missing assets, walkable paths) and, for MOBA maps,
-the genre rules (lanes link both bases, towers and inhibitors per lane, one core per team, neutral objectives,
-jungle camps and symmetry)."""
+"""Map validators: generic checks (bounds, water, overlaps, missing assets, walkable paths, lane navigation) and, for
+MOBA maps, the genre rules (lanes link both bases, towers and inhibitors per lane, one core per team, neutral
+objectives, jungle camps and symmetry)."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -10,6 +10,7 @@ import numpy as np
 
 from forge_core.i18n import tr
 
+from . import nav
 from .build import Built
 from .geometry import Grid, path_points, point_in_polygon
 from .kinds import kind
@@ -91,9 +92,24 @@ def generic(b: Built, rep: Report) -> None:
                and _on_walkable(b, o.x, o.y)]
     rep.add("paths_clear", not blocked, tr("lanes, roads and trails are clear") if not blocked
             else tr("objects block a path: {names}", names=", ".join(blocked[:8])), "warning")
+    navigation(b, rep)
     rep.stats.update({"objects": len(doc.objects), "scatter_instances": len(b.instances), "paths": len(doc.paths),
                       "regions": len(doc.regions), "materials": len(doc.materials),
                       "max_height_m": round(float(b.height_m.max()), 2)})
+
+
+def navigation(b: Built, rep: Report) -> None:
+    """nav.lanes: both ends of every lane lie in the same walkable component (see nav.py)."""
+    mask = nav.walkable(b)
+    labels, n = nav.components(mask)
+    rep.stats.update({"walkable_ratio": round(float(mask.mean()), 4), "nav_components": n})
+    lanes = [p for p in b.doc.paths if p.kind == "lane" and len(p.points) >= 2]
+    if not lanes:
+        return
+    cut = [p.name or p.id for p in lanes
+           if not (la := nav.path_end_label(b, labels, p, False)) or la != nav.path_end_label(b, labels, p, True)]
+    rep.add("nav.lanes", not cut, tr("an agent can walk every lane end to end ({n} lanes)", n=len(lanes)) if not cut
+            else tr("lanes cut by water, obstacles, walls or slopes: {names}", names=", ".join(cut[:8])))
 
 
 def _team_base(b: Built, team: str | None):

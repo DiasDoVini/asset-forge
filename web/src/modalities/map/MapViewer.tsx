@@ -1,11 +1,12 @@
-// Viewer of a map asset (primary file map.json): top-down render or the 3D terrain, with the validation summary.
+// Viewer of a map asset (primary file map.json): top-down render (optionally with the navigation overlay nav.png) or
+// the 3D terrain, with the validation summary.
 // The "Edit map" tab opens the editor on the same document.
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Box, Expand, Image as ImageIcon } from 'lucide-react'
+import { ArrowLeft, Box, Expand, Footprints, Image as ImageIcon } from 'lucide-react'
 import { api, type AssetVersion } from '@/core/api'
-import { ImageViewer } from '@/core/components/ImageViewer'
+import { checker, ImageViewer } from '@/core/components/ImageViewer'
 import type { PanelProps, ViewerProps } from '@/core/registry'
 import { useJobNav } from '@/core/useJobNav'
 import { Button } from '@/components/ui/button'
@@ -19,15 +20,27 @@ type Summary = { ok: boolean; errors: number; warnings: number; checks: number }
 
 export function MapViewer({ asset, project }: ViewerProps) {
   const [mode, setMode] = useState<'top' | '3d'>('top')
+  const [showNav, setShowNav] = useState(false)
   const top = asset.files.find((f) => f.path === 'topdown.png')
+  const navPng = asset.files.find((f) => f.path === 'nav.png')
   const glb = asset.files.find((f) => f.path === 'terrain.glb')
   const v = asset.extra?.validation as Summary | undefined
-  const m = asset.extra?.map as { size?: number[]; objects?: number; scatter?: number; max_height_m?: number; template?: string; theme?: string } | undefined
+  const m = asset.extra?.map as { size?: number[]; objects?: number; scatter?: number; max_height_m?: number; template?: string; theme?: string; nav?: { walkable_ratio?: number; components?: number } } | undefined
+  const navOn = mode === 'top' && showNav && !!navPng && !!top
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs">
         <Button size="xs" variant={mode === 'top' ? 'secondary' : 'ghost'} onClick={() => setMode('top')}><ImageIcon />{' '}{tr('Top-down')}</Button>
         {glb && <Button size="xs" variant={mode === '3d' ? 'secondary' : 'ghost'} onClick={() => setMode('3d')}><Box />{' '}{tr('3D terrain')}</Button>}
+        {navPng && top && mode === 'top' && (
+          <Button size="xs" variant={showNav ? 'secondary' : 'ghost'} aria-pressed={showNav} onClick={() => setShowNav(!showNav)}
+            title={tr('Show the walkable area (green), blocked cells (red) and water (blue) over the map')}>
+            <Footprints />{' '}{tr('Navigation')}
+          </Button>
+        )}
+        {navOn && m?.nav?.walkable_ratio !== undefined && (
+          <span className="text-muted-foreground">{tr('{percent}% walkable · {count} regions', { percent: Math.round(m.nav.walkable_ratio * 100), count: m.nav.components ?? 0 })}</span>
+        )}
         {m?.size && <span className="text-muted-foreground">{m.size[0]}×{m.size[1]} m · {tr('{objects} objects · {scatter} scattered', { objects: m.objects ?? 0, scatter: m.scatter ?? 0 })}</span>}
         {v && (
           <span className={v.ok ? 'ml-auto text-emerald-500' : 'ml-auto text-destructive'}>
@@ -37,8 +50,23 @@ export function MapViewer({ asset, project }: ViewerProps) {
       </div>
       <div className="min-h-0 flex-1">
         {mode === '3d' && glb ? <Map3DView asset={asset} />
+          : navOn ? <NavOverlay top={top!.url} nav={navPng!.url} alt={asset.name} />
           : top ? <ImageViewer url={top.url} file={top} asset={asset} project={project} />
             : <p className="p-4 text-sm text-muted-foreground">{tr('No render.')}</p>}
+      </div>
+    </div>
+  )
+}
+
+/** topdown.png with nav.png (same pixel size) on top at 50% opacity, fitted to the panel. */
+function NavOverlay({ top, nav, alt }: { top: string; nav: string; alt: string }) {
+  return (
+    <div className={`relative h-full min-h-0 ${checker}`}>
+      <div className="absolute inset-4">
+        <img src={top} alt={alt} draggable={false} className="absolute inset-0 size-full select-none object-contain" />
+        <img src={nav} alt={tr('Navigation')} draggable={false}
+          className="pointer-events-none absolute inset-0 size-full select-none object-contain opacity-50"
+          style={{ imageRendering: 'pixelated' }} />
       </div>
     </div>
   )

@@ -1,5 +1,5 @@
-"""Godot 4 package: `<name>.tscn` (terrain, water, assets and placeholders, lights) with paths relative to the scene,
-plus a 16-bit raw heightmap for Terrain3D and RGBA splat maps.
+"""Godot 4 package: `<name>.tscn` (terrain, water, assets and placeholders, lights, a NavigationRegion3D to bake) with
+paths relative to the scene, plus a 16-bit raw heightmap for Terrain3D, RGBA splat maps and the nav.png overlay.
 
 Copy the folder into the Godot project (anywhere under res://) and open the scene. Frame: Godot is Y-up and
 right-handed: X = map x, Z = map y, Y = height; a clockwise yaw seen from above is a negative rotation around +Y.
@@ -13,8 +13,10 @@ import numpy as np
 from PIL import Image
 
 from ..build import Built
-from .common import (Package, Placement, collect_placements, color_rgb01, dump, height16, new_package, summary,
-                     weights_at, write_common, write_textures)
+from .common import (NAV_AGENT_RADIUS, NAV_MAX_SLOPE, Package, Placement, collect_placements, color_rgb01, dump,
+                     height16, new_package, summary, weights_at, write_common, write_nav, write_textures)
+
+NAV_GROUP = "navigation_source"   # nodes (and their children) the NavigationMesh bake parses
 
 
 def _f(v: float) -> str:
@@ -64,7 +66,7 @@ class _Scene:
         return self._sub_ids[key]
 
     def node(self, name: str, parent: str | None, type_: str | None = None, instance: str | None = None,
-             props: dict[str, str] | None = None) -> None:
+             props: dict[str, str] | None = None, groups: list[str] | None = None) -> None:
         head = f'[node name="{name}"'
         if type_:
             head += f' type="{type_}"'
@@ -72,6 +74,8 @@ class _Scene:
             head += f' parent="{parent}"'
         if instance:
             head += f' instance=ExtResource("{instance}")'
+        if groups:
+            head += " groups=[" + ", ".join(f'"{g}"' for g in groups) + "]"
         head += "]"
         body = "\n".join(f"{k} = {v}" for k, v in (props or {}).items())
         self.nodes.append(head + ("\n" + body if body else ""))
@@ -101,14 +105,35 @@ def _placeholder_mesh(sc: _Scene, p: Placement) -> str:
     return sc.sub_res(key, "SphereMesh", {"material": f'SubResource("{mat}")', "radius": _f(w / 2), "height": _f(h)})
 
 
-def build_scene(pkg: Package, include_lights: bool = True) -> str:
+def _collider(sc: _Scene, p: Placement, parent: str, scale: float, center_y: float) -> None:
+    """StaticBody3D + CollisionShape3D sized from the kind (box for boxes, cylinder otherwise), so the navmesh bake
+    carves the object. `scale` is the size factor not already applied by the parent's transform."""
+    w, h = max(p.width, 0.1) * scale, max(p.height, 0.1) * scale
+    if p.shape == "box":
+        shape = sc.sub_res(f"shape:box:{w:.2f}:{h:.2f}", "BoxShape3D", {"size": f"Vector3({_f(w)}, {_f(h)}, {_f(w)})"})
+    else:
+        shape = sc.sub_res(f"shape:cyl:{w:.2f}:{h:.2f}", "CylinderShape3D", {"height": _f(h), "radius": _f(w / 2)})
+    sc.node("Collider", parent, "StaticBody3D", props={"transform": transform(0, center_y, 0, 0, 1.0)})
+    sc.node("Shape", f"{parent}/Collider", "CollisionShape3D", props={"shape": f'SubResource("{shape}")'})
+
+
+def build_scene(pkg: Package, include_lights: bool = True, include_nav: bool = True) -> str:
     doc = pkg.doc
     W, H = doc.size
     sc = _Scene()
     root = "Map"
     sc.node(root, None, "Node3D")
+    nav_groups = [NAV_GROUP] if include_nav else None
     terrain = sc.ext_res("PackedScene", "terrain.glb")
-    sc.node("Terrain", ".", instance=terrain)
+    sc.node("Terrain", ".", instance=terrain, groups=nav_groups)
+    if include_nav:
+        # parsed: mesh instances and static colliders of the nodes in NAV_GROUP (terrain and object layers, not the
+        # water plane); bake it in the editor (select Navigation > Bake NavigationMesh)
+        navmesh = sc.sub_res("navmesh", "NavigationMesh", {
+            "geometry_parsed_geometry_type": "2", "geometry_source_geometry_mode": "1",
+            "geometry_source_group_name": f'&"{NAV_GROUP}"', "agent_radius": _f(NAV_AGENT_RADIUS),
+            "agent_max_slope": _f(NAV_MAX_SLOPE)})
+        sc.node("Navigation", ".", "NavigationRegion3D", props={"navigation_mesh": f'SubResource("{navmesh}")'})
     if pkg.water_height is not None:
         wmat = sc.sub_res("water", "StandardMaterial3D", {"transparency": "1", "albedo_color": _color(doc.look.water_color, 0.82),
                                                           "roughness": "0.05", "metallic_specular": "0.8"})
@@ -121,7 +146,7 @@ def build_scene(pkg: Package, include_lights: bool = True) -> str:
         group = p.layer or "objects"
         if group not in groups:
             groups[group] = set()
-            sc.node(_node_name(group.capitalize(), set()), ".", "Node3D")
+            sc.node(_node_name(group.capitalize(), set()), ".", "Node3D", groups=nav_groups)
         gname = _node_name(group.capitalize(), set())
         name = _node_name(p.name if p.layer != "scatter" else p.kind, groups[group])
         meta = {"metadata/kind": f'"{p.kind}"'}
@@ -130,6 +155,8 @@ def build_scene(pkg: Package, include_lights: bool = True) -> str:
         if p.asset and p.asset_kind == "mesh":
             sc.node(name, gname, instance=sc.ext_res("PackedScene", p.asset),
                     props={"transform": transform(p.x, p.h, p.y, p.yaw, p.scale), **meta})
+            if include_nav and p.blocks:
+                _collider(sc, p, f"{gname}/{name}", 1.0, p.height / 2)
         elif p.asset and p.asset_kind == "image":
             tex = sc.ext_res("Texture2D", p.asset)
             try:
@@ -140,11 +167,15 @@ def build_scene(pkg: Package, include_lights: bool = True) -> str:
                 "transform": transform(p.x, p.h + p.height * p.scale / 2, p.y, 0, 1.0),
                 "billboard": "2", "pixel_size": _f(p.width * p.scale / max(tw, 1)), "texture": f'ExtResource("{tex}")',
                 "alpha_cut": "1", **meta})
+            if include_nav and p.blocks:
+                _collider(sc, p, f"{gname}/{name}", p.scale, 0.0)
         else:
             mesh = _placeholder_mesh(sc, p)
             sc.node(name, gname, "MeshInstance3D", props={
                 "transform": transform(p.x, p.h + p.height * p.scale / 2, p.y, p.yaw, p.scale),
                 "mesh": f'SubResource("{mesh}")', **meta})
+            if include_nav and p.blocks:
+                _collider(sc, p, f"{gname}/{name}", 1.0, 0.0)
         if include_lights and p.light:
             col = "#ffc46e" if p.kind == "lamp" else "#ff7a2a"
             sc.node("Light", f"{gname}/{name}", "OmniLight3D", props={
@@ -154,7 +185,7 @@ def build_scene(pkg: Package, include_lights: bool = True) -> str:
 
 
 def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_scatter: bool = True,
-           include_lights: bool = True) -> list[Path]:
+           include_lights: bool = True, include_nav: bool = True) -> list[Path]:
     pkg = new_package(b, out_dir, "godot")
     write_common(pkg, topdown)
     collect_placements(pkg, include_scatter)
@@ -171,16 +202,18 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
         rel = f"splat_{i // 4}.png"
         pkg.add_image(rel, im)
         splats.append({"file": rel, "materials": [m.id for m in b.doc.materials[i:i + 4]]})
-    pkg.add(f"{pkg.name}.tscn", build_scene(pkg, include_lights))
+    nav = write_nav(pkg, topdown.size if topdown is not None else None) if include_nav else None
+    pkg.add(f"{pkg.name}.tscn", build_scene(pkg, include_lights, include_nav))
     pkg.add("placements.json", dump([p.to_dict() for p in pkg.placements]))
     info = {**summary(pkg), "engine": "godot",
             "terrain3d": {"heightmap": "heightmap.r16", "width": cols, "height": rows, "format": "uint16 little-endian",
                           "height_range_m": round(top, 3),
                           "meters_per_pixel": round(b.grid.dx, 4)},
-            "splat_maps": splats, "textures": textures}
+            "splat_maps": splats, "textures": textures, "navigation": nav}
     pkg.add("map_info.json", dump(info))
     pkg.add("README.md", README.format(name=pkg.name, w=b.doc.size[0], h=b.doc.size[1], top=round(top, 2),
-                                       cols=cols, rows=rows, mpp=round(b.grid.dx, 4)))
+                                       cols=cols, rows=rows, mpp=round(b.grid.dx, 4))
+            + (README_NAV.format(radius=NAV_AGENT_RADIUS, slope=NAV_MAX_SLOPE, group=NAV_GROUP) if include_nav else ""))
     return pkg.files
 
 
@@ -199,4 +232,18 @@ Map size: {w} × {h} m, heights 0..{top} m. +X = map right, +Z = map down, +Y = 
 `heightmap.r16` is {cols}×{rows}, 16-bit little-endian, 0..65535 = 0..{top} m, {mpp} m per pixel. In Terrain3D's
 importer, use it with `height_offset = 0` and scale `{top}`. `splat_N.png` hold the material weights (RGBA = four
 materials each, listed in `map_info.json`), and `textures/` the albedo and normal (OpenGL) maps.
+"""
+
+README_NAV = """
+## Navigation
+
+The `Navigation` node is a NavigationRegion3D with a NavigationMesh set up for agents of {radius} m radius and slopes
+up to {slope}°. It parses the mesh instances and static colliders of the nodes in the `{group}` group (the terrain
+and the object layers; the water plane is left out). Bake it once: select `Navigation` and click **Bake
+NavigationMesh** in the toolbar (or call `bake_navigation_mesh()` at runtime). Blocking objects carry a StaticBody3D
+with a box or cylinder shape sized from their kind, so the bake carves them. Large maps bake faster with a bigger
+`cell_size` (keep it equal to the navigation map's cell size in Project Settings).
+
+`nav.png` is the walkable preview Asset Forge computed (green walkable, red blocked, blue water; row 0 = map top),
+useful as a 2D collision map.
 """
