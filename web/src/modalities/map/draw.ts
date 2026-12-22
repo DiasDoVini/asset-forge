@@ -1,4 +1,5 @@
-// Draws the editor overlay on a 2D canvas: base render (terrain + scatter from the server), regions, paths,
+// Draws the editor overlay on a 2D canvas: base render (terrain + scatter from the server), painted tile cells (while
+// the render is stale), regions, paths,
 // objects (asset preview or a kind icon in team colors), selection, drafts and brush cursor.
 import { catmullRom, heading, toScreen, type View } from './geometry'
 import type { Kind, MapDoc, MapObject, Point, ResolvedRef, ScatterInstance } from './types'
@@ -21,6 +22,7 @@ export type DrawState = {
   grid: boolean
   labels: boolean
   hidden: Set<string>
+  tileColors: Map<string, string> | null // terrain id -> color; draws the tile cells as an overlay (null = do not)
 }
 
 const REGION_COLORS: Record<string, string> = {
@@ -73,6 +75,31 @@ function kindGlyph(ctx: CanvasRenderingContext2D, shape: string, x: number, y: n
   } else ctx.arc(x, y, r, 0, Math.PI * 2)
 }
 
+/** Painted tile cells as semi-transparent squares, one path per terrain. */
+function drawTileCells(ctx: CanvasRenderingContext2D, s: DrawState, colors: Map<string, string>) {
+  const layer = s.doc.tiles!
+  const v = s.view
+  const k = layer.cell * v.scale
+  const paths = new Map<string, Path2D>()
+  layer.grid.forEach((line, r) => {
+    for (let c = 0; c < line.length; c++) {
+      const ch = line[c]
+      if (ch === '.' || !colors.has(ch)) continue
+      let p = paths.get(ch)
+      if (!p) paths.set(ch, (p = new Path2D()))
+      const [x, y] = toScreen(v, c * layer.cell, r * layer.cell)
+      p.rect(x, y, k + 0.5, k + 0.5)
+    }
+  })
+  ctx.save()
+  ctx.globalAlpha = 0.5
+  for (const [ch, p] of paths) {
+    ctx.fillStyle = colors.get(ch)!
+    ctx.fill(p)
+  }
+  ctx.restore()
+}
+
 export function drawMap(ctx: CanvasRenderingContext2D, s: DrawState, w: number, h: number) {
   const { doc, view: v } = s
   const [W, H] = doc.size
@@ -96,6 +123,7 @@ export function drawMap(ctx: CanvasRenderingContext2D, s: DrawState, w: number, 
       ctx.fill()
     }
   }
+  if (s.tileColors && doc.tiles && !s.hidden.has(doc.tiles.layer)) drawTileCells(ctx, s, s.tileColors)
   if (s.grid) {
     const step = W > 600 ? 50 : W > 150 ? 10 : 5
     ctx.strokeStyle = 'rgba(255,255,255,0.08)'

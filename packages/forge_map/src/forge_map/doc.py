@@ -201,6 +201,45 @@ class Look(_M):
     colors: dict[str, str] = Field(default_factory=dict, description="kind -> color of its placeholder icon")
 
 
+TILE_EMPTY = "."
+
+
+class TileTerrain(_M):
+    """A terrain of the tile layer, keyed by one character in `TileLayer.grid`."""
+
+    id: str = Field(description="single character used in the grid ('.' means no tile)")
+    name: str = ""
+    material: str | None = Field(None, description="material id painted on these cells (splat maps and render)")
+    color: str | None = Field(None, description="flat color when there is no material (and the editor overlay)")
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, v: str) -> str:
+        if len(v) != 1 or v == TILE_EMPTY or v.isspace():
+            raise ValueError("a tile terrain id is a single character other than '.'")
+        return v
+
+
+class TileLayer(_M):
+    """A square-cell grid of terrains painted on the map plane, auto-tiled at render time (corner / Wang tiles).
+
+    `grid` holds rows (top to bottom), one character per cell (left to right); '.' or an unknown character = no tile.
+    Cell (row r, col c) covers x in [c·cell, (c+1)·cell) and y in [r·cell, (r+1)·cell) meters."""
+
+    cell: float = Field(2.0, gt=0, description="meters per cell")
+    terrains: list[TileTerrain] = Field(default_factory=list)
+    grid: list[str] = Field(default_factory=list)
+    layer: str = "regions"
+
+    def terrain(self, tid: str) -> TileTerrain | None:
+        return next((t for t in self.terrains if t.id == tid), None)
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """(rows, cols) of the grid (cols = the longest row)."""
+        return len(self.grid), max((len(r) for r in self.grid), default=0)
+
+
 DEFAULT_LAYERS = [Layer(id="regions", name="Regions"), Layer(id="paths", name="Paths"),
                   Layer(id="scatter", name="Scatter"), Layer(id="objects", name="Objects")]
 
@@ -220,6 +259,7 @@ class MapDoc(_M):
     regions: list[Region] = Field(default_factory=list)
     objects: list[MapObject] = Field(default_factory=list)
     scatter: list[ScatterRule] = Field(default_factory=list)
+    tiles: TileLayer | None = None
     layers: list[Layer] = Field(default_factory=lambda: [layer.model_copy() for layer in DEFAULT_LAYERS])
     teams: list[Team] = Field(default_factory=list)
     look: Look = Field(default_factory=Look)

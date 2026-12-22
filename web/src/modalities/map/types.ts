@@ -95,6 +95,10 @@ export type ScatterRule = {
   enabled: boolean
   layer: string
 }
+/** A terrain of the tile layer, keyed by one character of `TileLayer.grid`. */
+export type TileTerrain = { id: string; name: string; material: string | null; color: string | null }
+/** Square-cell terrain grid, auto-tiled by the server (corner/Wang tiles). Rows top to bottom, one char per cell, '.' = none. */
+export type TileLayer = { cell: number; terrains: TileTerrain[]; grid: string[]; layer: string }
 export type Layer = { id: string; name: string; visible: boolean; locked: boolean }
 export type Team = { id: string; name: string; color: string }
 export type Look = {
@@ -123,6 +127,7 @@ export type MapDoc = {
   regions: Region[]
   objects: MapObject[]
   scatter: ScatterRule[]
+  tiles?: TileLayer | null // absent in documents from before tile layers
   layers: Layer[]
   teams: Team[]
   look: Look

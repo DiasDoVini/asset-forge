@@ -15,9 +15,10 @@ import { tr } from '@/core/i18n'
 import { AssetRefPicker } from './AssetRefPicker'
 import type { Selection } from './draw'
 import { newId } from './geometry'
+import { cellCounts, newTileLayer, nextTerrainId, removeTerrain, renameTerrain, resizeLayer } from './tiles'
 import {
   mapApi, PATH_KINDS, REGION_KINDS, type AssetJob, type Evaluation, type Kind, type MapCatalog, type MapDoc, type MapReport,
-  type Material, type ResolvedRef, type ScatterRule,
+  type Material, type ResolvedRef, type ScatterRule, type TileLayer, type TileTerrain,
 } from './types'
 
 type Commit = (d: MapDoc) => void
@@ -248,6 +249,7 @@ function MapSettings({ doc, catalog, commit }: { doc: MapDoc; catalog?: MapCatal
           <Button size="xs" variant="ghost" onClick={() => commit({ ...doc, paint: [] })}>{tr('Clear painted strokes ({count})', { count: doc.paint.length })}</Button>
         )}
       </Section>
+      <TilesSection doc={doc} commit={commit} />
       <Section title={tr('Lighting')}>
         <Row label={tr('Tint')}><Color value={doc.look.tint} onChange={(v) => upL({ tint: v })} /></Row>
         <Row label={tr('Ambient')}><Num value={doc.look.ambient} step={0.05} min={0.2} max={1.5} onChange={(v) => upL({ ambient: v ?? 1 })} /></Row>
@@ -268,6 +270,63 @@ function MapSettings({ doc, catalog, commit }: { doc: MapDoc; catalog?: MapCatal
         </Section>
       )}
     </div>
+  )
+}
+
+function TilesSection({ doc, commit }: { doc: MapDoc; commit: Commit }) {
+  const layer = doc.tiles
+  if (!layer) {
+    return (
+      <Section title={tr('Tiles')}>
+        <p className="text-[11px] text-muted-foreground">{tr('A grid of terrain cells, auto-tiled with blended edges. Paint it with the Tiles tool (T).')}</p>
+        <Button size="xs" variant="outline" onClick={() => commit({ ...doc, tiles: newTileLayer(doc) })}><Plus />{tr('Add tile layer')}</Button>
+      </Section>
+    )
+  }
+  const upLayer = (next: TileLayer) => commit({ ...doc, tiles: next })
+  const upT = (id: string, patch: Partial<TileTerrain>) => upLayer({ ...layer, terrains: layer.terrains.map((t) => (t.id === id ? { ...t, ...patch } : t)) })
+  const counts = cellCounts(layer)
+  const rows = layer.grid.length
+  const cols = Math.max(0, ...layer.grid.map((l) => l.length))
+  return (
+    <Section title={tr('Tiles')} actions={(
+      <>
+        <Button size="icon-xs" variant="ghost" title={tr('Add terrain')} aria-label={tr('Add terrain')}
+          onClick={() => upLayer({ ...layer, terrains: [...layer.terrains, { id: nextTerrainId(layer.terrains), name: '', material: doc.materials[0]?.id ?? null, color: null }] })}>
+          <Plus />
+        </Button>
+        <Button size="icon-xs" variant="ghost" title={tr('Remove the tile layer')} aria-label={tr('Remove the tile layer')} onClick={() => commit({ ...doc, tiles: null })}>
+          <Trash2 />
+        </Button>
+      </>
+    )}>
+      <Row label={tr('Cell size (m)')} hint={tr('Changing it resamples the painted cells')}>
+        <Num value={layer.cell} step={0.5} min={0.25} max={Math.max(doc.size[0], doc.size[1])} onChange={(v) => v && v !== layer.cell && upLayer(resizeLayer(layer, doc.size, v))} />
+      </Row>
+      <p className="text-[11px] text-muted-foreground">{tr('{rows} × {cols} cells', { rows, cols })}</p>
+      {layer.terrains.map((t) => (
+        <div key={t.id} className="space-y-1 rounded-md border p-1.5">
+          <div className="grid grid-cols-[2.5rem_1fr_auto] items-center gap-1">
+            <Text value={t.id} onChange={(v) => upLayer(renameTerrain(layer, t.id, v.trim().slice(0, 1)))} />
+            <Text value={t.name} placeholder={tr('Name')} onChange={(v) => upT(t.id, { name: v })} />
+            <Button size="icon-xs" variant="ghost" title={tr('Remove terrain and its cells')} aria-label={tr('Remove terrain and its cells')}
+              onClick={() => upLayer(removeTerrain(layer, t.id))}>
+              <Trash2 />
+            </Button>
+          </div>
+          <div className="grid grid-cols-[1fr_3rem] gap-1">
+            <MaterialSelect doc={doc} value={t.material} onChange={(v) => upT(t.id, { material: v })} empty={tr('(flat color)')} />
+            <Color value={t.color} onChange={(v) => upT(t.id, { color: v })} />
+          </div>
+          <p className="text-[10px] text-muted-foreground">{tr('{count} cells', { count: counts.get(t.id) ?? 0 })}</p>
+        </div>
+      ))}
+      {counts.size > 0 && (
+        <Button size="xs" variant="ghost" onClick={() => upLayer({ ...layer, grid: layer.grid.map((l) => '.'.repeat(l.length)) })}>
+          {tr('Clear tiles')}
+        </Button>
+      )}
+    </Section>
   )
 }
 
