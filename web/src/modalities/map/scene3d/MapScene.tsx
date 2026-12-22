@@ -468,7 +468,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   const [daylight, setDaylight] = useState(false)
   const sky = daylight ? '#9fb4c8' : '#141926'
   // the look's tint is made to multiply a flat 2D render: at full strength it leaves lit 3D models almost black
-  const sunColor = useMemo(() => (daylight ? '#fff6e6' : `#${new THREE.Color(look?.tint ?? '#ffffff').lerp(new THREE.Color('#ffffff'), 0.45).getHexString()}`), [daylight, look?.tint])
+  const sunColor = useMemo(() => (daylight ? '#fff6e6' : `#${new THREE.Color(look?.tint ?? '#ffffff').lerp(new THREE.Color('#ffffff'), 0.3).getHexString()}`), [daylight, look?.tint])
   const az = ((look?.sun_azimuth ?? 315) * Math.PI) / 180
   const alt = ((look?.sun_altitude ?? 45) * Math.PI) / 180
   // sun azimuth: degrees clockwise from north (-y)
@@ -482,10 +482,10 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
       <Canvas shadows dpr={[1, 2]} camera={{ fov: 45 }} gl={{ antialias: true }} onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05 }}>
         <color attach="background" args={[sky]} />
         <fog attach="fog" args={[sky, mode === 'walk' ? 40 : S * 1.1, mode === 'walk' ? S * 0.9 : S * 3.2]} />
-        <EnvLight intensity={daylight ? 0.75 : 0.6} />
-        <hemisphereLight args={['#c9d2ee', '#4a443e', 0.9 * amb + 0.35]} />
+        <EnvLight intensity={daylight ? 0.5 : 0.32} />
+        <hemisphereLight args={['#c9d2ee', '#4a443e', 0.55 * amb + 0.15]} />
         <ambientLight intensity={0.18} />
-        <directionalLight position={sun} intensity={2.6 * amb + 0.9} color={sunColor} castShadow
+        <directionalLight position={sun} intensity={2.2 * amb + 0.5} color={sunColor} castShadow
           shadow-mapSize={[4096, 4096]} shadow-bias={-0.0004} shadow-normalBias={0.04}
           shadow-camera-left={-S * 0.75} shadow-camera-right={S * 0.75} shadow-camera-top={S * 0.75} shadow-camera-bottom={-S * 0.75}
           shadow-camera-far={S * 3}>
