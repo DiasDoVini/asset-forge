@@ -12,7 +12,8 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { useQuery } from '@tanstack/react-query'
 import * as THREE from 'three'
-import { Box, Eye, EyeOff, Footprints, Loader2, Mountain, Orbit, RotateCcw, ScanEye, Trees } from 'lucide-react'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { Box, Eye, EyeOff, Footprints, Loader2, Mountain, Orbit, RotateCcw, ScanEye, Sun, Trees } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { tr } from '@/core/i18n'
@@ -351,6 +352,28 @@ function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPrev
 
 // ---------------------------------------------------------------- scene
 
+/** Image-based light for the models: metallic PBR parts are black without something to reflect. */
+function EnvLight({ intensity }: { intensity: number }) {
+  const gl = useThree((st) => st.gl)
+  const scene = useThree((st) => st.scene)
+  useEffect(() => {
+    const gen = new THREE.PMREMGenerator(gl)
+    const room = new RoomEnvironment()
+    const target = gen.fromScene(room, 0.04)
+    scene.environment = target.texture
+    return () => {
+      scene.environment = null
+      target.dispose()
+      room.dispose()
+      gen.dispose()
+    }
+  }, [gl, scene])
+  useEffect(() => {
+    scene.environmentIntensity = intensity
+  }, [scene, intensity])
+  return null
+}
+
 export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   project: string
   doc: MapDoc
@@ -442,12 +465,15 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   const walls = useMemo(() => blockers([...items, ...scatter], kinds), [items, scatter, kinds])
 
   const look = doc.look
-  const sky = '#0e1118'
+  const [daylight, setDaylight] = useState(false)
+  const sky = daylight ? '#9fb4c8' : '#141926'
+  // the look's tint is made to multiply a flat 2D render: at full strength it leaves lit 3D models almost black
+  const sunColor = useMemo(() => (daylight ? '#fff6e6' : `#${new THREE.Color(look?.tint ?? '#ffffff').lerp(new THREE.Color('#ffffff'), 0.45).getHexString()}`), [daylight, look?.tint])
   const az = ((look?.sun_azimuth ?? 315) * Math.PI) / 180
   const alt = ((look?.sun_altitude ?? 45) * Math.PI) / 180
   // sun azimuth: degrees clockwise from north (-y)
   const sun: [number, number, number] = [W / 2 + Math.sin(az) * Math.cos(alt) * S, Math.sin(alt) * S, H / 2 - Math.cos(az) * Math.cos(alt) * S]
-  const amb = look?.ambient ?? 1
+  const amb = daylight ? 1.1 : look?.ambient ?? 1
   const brushTool = !!edit && (edit.tool === 'sculpt' || edit.tool === 'paint' || edit.tool === 'object')
   const loadingTex = !!hm && (!surface || !splat)
 
@@ -456,9 +482,10 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
       <Canvas shadows dpr={[1, 2]} camera={{ fov: 45 }} gl={{ antialias: true }} onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05 }}>
         <color attach="background" args={[sky]} />
         <fog attach="fog" args={[sky, mode === 'walk' ? 40 : S * 1.1, mode === 'walk' ? S * 0.9 : S * 3.2]} />
-        <hemisphereLight args={['#c9d2ee', '#3a3430', 0.9 * amb + 0.35]} />
+        <EnvLight intensity={daylight ? 0.75 : 0.6} />
+        <hemisphereLight args={['#c9d2ee', '#4a443e', 0.9 * amb + 0.35]} />
         <ambientLight intensity={0.18} />
-        <directionalLight position={sun} intensity={2.6 * amb + 0.7} color={look?.tint ?? '#ffffff'} castShadow
+        <directionalLight position={sun} intensity={2.6 * amb + 0.9} color={sunColor} castShadow
           shadow-mapSize={[4096, 4096]} shadow-bias={-0.0004} shadow-normalBias={0.04}
           shadow-camera-left={-S * 0.75} shadow-camera-right={S * 0.75} shadow-camera-top={S * 0.75} shadow-camera-bottom={-S * 0.75}
           shadow-camera-far={S * 3}>
@@ -515,6 +542,9 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         </Button>
         <Button size="xs" variant={hd ? 'secondary' : 'ghost'} onClick={() => setHd(!hd)} aria-pressed={hd} title={tr('Material textures in high resolution')}>
           <Box />{' '}{tr('HD textures')}
+        </Button>
+        <Button size="xs" variant={daylight ? 'secondary' : 'ghost'} onClick={() => setDaylight(!daylight)} aria-pressed={daylight} title={tr('Neutral light to edit dark maps (view only)')}>
+          <Sun />{' '}{tr('Daylight')}
         </Button>
         {mode !== 'walk' && (
           <span className="ml-2 flex items-center gap-1.5" title={tr('Vertical exaggeration of the relief (view only)')}>

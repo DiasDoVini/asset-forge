@@ -2136,6 +2136,8 @@
  "Walk / fly": "Caminhar / voar",
  "Material textures in high resolution": "Texturas dos materiais em alta resolução",
  "HD textures": "Texturas HD",
+ "Daylight": "Luz do dia",
+ "Neutral light to edit dark maps (view only)": "Luz neutra para editar mapas escuros (só na visualização)",
  "Flying": "Voando",
  "Walking": "Caminhando",
  "speed {speed} m/s": "velocidade {speed} m/s",
