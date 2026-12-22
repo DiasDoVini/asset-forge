@@ -1,4 +1,4 @@
-"""API para o servidor/MCP: validar um asset existente (ou arquivo solto) sem criar versão.
+"""API for the server/MCP: validate an existing asset (or a loose file) without creating a version.
 
     from forge_pixel.api import validate_asset
     report = validate_asset(project, "torso-coat@v002", spec="torso")
@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 
 from PIL import Image
 
+from forge_core.i18n import tr
 from .config import load_palette, load_specs
 from .spec import AssetSpec, palette_group_for_file, resolve_spec, side_of_file, spec_name_for_file
 from .validators import Report, validate
@@ -28,10 +29,10 @@ def _resolve_file(project: "Project", ref: str) -> tuple["AssetVersion | None", 
         files = project.store.files_of(av, "primary") or project.store.files_of(av)
         pngs = [f for f in files if f.suffix.lower() == ".png"] or files
         if not pngs:
-            raise FileNotFoundError(f"asset sem arquivo: {ref}")
+            raise FileNotFoundError(tr("asset has no file: {ref}", ref=ref))
         return av, pngs[0]
     if path is None:
-        raise FileNotFoundError(f"referência vazia: {ref!r}")
+        raise FileNotFoundError(tr("empty reference: {ref!r}", ref=ref))
     return None, path
 
 
@@ -39,15 +40,15 @@ def validate_asset(project: "Project", ref: str, spec: str | dict[str, Any] | As
                    references: Sequence[str] | None = None, *, palette_group: str | None = None,
                    name: str | None = None, material: str | None = None,
                    tags: Sequence[str] | None = None) -> Report:
-    """Valida o PNG primary de `ref` ("slug", "slug@v003" ou caminho de arquivo).
+    """Validates the primary PNG of `ref` ("slug", "slug@v003" or file path).
 
-    spec: preset/dict/AssetSpec; vazio = a spec gravada no asset (extra.spec), senão deduzida do nome
-          do arquivo no padrão do jogo (part_..._R_v01.png -> limb), senão genérica do tamanho da imagem.
-    references: outros assets/arquivos da mesma categoria. Se o asset é um lado _L e uma referência é
-          o _R correspondente, roda o cheque do par (mesma forma, 78%); as demais conferem o canvas.
-    name: nome final do arquivo no jogo (cheque de nome); vazio = extra.pixel.file_name ou nome do arquivo solto.
-    material: copper/iron/soul/wood/leather (cor por material); vazio = extra.pixel.material ou o da spec.
-    tags: tags de cor (carmim/ouro); vazio (None) = extra.pixel.tags.
+    spec: preset/dict/AssetSpec; empty = the spec stored in the asset (extra.spec), otherwise deduced from the file
+          name in the game's pattern (part_..._R_v01.png -> limb), otherwise generic for the image size.
+    references: other assets/files of the same category. If the asset is an _L side and a reference is
+          the matching _R, runs the pair check (same shape, 78%); the others are checked for canvas.
+    name: final file name in the game (name check); empty = extra.pixel.file_name or the loose file's name.
+    material: copper/iron/soul/wood/leather (color by material); empty = extra.pixel.material or the spec's.
+    tags: color tags (crimson/gold); empty (None) = extra.pixel.tags.
     """
     av, path = _resolve_file(project, ref)
     extra = dict(av.extra) if av is not None else {}
@@ -94,8 +95,8 @@ def validate_asset(project: "Project", ref: str, spec: str | dict[str, Any] | As
 
 
 def validate_autotile_asset(project: "Project", ref: str) -> Report:
-    """Valida um conjunto gravado pelo pixel.autotile ("slug" ou "slug@v002"): lê os arquivos
-    `*_mNN_vNN.png` da versão e roda `check_autotile` (Report com spec "autotile")."""
+    """Validates a set written by pixel.autotile ("slug" or "slug@v002"): reads the version's
+    `*_mNN_vNN.png` files and runs `check_autotile` (Report with spec "autotile")."""
     import re
 
     from forge_core.runner import resolve_input
@@ -104,7 +105,7 @@ def validate_autotile_asset(project: "Project", ref: str) -> Report:
 
     av, _ = resolve_input(project, ref)
     if av is None:
-        raise FileNotFoundError(f"asset não encontrado: {ref}")
+        raise FileNotFoundError(tr("asset not found: {ref}", ref=ref))
     tiles: dict[int, Image.Image] = {}
     for f in project.store.files_of(av, "part"):
         m = re.search(r"_m(\d{2})_v\d{2}\.png$", f.name)
@@ -112,5 +113,5 @@ def validate_autotile_asset(project: "Project", ref: str) -> Report:
             with Image.open(f) as im:
                 tiles[int(m.group(1))] = im.convert("RGBA")
     if not tiles:
-        raise ValueError(f"{ref}: nenhum arquivo _mNN (o asset veio do pixel.autotile com set full16/both?)")
-    return autotile_report(tiles, name=av.ref)     # tamanho do tile (16 ou 11) vem do próprio base (15)
+        raise ValueError(tr("{ref}: no _mNN file (did the asset come from pixel.autotile with set full16/both?)", ref=ref))
+    return autotile_report(tiles, name=av.ref)     # tile size (16 or 11) comes from the base itself (15)

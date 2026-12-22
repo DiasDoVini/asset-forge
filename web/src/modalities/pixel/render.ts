@@ -1,8 +1,9 @@
-// Lógica pura do Pixel Studio: grade <-> PixelMap, contorno automático, sombra do lado L,
-// texto do mapa e conversão para ImageData. Sem React, sem DOM (exceto ImageData).
+// Pure Pixel Studio logic: grid <-> PixelMap, automatic outline, L-side shadow,
+// map text and conversion to ImageData. No React, no DOM (except ImageData).
 import type { PixelMap, PixelPalette } from '@/core/api'
+import { tr } from '@/core/i18n'
 
-/** Cor empacotada 0xRRGGBB; TRANSPARENT = -1. */
+/** Packed color 0xRRGGBB; TRANSPARENT = -1. */
 export const TRANSPARENT = -1
 
 export type Grid = { w: number; h: number; px: Int32Array }
@@ -11,7 +12,7 @@ export const MAP_FORMAT = 'asset-forge-pixelmap/1' as const
 export const DEFAULT_SHADE_L = 0.78
 export const DEFAULT_OUTLINE = '#0b0a12'
 
-// ---------- cores ----------
+// ---------- colors ----------
 
 export function normHex(c: string): string {
   let s = c.trim().toLowerCase()
@@ -22,7 +23,7 @@ export function normHex(c: string): string {
 
 export function hexToInt(c: string): number {
   const s = normHex(c)
-  if (!/^#[0-9a-f]{6}$/.test(s)) throw new Error(`cor inválida: ${c}`)
+  if (!/^#[0-9a-f]{6}$/.test(s)) throw new Error(tr('invalid color: {c}', { c }))
   return parseInt(s.slice(1), 16)
 }
 
@@ -32,7 +33,7 @@ export function intToHex(v: number): string {
 
 export const rgbOf = (v: number): [number, number, number] => [(v >> 16) & 255, (v >> 8) & 255, v & 255]
 
-/** Cores permitidas: core ∪ grupo escolhido (ordem: core primeiro, sem duplicatas). */
+/** Allowed colors: core ∪ chosen group (order: core first, no duplicates). */
 export function allowedColors(palette: PixelPalette, group: string | null): number[] {
   const list = [...palette.core, ...(group && palette.groups[group] ? palette.groups[group].cores : [])]
   const out: number[] = []
@@ -41,13 +42,13 @@ export function allowedColors(palette: PixelPalette, group: string | null): numb
       const v = hexToInt(c)
       if (!out.includes(v)) out.push(v)
     } catch {
-      /* ignora cor malformada no config */
+      /* ignore malformed color in the config */
     }
   }
   return out
 }
 
-/** Distância perceptual simples (RGB ponderado). */
+/** Simple perceptual distance (weighted RGB). */
 export function colorDist(a: number, b: number): number {
   const [r1, g1, b1] = rgbOf(a)
   const [r2, g2, b2] = rgbOf(b)
@@ -69,16 +70,16 @@ export function nearestColor(v: number, palette: number[]): number {
   return best
 }
 
-// ---------- legenda (cor -> caractere) ----------
+// ---------- legend (color -> character) ----------
 
 const CHAR_POOL = 'kabcdefghijlmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#@$%&*+=-~^!?<>/|:;,_(){}[]'
 
 export type Legend = { charOf: Map<number, string>; colorOf: Map<string, number> }
 
 /**
- * Atribui um caractere estável a cada cor: primeiro os da legenda do mapa carregado,
- * depois a cor do contorno ganha 'k' (se livre), depois o restante da paleta (core e todos os grupos,
- * para que o caractere não mude ao trocar de grupo).
+ * Assigns a stable character to each color: first those from the loaded map's legend,
+ * then the outline color gets 'k' (if free), then the rest of the palette (core and all groups,
+ * so the character doesn't change when switching groups).
  */
 export function buildLegend(palette: PixelPalette, mapLegend: Record<string, string> | undefined, outlineColor: string): Legend {
   const charOf = new Map<number, string>()
@@ -93,13 +94,13 @@ export function buildLegend(palette: PixelPalette, mapLegend: Record<string, str
     try {
       put(ch, hexToInt(c))
     } catch {
-      /* cor inválida na legenda: ignorada */
+      /* invalid color in the legend: ignored */
     }
   }
   try {
     put('k', hexToInt(outlineColor))
   } catch {
-    /* sem contorno */
+    /* no outline */
   }
   const all = [...palette.core, ...Object.values(palette.groups).flatMap((g) => g.cores)]
   let pool = 0
@@ -119,7 +120,7 @@ export function buildLegend(palette: PixelPalette, mapLegend: Record<string, str
   return { charOf, colorOf }
 }
 
-/** Garante caractere para uma cor (ex.: cor fora da paleta vinda de importação). Muta a legenda. */
+/** Ensures a character for a color (e.g. off-palette color from an import). Mutates the legend. */
 export function ensureChar(legend: Legend, v: number): string {
   const have = legend.charOf.get(v)
   if (have) return have
@@ -138,7 +139,7 @@ export function ensureChar(legend: Legend, v: number): string {
   return ch
 }
 
-// ---------- grade ----------
+// ---------- grid ----------
 
 export function emptyGrid(w: number, h: number): Grid {
   return { w, h, px: new Int32Array(w * h).fill(TRANSPARENT) }
@@ -160,28 +161,28 @@ export function usedColors(g: Grid): number[] {
   return [...s]
 }
 
-/** PixelMap -> grade. Lança Error com a linha/coluna em caso de inconsistência. */
+/** PixelMap -> grid. Throws Error with the row/column on inconsistency. */
 export function mapToGrid(map: PixelMap): Grid {
   const { width: w, height: h } = map
-  if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0) throw new Error(`dimensões inválidas: ${w}×${h}`)
-  if (map.rows.length !== h) throw new Error(`esperadas ${h} linhas, há ${map.rows.length}`)
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0) throw new Error(tr('invalid dimensions: {w}×{h}', { w, h }))
+  if (map.rows.length !== h) throw new Error(tr('expected {h} rows, got {count}', { h, count: map.rows.length }))
   const lut = new Map<string, number>()
   for (const [ch, c] of Object.entries(map.legend)) lut.set(ch, hexToInt(c))
   const g = emptyGrid(w, h)
   map.rows.forEach((row, y) => {
     const chars = [...row]
-    if (chars.length !== w) throw new Error(`linha ${y + 1}: esperados ${w} caracteres, há ${chars.length}`)
+    if (chars.length !== w) throw new Error(tr('row {y}: expected {w} characters, got {count}', { y: y + 1, w, count: chars.length }))
     chars.forEach((ch, x) => {
       if (ch === '.') return
       const v = lut.get(ch)
-      if (v === undefined) throw new Error(`linha ${y + 1}, coluna ${x + 1}: caractere '${ch}' sem legenda`)
+      if (v === undefined) throw new Error(tr('row {y}, column {x}: character \'{ch}\' has no legend entry', { y: y + 1, x: x + 1, ch }))
       g.px[y * w + x] = v
     })
   })
   return g
 }
 
-/** Grade -> PixelMap (legenda só com as cores usadas, na ordem do caractere). */
+/** Grid -> PixelMap (legend only with the colors used, in character order). */
 export function gridToMap(g: Grid, legend: Legend, meta: Pick<PixelMap, 'outline' | 'side' | 'shade_L'>): PixelMap {
   const used = new Map<string, string>()
   const rows: string[] = []
@@ -210,7 +211,7 @@ export function blankMap(w: number, h: number, outlineColor = DEFAULT_OUTLINE): 
   }
 }
 
-/** Aceita JSON vindo do servidor e completa campos opcionais. */
+/** Accepts JSON coming from the server and fills in optional fields. */
 export function normalizeMap(raw: Partial<PixelMap> & { width: number; height: number; rows: string[] }): PixelMap {
   return {
     format: MAP_FORMAT,
@@ -224,9 +225,9 @@ export function normalizeMap(raw: Partial<PixelMap> & { width: number; height: n
   }
 }
 
-// ---------- renderização ----------
+// ---------- rendering ----------
 
-/** Contorno automático: todo pixel transparente 4-vizinho de um preenchido vira a cor do contorno. */
+/** Automatic outline: every transparent pixel 4-adjacent to a filled one becomes the outline color. */
 export function applyOutline(g: Grid, color: number): Grid {
   const out = cloneGrid(g)
   const { w, h, px } = g
@@ -240,7 +241,7 @@ export function applyOutline(g: Grid, color: number): Grid {
   return out
 }
 
-/** Variante _L: escurece tudo (fator shade) exceto a cor do contorno. */
+/** _L variant: darkens everything (shade factor) except the outline color. */
 export function shadeGrid(g: Grid, factor: number, outlineColor: number): Grid {
   const out = cloneGrid(g)
   for (let i = 0; i < out.px.length; i++) {
@@ -252,7 +253,7 @@ export function shadeGrid(g: Grid, factor: number, outlineColor: number): Grid {
   return out
 }
 
-/** Render final (como o servidor gera sprite.png): contorno automático se ligado, sombra se lado L. */
+/** Final render (as the server generates sprite.png): automatic outline if on, shadow if L side. */
 export function renderGrid(g: Grid, opts: { outline: number | null; shade: number | null; outlineColor: number }): Grid {
   let r = opts.outline !== null ? applyOutline(g, opts.outline) : g
   if (opts.shade !== null) r = shadeGrid(r, opts.shade, opts.outlineColor)
@@ -276,9 +277,9 @@ export function gridToImageData(g: Grid): ImageData {
   return new ImageData(gridToRGBA(g), g.w, g.h)
 }
 
-// ---------- texto do mapa ----------
+// ---------- map text ----------
 
-/** Texto editável: legenda ("c #rrggbb") e depois as linhas. Linhas iniciadas por "//" são comentários. */
+/** Editable text: legend ("c #rrggbb") then the rows. Lines starting with "//" are comments. */
 export function gridToText(g: Grid, legend: Legend): string {
   const used = new Map<string, number>()
   const rows: string[] = []
@@ -296,14 +297,14 @@ export function gridToText(g: Grid, legend: Legend): string {
     rows.push(row)
   }
   const leg = [...used.keys()].sort().map((ch) => `${ch} ${intToHex(used.get(ch)!)}`)
-  return ['// legenda', ...leg, `// linhas (${g.w}×${g.h})`, ...rows].join('\n')
+  return [tr('// legend'), ...leg, tr('// rows ({w}×{h})', { w: g.w, h: g.h }), ...rows].join('\n')
 }
 
 export type TextParse = { ok: true; grid: Grid } | { ok: false; error: string; row?: number; col?: number; line: number }
 
 /**
- * Texto -> grade. Caracteres valem pela legenda do texto e, se ausentes nela, pela legenda da paleta.
- * Cores precisam estar em `allowed` (ou já existir na grade atual, `tolerated`).
+ * Text -> grid. Characters are resolved by the text's legend and, if absent there, by the palette's legend.
+ * Colors must be in `allowed` (or already exist in the current grid, `tolerated`).
  */
 export function textToGrid(text: string, w: number, h: number, legend: Legend, allowed: Set<number>, tolerated: Set<number>): TextParse {
   const local = new Map<string, number>()
@@ -315,54 +316,54 @@ export function textToGrid(text: string, w: number, h: number, legend: Legend, a
     const m = /^(\S)\s+(#?[0-9a-fA-F]{6})$/.exec(t)
     if (m) {
       const v = hexToInt(m[2])
-      if (!allowed.has(v) && !tolerated.has(v)) return { ok: false, error: `cor ${normHex(m[2])} fora da paleta`, line: i + 1 }
-      if (m[1] === '.') return { ok: false, error: `'.' é reservado para transparente`, line: i + 1 }
+      if (!allowed.has(v) && !tolerated.has(v)) return { ok: false, error: tr('color {normHex} is outside the palette', { normHex: normHex(m[2]) }), line: i + 1 }
+      if (m[1] === '.') return { ok: false, error: tr('\'.\' is reserved for transparent'), line: i + 1 }
       local.set(m[1], v)
       continue
     }
-    if (/\s/.test(t)) return { ok: false, error: `linha não reconhecida (legenda é "c #rrggbb")`, line: i + 1 }
+    if (/\s/.test(t)) return { ok: false, error: tr('unrecognized line (legend is "c #rrggbb")'), line: i + 1 }
     rows.push({ s: t, line: i + 1 })
   }
-  if (rows.length !== h) return { ok: false, error: `esperadas ${h} linhas de pixels, há ${rows.length}`, line: rows[rows.length - 1]?.line ?? 1 }
+  if (rows.length !== h) return { ok: false, error: tr('expected {h} pixel rows, got {count}', { h, count: rows.length }), line: rows[rows.length - 1]?.line ?? 1 }
   const g = emptyGrid(w, h)
   for (let y = 0; y < h; y++) {
     const chars = [...rows[y].s]
-    if (chars.length !== w) return { ok: false, error: `esperados ${w} caracteres, há ${chars.length}`, row: y + 1, line: rows[y].line }
+    if (chars.length !== w) return { ok: false, error: tr('expected {w} characters, got {count}', { w, count: chars.length }), row: y + 1, line: rows[y].line }
     for (let x = 0; x < w; x++) {
       const ch = chars[x]
       if (ch === '.') continue
       const v = local.get(ch) ?? legend.colorOf.get(ch)
-      if (v === undefined) return { ok: false, error: `caractere '${ch}' sem legenda`, row: y + 1, col: x + 1, line: rows[y].line }
-      if (!allowed.has(v) && !tolerated.has(v)) return { ok: false, error: `'${ch}' = ${intToHex(v)} fora da paleta`, row: y + 1, col: x + 1, line: rows[y].line }
+      if (v === undefined) return { ok: false, error: tr('character \'{ch}\' has no legend entry', { ch }), row: y + 1, col: x + 1, line: rows[y].line }
+      if (!allowed.has(v) && !tolerated.has(v)) return { ok: false, error: tr('\'{ch}\' = {intToHex} is outside the palette', { ch, intToHex: intToHex(v) }), row: y + 1, col: x + 1, line: rows[y].line }
       g.px[y * w + x] = v
     }
   }
   return { ok: true, grid: g }
 }
 
-// ---------- spec (origem inferior esquerda -> superior esquerda) ----------
+// ---------- spec (bottom-left origin -> top-left) ----------
 
-/** Retângulo da área segura em coordenadas de imagem (topo-esquerda). */
+/** Safe-area rectangle in image coordinates (top-left). */
 export function safeAreaTopLeft(safe: [number, number, number, number], h: number): [number, number, number, number] {
   const [x, y, sw, sh] = safe
   return [x, h - y - sh, sw, sh]
 }
 
-/** Pivô como ponto contínuo em coordenadas de imagem (topo-esquerda). */
+/** Pivot as a continuous point in image coordinates (top-left). */
 export function pivotTopLeft(pivot: [number, number], h: number): [number, number] {
   return [pivot[0], h - pivot[1]]
 }
 
-// ---------- destaque de checagens ----------
+// ---------- check highlighting ----------
 
 export type Highlight = { pixels: [number, number][]; rects: [number, number, number, number][] }
 
 const isPair = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && typeof v[0] === 'number' && typeof v[1] === 'number'
 
 /**
- * Extrai pixels/retângulos de `check.data` (coordenadas topo-esquerda da imagem):
- * - pixels/points/islands/pixel: [x,y] ou listas (aninhadas) de [x,y]
- * - bbox/rect: [x0,y0,x1,y1] (fim exclusivo, estilo PIL) ou {x,y,w,h}
+ * Extracts pixels/rectangles from `check.data` (image top-left coordinates):
+ * - pixels/points/islands/pixel: [x,y] or (nested) lists of [x,y]
+ * - bbox/rect: [x0,y0,x1,y1] (exclusive end, PIL style) or {x,y,w,h}
  */
 export function extractHighlight(data: unknown): Highlight {
   const out: Highlight = { pixels: [], rects: [] }

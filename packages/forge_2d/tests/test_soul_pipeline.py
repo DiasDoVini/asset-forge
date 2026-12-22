@@ -1,4 +1,4 @@
-"""2d.soul com ComfyUI simulado: refs certas no grafo, instrução de restyle/derive e pixelização da Soul."""
+"""2d.soul with simulated ComfyUI: right refs in the graph, restyle/derive instruction and the Soul's pixelization."""
 import numpy as np
 import pytest
 from PIL import Image
@@ -74,7 +74,7 @@ def test_restyle_uses_retrieved_refs_and_soul_pixels(project, fake_comfy):
     assert "exact art style" in av.extra["instruction"]
     assert av.kind == "sprite"
     px = av.extra["pixel"]
-    assert px["scale"] == 2 and px["outline"] == "#141414" and px["size"] == 12  # tamanho da ref em pixels de arte
+    assert px["scale"] == 2 and px["outline"] == "#141414" and px["size"] == 12  # size of the ref in art pixels
 
 
 def test_derive_and_explicit_refs(project, fake_comfy):
@@ -89,4 +89,4 @@ def test_derive_and_explicit_refs(project, fake_comfy):
 
 def test_requires_soul_or_refs(tmp_path, fake_comfy):
     with pytest.raises(ValueError, match="Soul"):
-        run_pipeline(Project.create(tmp_path / "vazio"), "2d.soul", {"prompt": "sword"})
+        run_pipeline(Project.create(tmp_path / "empty"), "2d.soul", {"prompt": "sword"})

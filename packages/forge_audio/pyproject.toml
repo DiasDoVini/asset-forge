@@ -1,7 +1,7 @@
 [project]
 name = "forge-audio"
 version = "0.1.0"
-description = "Asset Forge Áudio: SFX, música, ambiências, sons retrô (sfxr), edição e mixagem"
+description = "Asset Forge Audio: SFX, music, ambiences, retro sounds (sfxr), editing and mixing"
 requires-python = ">=3.12"
 dependencies = ["forge-core", "numpy>=2.0", "pillow>=10", "scipy>=1.13", "soundfile>=0.12"]
 

@@ -1,7 +1,7 @@
-"""Renderização de shaders no servidor (moderngl, contexto OpenGL sem janela).
+"""Server-side shader rendering (moderngl, windowless OpenGL context).
 
-Compila como GLSL ES 3.00 — mesmas regras estritas do WebGL2 da UI e próximas das do Godot — então um shader
-que passa aqui roda na prévia do navegador e exporta sem surpresas.
+Compiles as GLSL ES 3.00 — the same strict rules as the UI's WebGL2 and close to Godot's — so a shader
+that passes here runs in the browser preview and exports without surprises.
 """
 from __future__ import annotations
 
@@ -9,11 +9,12 @@ import re
 import numpy as np
 from PIL import Image
 
+from forge_core.i18n import tr
 from .shaders import VERTEX_ES, ShaderDef, error_line_offset, glsl_es
 
 
 class ShaderCompileError(ValueError):
-    """Erro de compilação com linhas relativas ao código do efeito."""
+    """Compile error with lines relative to the effect code."""
 
 
 _ctx = None
@@ -32,15 +33,15 @@ def available() -> tuple[bool, str]:
     try:
         _context()
         return True, ""
-    except Exception as e:  # sem GPU/driver
-        return False, f"OpenGL indisponível para renderizar shaders: {e}"
+    except Exception as e:  # no GPU/driver
+        return False, tr("OpenGL unavailable for rendering shaders: {e}", e=e)
 
 
 def _clean_error(msg: str, sd: ShaderDef) -> str:
     off = error_line_offset(sd)
     total = sd.code.count("\n") + 1
 
-    def fix(m: re.Match) -> str:  # drivers que ignoram #line: converte para a linha do código do efeito
+    def fix(m: re.Match) -> str:  # drivers that ignore #line: convert to the effect code line
         n = int(m.group(2))
         if n > total:
             n -= off - 1
@@ -68,7 +69,7 @@ def _set(prog, name: str, value) -> None:
 def render_frames(sd: ShaderDef, size: tuple[int, int] = (256, 256), frames: int = 16, *,
                   duration: float | None = None, texture: Image.Image | None = None,
                   start: float = 0.0) -> list[Image.Image]:
-    """Renderiza `frames` quadros cobrindo `duration` segundos (padrão: sd.duration). RGBA com alpha reto."""
+    """Renders `frames` frames covering `duration` seconds (default: sd.duration). RGBA with straight alpha."""
     ctx = _context()
     w, h = size
     duration = duration or sd.duration
@@ -97,7 +98,7 @@ def render_frames(sd: ShaderDef, size: tuple[int, int] = (256, 256), frames: int
         for i in range(frames):
             t = start + duration * i / frames
             _set(prog, "uTime", float(t))
-            # one-shot: 0 → 1 inclusive no último quadro; loop: fase do ciclo (igual ao engine)
+            # one-shot: 0 → 1 inclusive on the last frame; loop: cycle phase (same as the engine)
             _set(prog, "uProgress", float(i / max(1, frames - 1)) if sd.one_shot else float((t / duration) % 1.0))
             fbo.use()
             fbo.clear(0, 0, 0, 0)
@@ -112,7 +113,7 @@ def render_frames(sd: ShaderDef, size: tuple[int, int] = (256, 256), frames: int
 
 
 def on_background(img: Image.Image, blend: str = "alpha", bg=(18, 20, 28)) -> Image.Image:
-    """Compõe sobre fundo escuro como o engine faria (aditivo ou alpha)."""
+    """Composites over a dark background as the engine would (additive or alpha)."""
     a = np.asarray(img.convert("RGBA"), np.float32) / 255
     base = np.ones(a.shape[:2] + (3,), np.float32) * (np.array(bg, np.float32) / 255)
     if blend == "add":
@@ -132,7 +133,7 @@ def contact_sheet(frames: list[Image.Image], cols: int = 4, blend: str = "alpha"
 
 
 def placeholder_sprite(size: int = 256) -> Image.Image:
-    """Sprite genérico (escudo/gema) para prévias de efeitos que usam textura sem asset de entrada."""
+    """Generic sprite (shield/gem) for previews of effects that use a texture with no input asset."""
     from PIL import ImageDraw
 
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))

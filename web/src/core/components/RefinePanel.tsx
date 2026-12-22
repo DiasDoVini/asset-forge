@@ -1,4 +1,4 @@
-// Geração avançada: laço gerar → avaliar (Claude via API, ou você/um agente) → ajustar.
+// Advanced generation: loop generate → review (Claude via API, or you/an agent) → adjust.
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -17,14 +17,15 @@ import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { tr } from '@/core/i18n'
 
 const STATUS: Record<string, { label: string; cls: string }> = {
-  ready: { label: 'na fila', cls: 'bg-muted text-muted-foreground' },
-  running: { label: 'gerando', cls: 'bg-sky-500/15 text-sky-400' },
-  awaiting_review: { label: 'aguardando avaliação', cls: 'bg-amber-500/15 text-amber-400' },
-  done: { label: 'concluído', cls: 'bg-emerald-500/15 text-emerald-400' },
-  failed: { label: 'falhou', cls: 'bg-destructive/15 text-destructive' },
-  cancelled: { label: 'cancelado', cls: 'bg-muted text-muted-foreground' },
+  ready: { label: tr('queued'), cls: 'bg-muted text-muted-foreground' },
+  running: { label: tr('generating'), cls: 'bg-sky-500/15 text-sky-400' },
+  awaiting_review: { label: tr('awaiting review'), cls: 'bg-amber-500/15 text-amber-400' },
+  done: { label: tr('done'), cls: 'bg-emerald-500/15 text-emerald-400' },
+  failed: { label: tr('failed'), cls: 'bg-destructive/15 text-destructive' },
+  cancelled: { label: tr('cancelled'), cls: 'bg-muted text-muted-foreground' },
 }
 
 const scoreCls = (s: number) => (s >= 8 ? 'bg-emerald-500/20 text-emerald-400' : s >= 5 ? 'bg-amber-500/20 text-amber-400' : 'bg-destructive/20 text-destructive')
@@ -51,10 +52,10 @@ export function RefinePanel({ project }: { project: Project }) {
       <aside className="flex min-h-0 flex-col border-b md:border-r md:border-b-0">
         <div className="flex items-center justify-between p-3">
           <div>
-            <h2 className="font-semibold">Geração avançada</h2>
-            <p className="text-xs text-muted-foreground">gera → Claude avalia → ajusta, até ficar bom</p>
+            <h2 className="font-semibold">{tr('Advanced generation')}</h2>
+            <p className="text-xs text-muted-foreground">{tr('generates → Claude reviews → adjusts, until it looks good')}</p>
           </div>
-          <Button size="sm" onClick={() => select('new')}><Plus /> Nova</Button>
+          <Button size="sm" onClick={() => select('new')}><Plus />{' '}{tr('New')}</Button>
         </div>
         <div className="min-h-0 flex-1 space-y-1.5 overflow-auto px-2 pb-3">
           {(sessions.data ?? []).map((s) => (
@@ -74,7 +75,7 @@ export function RefinePanel({ project }: { project: Project }) {
               </div>
             </button>
           ))}
-          {sessions.data?.length === 0 && <p className="px-2 text-sm text-muted-foreground">Nenhuma sessão ainda.</p>}
+          {sessions.data?.length === 0 && <p className="px-2 text-sm text-muted-foreground">{tr('No sessions yet.')}</p>}
         </div>
       </aside>
       <section className="min-h-0 overflow-auto">
@@ -87,7 +88,7 @@ export function RefinePanel({ project }: { project: Project }) {
           <div className="flex h-full items-center justify-center p-8 text-center text-muted-foreground">
             <div className="space-y-2">
               <Wand2 className="mx-auto size-8" />
-              <p>Escolha uma sessão ou comece uma nova geração avançada.</p>
+              <p>{tr('Choose a session or start a new advanced generation.')}</p>
             </div>
           </div>
         )}
@@ -96,7 +97,7 @@ export function RefinePanel({ project }: { project: Project }) {
   )
 }
 
-// ------------------------------------------------------------------ nova sessão
+// ------------------------------------------------------------------ new session
 
 function NewRefine({ project, refiners, apiOk, apiDetail, onCreated }: {
   project: Project; refiners: RefinerInfo[]; apiOk: boolean; apiDetail: string; onCreated: (id: string) => void
@@ -120,7 +121,7 @@ function NewRefine({ project, refiners, apiOk, apiDetail, onCreated }: {
     try {
       params = JSON.parse(options || '{}')
     } catch {
-      return toast.error('Opções do refinador: JSON inválido')
+      return toast.error(tr('Refiner options: invalid JSON'))
     }
     setBusy(true)
     try {
@@ -129,7 +130,7 @@ function NewRefine({ project, refiners, apiOk, apiDetail, onCreated }: {
         brief: { prompt, references: refs.filter(Boolean), criteria: criteria.split('\n').map((x) => x.trim()).filter(Boolean),
           max_iterations: maxIt, target_score: target, params },
       })
-      toast.success('Geração avançada iniciada')
+      toast.success(tr('Advanced generation started'))
       onCreated(s.id)
     } catch (e) {
       toast.error(String(e))
@@ -141,14 +142,13 @@ function NewRefine({ project, refiners, apiOk, apiDetail, onCreated }: {
   return (
     <div className="mx-auto max-w-2xl space-y-5 p-6">
       <div>
-        <h2 className="text-lg font-semibold">Nova geração avançada</h2>
+        <h2 className="text-lg font-semibold">{tr('New advanced generation')}</h2>
         <p className="text-sm text-muted-foreground">
-          O asset é gerado, avaliado (prévias de vários ângulos no 3D) e ajustado em iterações até atingir a nota-alvo ou o limite.
-          Cada iteração vira uma versão do mesmo asset.
+          {tr('The asset is generated, reviewed (previews from several angles in 3D) and adjusted in iterations until it reaches the target score or the limit. Each iteration becomes a version of the same asset.')}
         </p>
       </div>
       <div className="grid gap-1.5">
-        <Label>Tipo</Label>
+        <Label>{tr('Type')}</Label>
         <div className="flex flex-wrap gap-2">
           {refiners.map((x) => (
             <button key={x.id} type="button" onClick={() => setRefiner(x.id)}
@@ -158,19 +158,19 @@ function NewRefine({ project, refiners, apiOk, apiDetail, onCreated }: {
             </button>
           ))}
           {!refiners.some((x) => x.modality === '3d') && (
-            <div className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">Modelo 3D: em preparação pela modalidade 3D</div>
+            <div className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">{tr('3D model: being prepared by the 3D modality')}</div>
           )}
         </div>
       </div>
       <div className="grid gap-1.5">
-        <Label>O que você quer</Label>
+        <Label>{tr('What you want')}</Label>
         <Textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Ex.: estátua de um cavaleiro ajoelhado com espada fincada no chão, estilo low poly estilizado, pronta para jogo" />
+          placeholder={tr('E.g.: statue of a kneeling knight with a sword stuck in the ground, stylized low poly style, game-ready')} />
       </div>
       <div className="grid gap-1.5">
-        <Label>Referências <span className="font-normal text-muted-foreground">(opcional; conceitos, fotos, vistas)</span></Label>
+        <Label>{tr('References')}{' '}<span className="font-normal text-muted-foreground">{tr('(optional; concepts, photos, views)')}</span></Label>
         {[...refs, ''].slice(0, 4).map((v, i) => (
-          <AssetPicker key={i} project={project.slug} value={v || undefined} placeholder={`referência ${i + 1}`}
+          <AssetPicker key={i} project={project.slug} value={v || undefined} placeholder={tr('reference {i}', { i: i + 1 })}
             onChange={(nv) => {
               const next = [...refs]
               if (nv) next[i] = nv
@@ -180,59 +180,59 @@ function NewRefine({ project, refiners, apiOk, apiDetail, onCreated }: {
         ))}
       </div>
       <div className="grid gap-1.5">
-        <Label>Critérios de aceitação <span className="font-normal text-muted-foreground">(um por linha; somam-se aos padrões)</span></Label>
-        <Textarea rows={3} value={criteria} onChange={(e) => setCriteria(e.target.value)} placeholder={'menos de 20k triângulos\nsilhueta reconhecível de longe\ncores fiéis ao conceito'} />
+        <Label>{tr('Acceptance criteria')}{' '}<span className="font-normal text-muted-foreground">{tr('(one per line; added to the defaults)')}</span></Label>
+        <Textarea rows={3} value={criteria} onChange={(e) => setCriteria(e.target.value)} placeholder={tr('under 20k triangles\nsilhouette recognizable from afar\ncolors faithful to the concept')} />
         {r && r.default_criteria.length > 0 && (
           <ul className="list-disc pl-5 text-xs text-muted-foreground">{r.default_criteria.map((c) => <li key={c}>{c}</li>)}</ul>
         )}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <Label className="mb-1.5">Máximo de iterações: {maxIt}</Label>
+          <Label className="mb-1.5">{tr('Max iterations: {maxIt}', { maxIt })}</Label>
           <Slider min={1} max={15} value={[maxIt]} onValueChange={(v) => setMaxIt(Array.isArray(v) ? v[0] : v)} />
         </div>
         <div>
-          <Label className="mb-1.5">Nota para aceitar: {target}</Label>
+          <Label className="mb-1.5">{tr('Score to accept: {target}', { target })}</Label>
           <Slider min={5} max={10} step={0.5} value={[target]} onValueChange={(v) => setTarget(Array.isArray(v) ? v[0] : v)} />
         </div>
       </div>
       <div className="grid gap-1.5">
-        <Label>Quem avalia cada iteração</Label>
+        <Label>{tr('Who reviews each iteration')}</Label>
         <div className="grid gap-2 sm:grid-cols-2">
           <button type="button" disabled={!apiOk} onClick={() => setCritic('api')}
             className={cn('rounded-lg border p-3 text-left text-sm disabled:opacity-50', critic === 'api' ? 'border-primary bg-primary/10' : 'hover:bg-muted')}>
-            <div className="flex items-center gap-1.5 font-medium"><Bot className="size-4" /> Claude (automático)</div>
-            <div className="text-xs text-muted-foreground">Claude Opus 5.5 via API avalia as prévias e pede os ajustes sozinho. Cobra por uso.</div>
+            <div className="flex items-center gap-1.5 font-medium"><Bot className="size-4" />{' '}{tr('Claude (automatic)')}</div>
+            <div className="text-xs text-muted-foreground">{tr('Claude Opus 5.5 via API reviews the previews and requests adjustments on its own. Billed per use.')}</div>
             {!apiOk && <div className="mt-1 text-xs text-amber-500">{apiDetail}</div>}
           </button>
           <button type="button" onClick={() => setCritic('manual')}
             className={cn('rounded-lg border p-3 text-left text-sm', critic === 'manual' ? 'border-primary bg-primary/10' : 'hover:bg-muted')}>
-            <div className="flex items-center gap-1.5 font-medium"><User className="size-4" /> Manual / Claude Code</div>
-            <div className="text-xs text-muted-foreground">Pausa a cada iteração: você avalia aqui, ou um agente via MCP (refine_review).</div>
+            <div className="flex items-center gap-1.5 font-medium"><User className="size-4" />{' '}{tr('Manual / Claude Code')}</div>
+            <div className="text-xs text-muted-foreground">{tr('Pauses at each iteration: you review here, or an agent via MCP (refine_review).')}</div>
           </button>
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="grid gap-1.5"><Label>Nome</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="opcional" /></div>
+        <div className="grid gap-1.5"><Label>{tr('Name')}</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr('optional')} /></div>
         <div className="grid gap-1.5">
-          <Label>Organização</Label>
+          <Label>{tr('Organization')}</Label>
           <div className="flex gap-2">
-            <FolderSelect project={project} value={folder} onChange={setFolder} allowKeep="Pasta: raiz" />
-            <CategorySelect project={project} value={category} onChange={setCategory} allowKeep="Categoria" />
+            <FolderSelect project={project} value={folder} onChange={setFolder} allowKeep={tr('Folder: root')} />
+            <CategorySelect project={project} value={category} onChange={setCategory} allowKeep={tr('Category')} />
           </div>
         </div>
       </div>
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">Opções do refinador (JSON)</summary>
+        <summary className="cursor-pointer text-muted-foreground">{tr('Refiner options (JSON)')}</summary>
         <Textarea rows={3} className="mt-2 font-mono text-xs" value={options} onChange={(e) => setOptions(e.target.value)}
           placeholder='{"asset_type": "character"}' />
       </details>
-      <Button onClick={start} disabled={busy || !prompt.trim() || !refiner}><Sparkles /> Iniciar geração avançada</Button>
+      <Button onClick={start} disabled={busy || !prompt.trim() || !refiner}><Sparkles />{' '}{tr('Start advanced generation')}</Button>
     </div>
   )
 }
 
-// ------------------------------------------------------------------ sessão
+// ------------------------------------------------------------------ session
 
 function SessionView({ project, id, refiners, apiOk }: { project: Project; id: string; refiners: RefinerInfo[]; apiOk: boolean }) {
   const qc = useQueryClient()
@@ -243,7 +243,7 @@ function SessionView({ project, id, refiners, apiOk }: { project: Project; id: s
   })
   const s = q.data
   const [zoom, setZoom] = useState<string | null>(null)
-  if (!s) return <div className="p-6 text-muted-foreground">Carregando…</div>
+  if (!s) return <div className="p-6 text-muted-foreground">{tr('Loading…')}</div>
   const refiner = refiners.find((r) => r.id === s.refiner)
   const refresh = (n?: RefineSession) => {
     if (n) qc.setQueryData(['refine', project.slug, id], n)
@@ -260,22 +260,22 @@ function SessionView({ project, id, refiners, apiOk }: { project: Project; id: s
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
             <span className={cn('rounded px-1.5 py-0.5', STATUS[s.status].cls)}>{STATUS[s.status].label}</span>
             <Badge variant="outline">{refiner?.title ?? s.refiner}</Badge>
-            <Badge variant="outline">{s.critic === 'api' ? 'Claude automático' : 'manual / agente'}</Badge>
-            <span className="text-muted-foreground">{s.iterations.length}/{s.brief.max_iterations} iterações · alvo {s.brief.target_score}</span>
-            <Link className="text-primary hover:underline" to={`/p/${project.slug}/a/${s.asset}`}>asset {s.asset} →</Link>
+            <Badge variant="outline">{s.critic === 'api' ? tr('Claude automatic') : tr('manual / agent')}</Badge>
+            <span className="text-muted-foreground">{tr('{count}/{max_iterations} iterations · target {target_score}', { count: s.iterations.length, max_iterations: s.brief.max_iterations, target_score: s.brief.target_score })}</span>
+            <Link className="text-primary hover:underline" to={`/p/${project.slug}/a/${s.asset}`}>{tr('asset {asset} →', { asset: s.asset })}</Link>
           </div>
           {s.message && <p className="mt-1 text-xs text-muted-foreground">{active && <Loader2 className="mr-1 inline size-3 animate-spin" />}{s.message}</p>}
           {s.error && <p className="mt-1 text-xs text-destructive">{s.error}</p>}
         </div>
         <div className="flex gap-1.5">
           {s.critic === 'manual' && apiOk && s.status === 'awaiting_review' && (
-            <Button size="sm" variant="outline" onClick={async () => refresh(await api.refineResume(project.slug, id, 'api'))}><Bot /> Deixar o Claude avaliar</Button>
+            <Button size="sm" variant="outline" onClick={async () => refresh(await api.refineResume(project.slug, id, 'api'))}><Bot />{' '}{tr('Let Claude review')}</Button>
           )}
           {(s.status === 'failed' || s.status === 'cancelled') && (
-            <Button size="sm" variant="outline" onClick={async () => refresh(await api.refineResume(project.slug, id))}><Play /> Retomar</Button>
+            <Button size="sm" variant="outline" onClick={async () => refresh(await api.refineResume(project.slug, id))}><Play />{' '}{tr('Resume')}</Button>
           )}
           {!['done', 'cancelled'].includes(s.status) && (
-            <Button size="sm" variant="ghost" onClick={async () => refresh(await api.refineCancel(project.slug, id))}><Square /> Parar</Button>
+            <Button size="sm" variant="ghost" onClick={async () => refresh(await api.refineCancel(project.slug, id))}><Square />{' '}{tr('Stop')}</Button>
           )}
         </div>
       </header>
@@ -283,7 +283,7 @@ function SessionView({ project, id, refiners, apiOk }: { project: Project; id: s
       {(s.final || s.best) && (
         <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5 text-sm">
           <Trophy className="size-4 text-emerald-400" />
-          {s.final ? 'Resultado final' : 'Melhor até agora'}:
+          {s.final ? tr('Final result') : tr('Best so far')}:
           <Link className="font-medium text-primary hover:underline" to={refLink(project.slug, (s.final ?? s.best)!)}>{s.final ?? s.best}</Link>
         </div>
       )}
@@ -298,7 +298,7 @@ function SessionView({ project, id, refiners, apiOk }: { project: Project; id: s
 
       <Dialog open={zoom !== null} onOpenChange={(o) => !o && setZoom(null)}>
         <DialogContent className="sm:max-w-4xl">
-          <DialogTitle className="sr-only">Prévia</DialogTitle>
+          <DialogTitle className="sr-only">{tr('Preview')}</DialogTitle>
           {zoom && <div className={cn('flex items-center justify-center rounded', checker)}><img src={zoom} className="max-h-[75vh]" /></div>}
         </DialogContent>
       </Dialog>
@@ -331,7 +331,7 @@ function IterationCard({ it, project, onZoom }: { it: RefineIteration; project: 
         </div>
       )}
       <details className="mt-1.5 text-xs">
-        <summary className="cursor-pointer text-muted-foreground">parâmetros</summary>
+        <summary className="cursor-pointer text-muted-foreground">{tr('parameters')}</summary>
         <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted/50 p-2 text-[11px]">{JSON.stringify(it.resolved_params, null, 2)}</pre>
       </details>
       {r && (
@@ -339,7 +339,7 @@ function IterationCard({ it, project, onZoom }: { it: RefineIteration; project: 
           <div className="flex flex-wrap items-center gap-2">
             <span className={cn('rounded px-1.5 font-semibold tabular-nums', scoreCls(r.score))}>{r.score}</span>
             {r.verdict === 'accept' ? <CheckCircle2 className="size-4 text-emerald-400" /> : r.verdict === 'restart' ? <CircleX className="size-4 text-amber-400" /> : <Wand2 className="size-4 text-sky-400" />}
-            <span className="text-xs">{{ accept: 'aceito', revise: 'ajustar', restart: 'recomeçar' }[r.verdict]}</span>
+            <span className="text-xs">{{ accept: tr('accepted'), revise: tr('adjust'), restart: tr('restart') }[r.verdict]}</span>
             <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
               {r.reviewer.startsWith('claude') ? <Bot className="size-3" /> : <User className="size-3" />}{r.reviewer}
             </span>
@@ -347,7 +347,7 @@ function IterationCard({ it, project, onZoom }: { it: RefineIteration; project: 
           {r.summary && <p className="mt-1">{r.summary}</p>}
           {r.issues.length > 0 && <ul className="mt-1 list-disc pl-5 text-xs text-muted-foreground">{r.issues.map((x, i) => <li key={i}>{x}</li>)}</ul>}
           {r.next_action && (
-            <p className="mt-1 text-xs">→ próxima: <code>{r.next_action.pipeline}</code> {r.next_action.note}</p>
+            <p className="mt-1 text-xs">{tr('→ next:')}{' '}<code>{r.next_action.pipeline}</code> {r.next_action.note}</p>
           )}
         </div>
       )}
@@ -355,7 +355,7 @@ function IterationCard({ it, project, onZoom }: { it: RefineIteration; project: 
   )
 }
 
-// ------------------------------------------------------------------ revisão manual
+// ------------------------------------------------------------------ manual review
 
 function ReviewForm({ project, session, refiner, onDone }: { project: Project; session: RefineSession; refiner: RefinerInfo; onDone: (s: RefineSession) => void }) {
   const [score, setScore] = useState(5)
@@ -384,7 +384,7 @@ function ReviewForm({ project, session, refiner, onDone }: { project: Project; s
       const s = await api.refineReview(project.slug, session.id, {
         score, verdict, summary, issues: issues.split('\n').map((x) => x.trim()).filter(Boolean), next_action: next,
       })
-      toast.success(verdict === 'accept' ? 'Aceito' : 'Ajuste enviado; gerando próxima iteração')
+      toast.success(verdict === 'accept' ? tr('Accepted') : tr('Adjustment sent; generating next iteration'))
       onDone(s)
     } catch (e) {
       toast.error(String(e))
@@ -400,43 +400,43 @@ function ReviewForm({ project, session, refiner, onDone }: { project: Project; s
 
   return (
     <div className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
-      <div className="flex items-center gap-2 font-medium"><User className="size-4" /> Avaliar a iteração #{last?.n}</div>
+      <div className="flex items-center gap-2 font-medium"><User className="size-4" />{' '}{tr('Review iteration #{n}', { n: last?.n })}</div>
       <p className="text-xs text-muted-foreground">
-        Também dá para um agente avaliar: no Claude Code, peça para revisar a sessão <code>{session.id}</code> (ferramentas refine_status / refine_review).
+        {tr('An agent can also review: in Claude Code, ask it to review the session')}{' '}<code>{session.id}</code>{' '}{tr('(refine_status / refine_review tools).')}
       </p>
       <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
         <div>
-          <Label className="mb-1.5">Nota: {score}</Label>
+          <Label className="mb-1.5">{tr('Score: {score}', { score })}</Label>
           <Slider min={0} max={10} step={0.5} value={[score]} onValueChange={(v) => setScore(Array.isArray(v) ? v[0] : v)} />
         </div>
         <div className="inline-flex self-end rounded-lg border p-0.5 text-sm">
           {(['accept', 'revise', 'restart'] as const).map((v) => (
             <button key={v} type="button" onClick={() => setVerdict(v)}
               className={cn('rounded-md px-3 py-1', verdict === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
-              {{ accept: 'Aceitar', revise: 'Ajustar', restart: 'Recomeçar' }[v]}
+              {{ accept: tr('Accept'), revise: tr('Adjust'), restart: tr('Restart') }[v]}
             </button>
           ))}
         </div>
       </div>
-      <Input value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="resumo (opcional)" />
-      <Textarea rows={2} value={issues} onChange={(e) => setIssues(e.target.value)} placeholder="problemas, um por linha" />
+      <Input value={summary} onChange={(e) => setSummary(e.target.value)} placeholder={tr('summary (optional)')} />
+      <Textarea rows={2} value={issues} onChange={(e) => setIssues(e.target.value)} placeholder={tr('issues, one per line')} />
       {verdict !== 'accept' && (
         <div className="space-y-3 rounded-md border bg-background/50 p-3">
           <div className="grid gap-1.5">
-            <Label>Próxima ação</Label>
+            <Label>{tr('Next action')}</Label>
             <select className="h-8 rounded-md border bg-transparent px-2 text-sm" value={pipeline} onChange={(e) => setPipeline(e.target.value)}>
               {acts.map((a) => <option key={a.pipeline} value={a.pipeline}>{a.title} — {a.when}</option>)}
             </select>
-            {spec?.hints && <p className="text-xs text-muted-foreground">dica: {spec.hints}</p>}
-            <p className="text-xs text-muted-foreground">Placeholders: <code>$current</code> (último resultado), <code>$best</code>, <code>$reference</code>, <code>$references</code>.</p>
+            {spec?.hints && <p className="text-xs text-muted-foreground">{tr('hint: {hints}', { hints: spec.hints })}</p>}
+            <p className="text-xs text-muted-foreground">{tr('Placeholders:')}{' '}<code>$current</code>{' '}{tr('(latest result),')}{' '}<code>$best</code>, <code>$reference</code>, <code>$references</code>.</p>
           </div>
           {schemaNoInput && <SchemaForm key={pipeline + verdict} schema={schemaNoInput} value={params} onChange={setParams} />}
-          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="por que esta ação (opcional)" />
+          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr('why this action (optional)')} />
         </div>
       )}
       <Button onClick={submit} disabled={busy || (verdict !== 'accept' && !pipeline)}>
         {busy ? <Loader2 className="animate-spin" /> : verdict === 'accept' ? <CheckCircle2 /> : <Play />}
-        {verdict === 'accept' ? 'Aceitar resultado' : 'Enviar avaliação e gerar'}
+        {verdict === 'accept' ? tr('Accept result') : tr('Submit review and generate')}
       </Button>
     </div>
   )

@@ -1,7 +1,7 @@
-"""Importador 3D: GLB, glTF, OBJ, STL, PLY, OFF e 3MF.
+"""3D importer: GLB, glTF, OBJ, STL, PLY, OFF and 3MF.
 
-Valida que há geometria, converte para `model.glb` (o formato base de todos os pipelines 3D e do viewer) e guarda o
-arquivo original como fonte. Registra a análise de topologia (watertight, componentes, bounds) em `extra.mesh`.
+Checks that there is geometry, converts to `model.glb` (the base format of all 3D pipelines and of the viewer) and
+keeps the original file as the source. Records the topology analysis (watertight, components, bounds) in `extra.mesh`.
 """
 from __future__ import annotations
 
@@ -18,21 +18,21 @@ from .geometry.io import MESH_EXTENSIONS, load_mesh, save_mesh
 class MeshOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    keep_source: bool = Field(True, description="guardar o arquivo original como fonte quando for convertido")
+    keep_source: bool = Field(True, description="keep the original file as the source when it is converted")
 
 
 class MeshImporter(Importer):
     id = "3d.mesh"
-    title = "Malha 3D (GLB, glTF, OBJ, STL, PLY, OFF, 3MF)"
-    description = ("Carrega a malha, confere que há triângulos, converte para GLB (normais suaves nas quinas "
-                   "suaves) e registra a topologia. GLB entra sem alterações (materiais e texturas preservados).")
+    title = "3D mesh (GLB, glTF, OBJ, STL, PLY, OFF, 3MF)"
+    description = ("Loads the mesh, checks that it has triangles, converts to GLB (smooth normals on smooth corners) "
+                   "and records the topology. GLB comes in unchanged (materials and textures preserved).")
     exts = set(MESH_EXTENSIONS)
     kind = "mesh"
     Options = MeshOptions
 
     def run(self, ctx: ImportContext) -> list[OutputFile]:
         o = MeshOptions.model_validate(ctx.options or {})
-        mesh = load_mesh(ctx.src)          # ValueError com mensagem clara se não houver geometria
+        mesh = load_mesh(ctx.src)          # ValueError with a clear message if there is no geometry
         out = ctx.version_dir / "model.glb"
         files: list[OutputFile] = []
         if ctx.src.suffix.lower() == ".glb":

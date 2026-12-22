@@ -1,36 +1,36 @@
-# Pesquisa de mercado: o que falta no Asset Forge (out/2026)
+# Market research: what Asset Forge is missing (Oct 2026)
 
-Concorrentes avaliados:
-- **2D:** Scenario, Layer, Leonardo, PixelLab, Retro Diffusion e Ludo.
-- **3D:** Meshy, Tripo, Rodin, Sloyd, CSM e Kaedim.
-- **Áudio:** ElevenLabs SFX v2.
-- **Engines:** Unity AI e Roblox Cube.
+Competitors evaluated:
+- **2D:** Scenario, Layer, Leonardo, PixelLab, Retro Diffusion and Ludo.
+- **3D:** Meshy, Tripo, Rodin, Sloyd, CSM and Kaedim.
+- **Audio:** ElevenLabs SFX v2.
+- **Engines:** Unity AI and Roblox Cube.
 
-## O Asset Forge já tem
+## What Asset Forge already has
 
-Estilo treinado (Souls + LoRA), sprites animados, tilesets autotile, imagem/texto → 3D, segmentação 3D, controle por
-agente via MCP, sheet + JSON (Aseprite/TexturePacker), direções de personagem e rig por partes.
+Trained style (Souls + LoRA), animated sprites, autotile tilesets, image/text → 3D, 3D segmentation, agent control
+via MCP, sheet + JSON (Aseprite/TexturePacker), character directions and part-based rig.
 
-## Lacunas, da mais para a menos valiosa
+## Gaps, from most to least valuable
 
-| # | Lacuna | Quem tem | Viável localmente com |
+| # | Gap | Who has it | Feasible locally with |
 |---|---|---|---|
-| 1 | Textura seamless + conjunto PBR (altura, normal, AO, roughness) a partir de 2D | Scenario, Layer, Leonardo, Unity AI | numpy/scipy + Qwen-Edit (já instalado) |
-| 2 | Normal map para sprites 2D (luz 2D do Godot/Unity) | Laigter, SpriteIlluminator (sem IA) | numpy/scipy |
-| 3 | Atlas com vários assets + presets de engine (Godot `.tres`, Unity, Phaser) | Layer/Scenario (plugins), Ludo | Python puro |
-| 4 | Variações de paleta e cor em lote | Layer, Scenario | numpy |
-| 5 | Folha de personagem consistente (turnaround) | Scenario, Layer, PixelLab | Qwen-Image-Edit 2511 (já instalado) |
-| 6 | Loop de áudio sem emenda (OGG com LOOPSTART) | ElevenLabs SFX v2 | numpy/scipy |
-| 7 | Cadeia de LOD + malha de colisão | Sloyd, Rodin | trimesh (já usado) |
-| 8 | Sprite → partes do Spine | Layer | OCS (download grande) |
+| 1 | Seamless texture + PBR set (height, normal, AO, roughness) from 2D | Scenario, Layer, Leonardo, Unity AI | numpy/scipy + Qwen-Edit (already installed) |
+| 2 | Normal map for 2D sprites (Godot/Unity 2D lighting) | Laigter, SpriteIlluminator (no AI) | numpy/scipy |
+| 3 | Atlas with several assets + engine presets (Godot `.tres`, Unity, Phaser) | Layer/Scenario (plugins), Ludo | Pure Python |
+| 4 | Batch palette and color variations | Layer, Scenario | numpy |
+| 5 | Consistent character sheet (turnaround) | Scenario, Layer, PixelLab | Qwen-Image-Edit 2511 (already installed) |
+| 6 | Seamless audio loop (OGG with LOOPSTART) | ElevenLabs SFX v2 | numpy/scipy |
+| 7 | LOD chain + collision mesh | Sloyd, Rodin | trimesh (already used) |
+| 8 | Sprite → Spine parts | Layer | OCS (large download) |
 
-Mais adiante: rig humanoide automático com retarget (UniRig / Make-It-Animatable).
+Further ahead: automatic humanoid rig with retargeting (UniRig / Make-It-Animatable).
 
-## Implementado nesta rodada
+## Implemented in this round
 
-As lacunas 1, 2 e 3 (veja o README: `2d.seamless`, `2d.material`, `2d.normalmap` e o exportador de atlas).
+Gaps 1, 2 and 3 (see the README: `2d.seamless`, `2d.material`, `2d.normalmap` and the atlas exporter).
 
-Fontes:
+Sources:
 - [Scenario textures](https://scenario.com/features/textures)
 - [Layer Tileable Texture](https://layer.ai/tools/layer--tileable-texture.md)
 - [Godot 2D lights](https://docs.godotengine.org/en/stable/tutorials/2d/2d_lights_and_shadows.html)

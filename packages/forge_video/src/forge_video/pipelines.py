@@ -1,9 +1,9 @@
-"""Pipelines de vídeo.
+"""Video pipelines.
 
-Cada versão grava: video.mp4 (primary, H.264), poster.png (preview), video.json (source: metadados + marcações).
-Marcações: [{"t": 1.25, "label": "golpe", "color": "#f59e0b"}] — usadas pelo editor e por video.regen_segment.
+Each version writes: video.mp4 (primary, H.264), poster.png (preview), video.json (source: metadata + markers).
+Markers: [{"t": 1.25, "label": "hit", "color": "#f59e0b"}] — used by the editor and by video.regen_segment.
 
-Bloco opcional no project.yaml:
+Optional block in project.yaml:
     video: {engine: ti2v5b | wan14, aspect: "16:9", quality: 720p, models: {...}}
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ from typing import Any, Literal
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
+from forge_core.i18n import tr
 from forge_core import ComfyError, OutputFile, Pipeline, PipelineParams
 from forge_core.pipeline import Context
 from forge_core.runner import resolve_input
@@ -26,7 +27,7 @@ from . import edit, ff, graphs
 
 Engine = Literal["auto", "ti2v5b", "wan14"]
 Aspect = Literal["16:9", "9:16", "1:1", "4:3", "3:4"]
-SIZES = {  # (largura, altura), múltiplos de 32
+SIZES = {  # (width, height), multiples of 32
     "720p": {"16:9": (1280, 704), "9:16": (704, 1280), "1:1": (960, 960), "4:3": (1088, 832), "3:4": (832, 1088)},
     "480p": {"16:9": (832, 480), "9:16": (480, 832), "1:1": (640, 640), "4:3": (640, 480), "3:4": (480, 640)},
 }
@@ -52,10 +53,10 @@ def _seed(seed: int | None) -> int:
 
 
 def _ensure_comfy(ctx: Context) -> None:
-    """ComfyUI configurado se ele enxergar os modelos; senão outra instância do Asset Forge no ar."""
+    """ComfyUI configured if it sees the models; otherwise another Asset Forge instance that is running."""
     from forge_core.comfy_select import use_instance
 
-    use_instance(ctx, what="o vídeo")
+    use_instance(ctx, what=tr("the video"))
 
 
 def _has(ctx: Context, folder: str, name: str) -> bool:
@@ -68,11 +69,11 @@ def pick_engine(ctx: Context, engine: Engine, models: dict[str, str], *, needs_e
     if engine == "auto":
         engine = "wan14" if needs_end or not ti2v_ok else "ti2v5b"
     if engine == "ti2v5b" and not ti2v_ok:
-        raise ComfyError("Wan 2.2 TI2V 5B ausente: python scripts/download_models.py video")
+        raise ComfyError(tr("Wan 2.2 TI2V 5B is missing: python scripts/download_models.py video"))
     if engine == "wan14" and not wan_ok:
-        raise ComfyError("Wan 2.2 14B i2v ausente no ComfyUI")
+        raise ComfyError(tr("Wan 2.2 14B i2v is missing from ComfyUI"))
     if needs_end and engine != "wan14":
-        raise ValueError("quadro final (first-last-frame) só funciona com engine wan14")
+        raise ValueError(tr("final frame (first-last-frame) only works with the wan14 engine"))
     return engine
 
 
@@ -84,7 +85,7 @@ def _upload(ctx: Context, img: Image.Image, name: str) -> str:
 
 
 def _fit(img: Image.Image, w: int, h: int) -> Image.Image:
-    """Recorta/escala para w×h preenchendo (cover)."""
+    """Crops/scales to w×h filling the area (cover)."""
     img = img.convert("RGB")
     k = max(w / img.width, h / img.height)
     r = img.resize((round(img.width * k), round(img.height * k)), Image.Resampling.LANCZOS)
@@ -108,7 +109,7 @@ def _input_video(ctx: Context) -> Path:
     files = ctx.input_files("primary") or ctx.input_files()
     vids = [f for f in files if f.suffix.lower() in (".mp4", ".webm", ".mov", ".mkv")]
     if not vids:
-        raise ValueError("a entrada não é um vídeo")
+        raise ValueError(tr("the input is not a video"))
     return vids[0]
 
 
@@ -129,8 +130,8 @@ def _gen_frames(ctx: Context, graph: graphs.Graph, node: str, label: str, span=(
         im.load()
         frames.append(im.convert("RGB"))
     if not frames:
-        raise ComfyError("o workflow não produziu quadros")
-    ctx.progress(b, "montando vídeo")
+        raise ComfyError(tr("the workflow produced no frames"))
+    ctx.progress(b, tr("assembling video"))
     return frames
 
 
@@ -161,41 +162,41 @@ def _style_prompt(ctx: Context, prompt: str, use_style: bool) -> str:
 def _generate_clip(ctx: Context, *, prompt: str, engine: str, w: int, h: int, seconds: float, seed: int,
                    models: dict[str, str], start: Image.Image | None = None, end: Image.Image | None = None,
                    negative: str = graphs.WAN_NEGATIVE, steps: int | None = None, span=(0.05, 0.85)) -> tuple[list[Image.Image], int]:
-    """Gera os quadros de um clipe; devolve (quadros, fps)."""
+    """Generates the frames of a clip; returns (frames, fps)."""
     if engine == "ti2v5b":
         n = graphs.frames_for(seconds, graphs.TI2V_FPS)
         name = _upload(ctx, _fit(start, w, h), "start.png") if start is not None else None
         g, node = graphs.ti2v(prompt, w, h, n, seed, models=models, start_image=name, negative=negative, steps=steps or 20)
-        return _gen_frames(ctx, g, node, "gerando vídeo (TI2V 5B)", span), graphs.TI2V_FPS
+        return _gen_frames(ctx, g, node, tr("generating video (TI2V 5B)"), span), graphs.TI2V_FPS
     if start is None:
-        raise ValueError("wan14 precisa de um quadro inicial")
+        raise ValueError(tr("wan14 needs a start frame"))
     n = graphs.frames_for(seconds, graphs.I2V_FPS)
     s_name = _upload(ctx, _fit(start, w, h), "start.png")
     e_name = _upload(ctx, _fit(end, w, h), "end.png") if end is not None else None
     g, node = graphs.i2v14(prompt, s_name, w, h, n, seed, models=models, end_image=e_name, negative=negative, steps=steps)
-    return _gen_frames(ctx, g, node, "gerando vídeo (Wan 14B)", span), graphs.I2V_FPS
+    return _gen_frames(ctx, g, node, tr("generating video (Wan 14B)"), span), graphs.I2V_FPS
 
 
-# ---------------------------------------------------------------- Text → Vídeo
+# ---------------------------------------------------------------- Text → Video
 
 class GenerateParams(PipelineParams):
-    prompt: str = Field(..., description="cena + ação + câmera: 'a knight swings a flaming sword, slow motion, camera orbits'")
-    engine: Engine = Field("auto", description="ti2v5b: rápido, 24 fps, text→vídeo nativo; wan14: melhor movimento (gera o 1º quadro com Z-Image)")
-    duration: float = Field(5.0, ge=1.0, le=10.0, description="segundos")
+    prompt: str = Field(..., description="scene + action + camera: 'a knight swings a flaming sword, slow motion, camera orbits'")
+    engine: Engine = Field("auto", description="ti2v5b: fast, 24 fps, native text→video; wan14: better motion (generates the 1st frame with Z-Image)")
+    duration: float = Field(5.0, ge=1.0, le=10.0, description="seconds")
     aspect: Aspect = "16:9"
     quality: Literal["480p", "720p"] = "720p"
-    first_frame: str | None = Field(None, description="imagem (asset/arquivo) para começar — vira imagem → vídeo")
-    negative: str = Field("", description="vazio = negativo padrão do Wan")
-    use_style: bool = Field(True, description="anexar o prompt de estilo do projeto")
+    first_frame: str | None = Field(None, description="image (asset/file) to start from — becomes image → video")
+    negative: str = Field("", description="empty = Wan's default negative")
+    use_style: bool = Field(True, description="append the project's style prompt")
     seed: int | None = None
     steps: int | None = Field(None, ge=1, le=60)
 
 
 class TextToVideo(Pipeline):
     id = "video.generate"
-    title = "Text → Vídeo"
-    description = ("Vídeo a partir de texto com Wan 2.2 (TI2V 5B a 24 fps, ou 14B com 1º quadro gerado pelo Z-Image). "
-                   "Cutscenes, trailers, fundos animados, referências de animação.")
+    title = "Text → video"
+    description = ("Video from text with Wan 2.2 (TI2V 5B at 24 fps, or 14B with the 1st frame generated by "
+                   "Z-Image). Cutscenes, trailers, animated backgrounds, animation references.")
     resources = {"gpu"}
     kind = "video"
     Params = GenerateParams
@@ -209,13 +210,13 @@ class TextToVideo(Pipeline):
         seed = _seed(p.seed)
         prompt = _style_prompt(ctx, p.prompt, p.use_style)
         start = _image_of(ctx, p.first_frame) if p.first_frame else None
-        if start is None and engine == "wan14":  # 1º quadro com Z-Image
+        if start is None and engine == "wan14":  # 1st frame with Z-Image
             from forge_2d import graphs as g2
             from forge_2d.pipelines import _run
 
-            ctx.log("gerando o 1º quadro com Z-Image")
+            ctx.log(tr("generating the 1st frame with Z-Image"))
             g, img_id, _ = g2.text2img_zimage(prompt, w, h, seed, 8, models=models)
-            start = _run(ctx, g, [img_id], span=(0.02, 0.15), label="1º quadro")[img_id]
+            start = _run(ctx, g, [img_id], span=(0.02, 0.15), label=tr("1st frame"))[img_id]
         ctx.log(f"{engine} {w}x{h} {p.duration}s | {prompt}")
         frames, fps = _generate_clip(ctx, prompt=prompt, engine=engine, w=w, h=h, seconds=p.duration, seed=seed,
                                      models=models, start=start, negative=p.negative or graphs.WAN_NEGATIVE,
@@ -226,23 +227,23 @@ class TextToVideo(Pipeline):
             return write_video(ctx, mp4, extra={"engine": engine, "full_prompt": prompt, "aspect": p.aspect})
 
 
-# ---------------------------------------------------------------- Imagem → Vídeo
+# ---------------------------------------------------------------- Image → Video
 
 class AnimateParams(PipelineParams):
-    prompt: str = Field("", description="o movimento: 'the dragon spreads its wings and roars, camera pushes in'")
-    engine: Engine = Field("auto", description="auto: wan14 se tiver quadro final, senão TI2V 5B")
+    prompt: str = Field("", description="the motion: 'the dragon spreads its wings and roars, camera pushes in'")
+    engine: Engine = Field("auto", description="auto: wan14 if there is a final frame, otherwise TI2V 5B")
     duration: float = Field(5.0, ge=1.0, le=10.0)
-    end_image: str | None = Field(None, description="quadro final (asset/arquivo) — interpola entre os dois (wan14)")
-    loop: bool = Field(False, description="termina no mesmo quadro em que começa (loop perfeito; wan14)")
+    end_image: str | None = Field(None, description="final frame (asset/file) — interpolates between the two (wan14)")
+    loop: bool = Field(False, description="ends on the same frame it starts on (perfect loop; wan14)")
     quality: Literal["480p", "720p"] = "720p"
-    aspect: Literal["auto", "16:9", "9:16", "1:1", "4:3", "3:4"] = Field("auto", description="auto = proporção da imagem")
+    aspect: Literal["auto", "16:9", "9:16", "1:1", "4:3", "3:4"] = Field("auto", description="auto = the image's aspect ratio")
     negative: str = ""
     seed: int | None = None
     steps: int | None = Field(None, ge=1, le=60)
 
 
 def _aspect_of(img: Image.Image) -> str:
-    """Proporção suportada mais próxima da imagem."""
+    """Supported aspect ratio closest to the image's."""
     r = img.width / img.height
     ratios = {"16:9": 16 / 9, "9:16": 9 / 16, "1:1": 1.0, "4:3": 4 / 3, "3:4": 3 / 4}
     return min(ratios, key=lambda k: abs(r - ratios[k]))
@@ -250,8 +251,8 @@ def _aspect_of(img: Image.Image) -> str:
 
 class ImageToVideo(Pipeline):
     id = "video.animate"
-    title = "Imagem → Vídeo"
-    description = "Anima uma imagem (arte conceitual, personagem, cenário) com Wan 2.2; opcional quadro final ou loop."
+    title = "Image → video"
+    description = "Animates an image (concept art, character, scenery) with Wan 2.2; optional final frame or loop."
     resources = {"gpu"}
     kind = "video"
     requires_input = True
@@ -276,17 +277,17 @@ class ImageToVideo(Pipeline):
                                      models=models, start=start, end=end, negative=p.negative or graphs.WAN_NEGATIVE,
                                      steps=p.steps)
         if p.loop and len(frames) > 2:
-            frames = frames[:-1]  # o último repete o primeiro
+            frames = frames[:-1]  # the last one repeats the first
         with tempfile.TemporaryDirectory() as td:
             mp4 = ff.encode_frames(frames, fps, Path(td) / "v.mp4")
             ctx.meta.update(seed=seed, prompt=p.prompt or None)
             return write_video(ctx, mp4, extra={"engine": engine, "loop": p.loop})
 
 
-# ---------------------------------------------------------------- Estender
+# ---------------------------------------------------------------- Extend
 
 class ExtendParams(PipelineParams):
-    prompt: str = Field("", description="o que acontece a seguir (vazio = continua o movimento)")
+    prompt: str = Field("", description="what happens next (empty = continues the motion)")
     seconds: float = Field(4.0, ge=1.0, le=10.0)
     engine: Engine = "auto"
     seed: int | None = None
@@ -294,8 +295,8 @@ class ExtendParams(PipelineParams):
 
 class ExtendVideo(Pipeline):
     id = "video.extend"
-    title = "Estender vídeo"
-    description = "Continua o vídeo a partir do último quadro (IA) e emenda no final. Nova versão do mesmo asset."
+    title = "Extend video"
+    description = "Continues the video from the last frame (AI) and splices onto the end. New version of the same asset."
     resources = {"gpu"}
     requires_input = True
     same_asset = True
@@ -315,30 +316,30 @@ class ExtendVideo(Pipeline):
                                      seconds=p.seconds, seed=seed, models=models, start=last)
         with tempfile.TemporaryDirectory() as tds:
             td = Path(tds)
-            clip = ff.encode_frames(frames[1:], fps, td / "clip.mp4")  # o 1º quadro repete o último
+            clip = ff.encode_frames(frames[1:], fps, td / "clip.mp4")  # the 1st frame repeats the last one
             out = edit.apply(src, {"op": "concat", "path": str(clip), "transition": "none"}, td / "out.mp4")
             ctx.meta.update(seed=seed, prompt=ctx.input.prompt if ctx.input else None)
-            return write_video(ctx, out, markers=_input_markers(ctx) + [{"t": info.duration, "label": "extensão", "color": "#22c55e"}],
+            return write_video(ctx, out, markers=_input_markers(ctx) + [{"t": info.duration, "label": tr("extension"), "color": "#22c55e"}],
                                extra={"extended_with": prompt, "engine": engine})
 
 
-# ---------------------------------------------------------------- Regenerar trecho (IA entre marcações)
+# ---------------------------------------------------------------- Regenerate segment (AI between markers)
 
 class RegenParams(PipelineParams):
-    prompt: str = Field(..., description="o que deve acontecer no trecho: 'the hero dodges to the left'")
-    start: float | None = Field(None, ge=0, description="início do trecho (s) — ou use start_marker")
-    end: float | None = Field(None, ge=0, description="fim do trecho (s) — ou use end_marker")
-    start_marker: str | None = Field(None, description="rótulo da marcação de início")
-    end_marker: str | None = Field(None, description="rótulo da marcação de fim")
+    prompt: str = Field(..., description="what should happen in the segment: 'the hero dodges to the left'")
+    start: float | None = Field(None, ge=0, description="start of the segment (s) — or use start_marker")
+    end: float | None = Field(None, ge=0, description="end of the segment (s) — or use end_marker")
+    start_marker: str | None = Field(None, description="label of the start marker")
+    end_marker: str | None = Field(None, description="label of the end marker")
     seed: int | None = None
     steps: int | None = Field(None, ge=1, le=60)
 
 
 class RegenSegment(Pipeline):
     id = "video.regen_segment"
-    title = "Regenerar trecho (IA)"
-    description = ("Refaz com IA o trecho entre duas marcações/tempos, mantendo o quadro de entrada e o de saída "
-                   "(Wan 14B first-last-frame) — corrige ou muda uma ação sem perder o resto do vídeo.")
+    title = "Regenerate section (AI)"
+    description = ("Redoes with AI the segment between two markers/times, keeping the entry and exit frames (Wan 14B "
+                   "first-last-frame) — fixes or changes an action without losing the rest of the video.")
     resources = {"gpu"}
     requires_input = True
     same_asset = True
@@ -356,16 +357,16 @@ class RegenSegment(Pipeline):
             if label:
                 m = next((m for m in markers if m.get("label") == label), None)
                 if m is None:
-                    raise ValueError(f"marcação '{label}' não existe (tem: {[m.get('label') for m in markers]})")
+                    raise ValueError(tr("marker '{label}' does not exist (available: {markers})", label=label, markers=[m.get('label') for m in markers]))
                 return float(m["t"])
             if t is None:
-                raise ValueError(f"informe {what} ou {what}_marker")
+                raise ValueError(tr("provide {what} or {what2}_marker", what=what, what2=what))
             return t
 
         s = at(p.start, p.start_marker, "start")
         e = at(p.end, p.end_marker, "end")
         if not 0 <= s < e <= info.duration + 1e-3 or e - s < 0.3:
-            raise ValueError(f"trecho inválido: {s:.2f}–{e:.2f}s (vídeo de {info.duration:.2f}s, mínimo 0,3 s)")
+            raise ValueError(tr("invalid segment: {s:.2f}–{e:.2f}s (video of {duration:.2f}s, minimum 0.3 s)", s=s, e=e, duration=info.duration))
         engine = pick_engine(ctx, "wan14", models, needs_end=True)
         a, b = ff.frame_at(src, s), ff.frame_at(src, min(e, info.duration - 1e-3))
         w, h = info.width // 32 * 32, info.height // 32 * 32
@@ -378,7 +379,7 @@ class RegenSegment(Pipeline):
         with tempfile.TemporaryDirectory() as tds:
             td = Path(tds)
             clip = ff.encode_frames(frames, fps, td / "clip.mp4")
-            # ajusta a duração do clipe ao trecho (o Wan arredonda para 4k+1 quadros)
+            # adjust the clip duration to the segment (Wan rounds to 4k+1 frames)
             ci = ff.probe(clip)
             if abs(ci.duration - (e - s)) > 0.05:
                 clip = edit.apply(clip, {"op": "speed", "factor": ci.duration / (e - s)}, td / "clip2.mp4")
@@ -387,7 +388,7 @@ class RegenSegment(Pipeline):
             return write_video(ctx, out, markers=markers, extra={"regenerated": {"start": s, "end": e, "prompt": p.prompt}})
 
 
-# ---------------------------------------------------------------- Edição manual
+# ---------------------------------------------------------------- Manual editing
 
 class Op(BaseModel):
     model_config = ConfigDict(extra="allow")
@@ -396,27 +397,27 @@ class Op(BaseModel):
 
 
 class EditParams(PipelineParams):
-    ops: list[Op] = Field(default_factory=list, description="operações em ordem: " + edit.OPS_HELP)
+    ops: list[Op] = Field(default_factory=list, description="operations in order: " + edit.OPS_HELP)
     trim_start: float | None = Field(None, ge=0)
     trim_end: float | None = Field(None, ge=0)
     speed: float = Field(1.0, ge=0.1, le=8.0)
     reverse: bool = False
-    loop: int = Field(1, ge=1, le=20, description="repetições")
-    pingpong: bool = Field(False, description="ida e volta (boomerang)")
+    loop: int = Field(1, ge=1, le=20, description="repetitions")
+    pingpong: bool = Field(False, description="back and forth (boomerang)")
     fade_in: float = Field(0.0, ge=0, le=10)
     fade_out: float = Field(0.0, ge=0, le=10)
-    width: int | None = Field(None, ge=64, le=4096, description="redimensionar (altura proporcional)")
+    width: int | None = Field(None, ge=64, le=4096, description="resize (height proportional)")
     fps: float | None = Field(None, ge=1, le=120)
-    smooth_fps: bool = Field(False, description="interpolar quadros ao mudar o fps (minterpolate)")
-    append: list[str] = Field(default_factory=list, description="vídeos (assets) para emendar no final")
+    smooth_fps: bool = Field(False, description="interpolate frames when changing the fps (minterpolate)")
+    append: list[str] = Field(default_factory=list, description="videos (assets) to splice onto the end")
     transition: Literal["none", "fade", "dissolve", "wipeleft", "slideleft"] = "fade"
     transition_s: float = Field(0.5, ge=0.1, le=3)
-    audio_asset: str | None = Field(None, description="áudio (asset) para a trilha")
+    audio_asset: str | None = Field(None, description="audio (asset) for the soundtrack")
     audio_mode: Literal["replace", "mix"] = "replace"
     audio_offset: float = Field(0.0, ge=0)
     audio_volume: float = Field(1.0, ge=0, le=4)
     mute: bool = False
-    markers: list[Marker] | None = Field(None, description="substitui as marcações (vazio = mantém/ajusta as atuais)")
+    markers: list[Marker] | None = Field(None, description="replaces the markers (empty = keep/adjust the current ones)")
 
 
 def _asset_file(ctx: Context, ref: str) -> Path:
@@ -424,13 +425,13 @@ def _asset_file(ctx: Context, ref: str) -> Path:
     if av is not None:
         path = ctx.project.store.files_of(av, "primary")[0]
     if path is None:
-        raise ValueError(f"não encontrado: {ref}")
+        raise ValueError(tr("not found: {ref}", ref=ref))
     return Path(path)
 
 
 def edit_ops(ctx: Context, p: EditParams) -> list[dict[str, Any]]:
     ops = [o.model_dump() for o in p.ops]
-    for o in ops:  # refs de assets em ops → caminhos
+    for o in ops:  # asset refs in ops → paths
         for k in ("path", "asset"):
             if o.get(k) and not Path(str(o[k])).is_file():
                 o["path"] = str(_asset_file(ctx, str(o.pop(k))))
@@ -459,7 +460,7 @@ def edit_ops(ctx: Context, p: EditParams) -> list[dict[str, Any]]:
 
 
 def shift_markers(markers: list[dict[str, Any]], ops: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Ajusta marcações para trims/cortes/velocidade (as outras ops mantêm os tempos)."""
+    """Adjusts markers for trims/cuts/speed (the other ops keep the times)."""
     ms = [dict(m) for m in markers]
     for o in ops:
         if o["op"] == "trim":
@@ -472,15 +473,15 @@ def shift_markers(markers: list[dict[str, Any]], ops: list[dict[str, Any]]) -> l
             f = float(o.get("factor", 1))
             ms = [{**m, "t": m["t"] / f} for m in ms]
         elif o["op"] == "reverse":
-            ms = []  # tempos invertidos não fazem sentido para rótulos
+            ms = []  # reversed times make no sense for labels
     return ms
 
 
 class VideoEdit(Pipeline):
     id = "video.edit"
-    title = "Editar vídeo"
-    description = ("Corta, remove trechos, velocidade, inverte, loop/boomerang, fades, emenda com transições, "
-                   "trilha de áudio (assets de áudio), redimensiona, fps e marcações. Nova versão (CPU/ffmpeg).")
+    title = "Edit video"
+    description = ("Trim, remove segments, speed, reverse, loop/boomerang, fades, splice with transitions, audio "
+                   "track (audio assets), resize, fps and markers. New version (CPU/ffmpeg).")
     resources = {"cpu"}
     requires_input = True
     same_asset = True
@@ -490,7 +491,7 @@ class VideoEdit(Pipeline):
         src = _input_video(ctx)
         ops = edit_ops(ctx, p)
         if not ops and p.markers is None:
-            raise ValueError("nenhuma edição pedida")
+            raise ValueError(tr("no edit requested"))
         with tempfile.TemporaryDirectory() as tds:
             out = Path(tds) / "out.mp4"
             if ops:
@@ -503,19 +504,19 @@ class VideoEdit(Pipeline):
             return write_video(ctx, out, markers=markers, extra={**keep, "ops": ops})
 
 
-# ---------------------------------------------------------------- Imagens/animação → vídeo
+# ---------------------------------------------------------------- Images/animation → video
 
 class FromFramesParams(PipelineParams):
-    fps: float | None = Field(None, ge=1, le=60, description="vazio = fps da animação (ou 12)")
-    scale: int = Field(1, ge=1, le=16, description="ampliação nearest (pixel art)")
+    fps: float | None = Field(None, ge=1, le=60, description="empty = the animation's fps (or 12)")
+    scale: int = Field(1, ge=1, le=16, description="nearest upscaling (pixel art)")
     loops: int = Field(1, ge=1, le=50)
-    background: str = Field("#000000", description="cor de fundo (vídeo não tem transparência)")
+    background: str = Field("#000000", description="background color (video has no transparency)")
 
 
 class FromAnimation(Pipeline):
     id = "video.from_animation"
-    title = "Animação 2D → Vídeo"
-    description = "Converte uma animação de sprites (2D) em MP4 com fundo sólido, escala e repetições."
+    title = "2D animation → video"
+    description = "Converts a sprite animation (2D) into an MP4 with a solid background, scale and repetitions."
     resources = {"cpu"}
     kind = "video"
     requires_input = True
@@ -528,7 +529,7 @@ class FromAnimation(Pipeline):
         from forge_2d.animation import Animation
 
         if ctx.input is None or ctx.input.kind != "animation":
-            raise ValueError("a entrada deve ser uma animação 2D")
+            raise ValueError(tr("the input must be a 2D animation"))
         anim = Animation.load(ctx.project.store.version_dir(ctx.input.slug, ctx.input.version))
         fps = p.fps or (1000 / (sum(anim.durations) / len(anim.durations)) if anim.durations else 12)
         bg = Image.new("RGB", anim.frames[0].size, p.background)

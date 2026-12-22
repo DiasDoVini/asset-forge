@@ -23,8 +23,9 @@ import { CreateProjectDialog } from './components/CreateProjectDialog'
 import { useConfirm } from './components/ConfirmDialog'
 import { ErrorState } from './components/PageState'
 import { NativeSelect } from '@/components/ui/native-select'
+import { tr } from '@/core/i18n'
 
-/** Avisa quando um job da interface termina (com atalho para o resultado), em qualquer tela. */
+/** Notifies when a UI job finishes (with a shortcut to the result), on any screen. */
 function useJobToasts() {
   const nav = useNavigate()
   const loc = useLocation()
@@ -32,7 +33,7 @@ function useJobToasts() {
   useEffect(
     () =>
       onForgeEvent((e) => {
-        if (e.type !== 'job' || e.job.source === 'chat') return   // o chat mostra o resultado na conversa
+        if (e.type !== 'job' || e.job.source === 'chat') return   // the chat shows the result in the conversation
         const j = e.job
         if (j.status === 'queued' || j.status === 'running') {
           seen.current.add(j.id)
@@ -44,9 +45,9 @@ function useJobToasts() {
           const [slug, v] = j.result.split('@v')
           const to = `/p/${j.request.project}/a/${slug}/${parseInt(v, 10)}`
           if (loc.pathname.startsWith(`/p/${j.request.project}/a/${slug}`)) return
-          toast.success(`Pronto: ${title}`, { description: j.result, action: { label: 'Abrir', onClick: () => nav(to) } })
+          toast.success(tr('Done: {title}', { title }), { description: j.result, action: { label: tr('Open'), onClick: () => nav(to) } })
         } else if (j.status === 'error') {
-          toast.error(`Falhou: ${title}`, { description: (j.error ?? '').slice(0, 160), action: { label: 'Ver', onClick: () => nav('/jobs') } })
+          toast.error(tr('Failed: {title}', { title }), { description: (j.error ?? '').slice(0, 160), action: { label: tr('View'), onClick: () => nav('/jobs') } })
         }
       }),
     [nav, loc.pathname],
@@ -76,35 +77,35 @@ export default function App() {
           {allRoutes().map((r) => (
             <Route key={r.path} path={r.path} element={r.element} />
           ))}
-          <Route path="*" element={<ErrorState error="Página não encontrada." back={{ to: '/', label: 'Projetos' }} />} />
+          <Route path="*" element={<ErrorState error={tr('Page not found.')} back={{ to: '/', label: tr('Projects') }} />} />
         </Routes>
       </main>
     </div>
   )
 }
 
-/** Barra compacta para telas estreitas (a sidebar some abaixo de md). */
+/** Compact bar for narrow screens (the sidebar disappears below md). */
 function MobileBar() {
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
   const project = useMatch('/p/:project/*')?.params.project
   const nav = useNavigate()
   return (
     <div className="flex items-center gap-2 border-b bg-sidebar px-3 py-2 md:hidden">
-      <Link to="/" title="Asset Forge" aria-label="Início"><Hammer className="size-5 text-sidebar-primary" /></Link>
+      <Link to="/" title={tr('Asset Forge')} aria-label={tr('Home')}><Hammer className="size-5 text-sidebar-primary" /></Link>
       <NativeSelect
-        aria-label="Projeto"
+        aria-label={tr('Project')}
         wrapperClassName="min-w-0 flex-1"
         value={project ?? ''}
         onChange={(e) => nav(e.target.value ? `/p/${e.target.value}` : '/')}
       >
-        <option value="">Projetos…</option>
+        <option value="">{tr('Projects…')}</option>
         {(projects.data ?? []).map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
       </NativeSelect>
-      <Link to="/souls" title="Creator Souls"><Sparkles className="size-5" /></Link>
-      <Link to="/jobs" title="Fila de jobs"><ListChecks className="size-5" /></Link>
-      <Link to="/workflows" title="Workflows"><Workflow className="size-5" /></Link>
-      <Link to="/setup" title="Instalação"><Download className="size-5" /></Link>
-      <Link to="/options" title="Opções"><Settings className="size-5" /></Link>
+      <Link to="/souls" title={tr('Creator Souls')}><Sparkles className="size-5" /></Link>
+      <Link to="/jobs" title={tr('Job queue')}><ListChecks className="size-5" /></Link>
+      <Link to="/workflows" title={tr('Workflows')}><Workflow className="size-5" /></Link>
+      <Link to="/setup" title={tr('Setup')}><Download className="size-5" /></Link>
+      <Link to="/options" title={tr('Options')}><Settings className="size-5" /></Link>
     </div>
   )
 }
@@ -127,11 +128,11 @@ function Sidebar() {
     <aside className="hidden w-60 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground md:flex">
       <Link to="/" className="flex items-center gap-2 px-4 py-4 font-semibold">
         <Hammer className="size-5 text-sidebar-primary" />
-        Asset Forge
+        {tr('Asset Forge')}
       </Link>
       <div className="flex items-center justify-between px-4 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-        Projetos
-        <CreateProjectDialog trigger={<button className="rounded p-0.5 hover:bg-sidebar-accent" title="Novo projeto"><Plus className="size-4" /></button>} />
+        {tr('Projects')}
+        <CreateProjectDialog trigger={<button className="rounded p-0.5 hover:bg-sidebar-accent" title={tr('New project')}><Plus className="size-4" /></button>} />
       </div>
       <ScrollArea className="min-h-0 flex-1 px-2">
         {(projects.data ?? []).map((p) => (
@@ -147,14 +148,14 @@ function Sidebar() {
             <span className="truncate">{p.name}</span>
           </NavLink>
         ))}
-        {projects.data?.length === 0 && <p className="px-2 py-1 text-sm text-muted-foreground">Nenhum projeto ainda.</p>}
+        {projects.data?.length === 0 && <p className="px-2 py-1 text-sm text-muted-foreground">{tr('No projects yet.')}</p>}
       </ScrollArea>
       <div className="space-y-1 border-t p-2 text-sm">
         <NavLink to="/souls" className={({ isActive }) => cn('flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-sidebar-accent', isActive && 'bg-sidebar-accent')}>
-          <Sparkles className="size-4" /> Creator Souls
+          <Sparkles className="size-4" />{' '}{tr('Creator Souls')}
         </NavLink>
         <NavLink to="/jobs" className={({ isActive }) => cn('flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-sidebar-accent', isActive && 'bg-sidebar-accent')}>
-          <ListChecks className="size-4" /> Fila de jobs
+          <ListChecks className="size-4" />{' '}{tr('Job queue')}
           {active > 0 && <Badge className="ml-auto">{active}</Badge>}
         </NavLink>
         {running && (
@@ -167,39 +168,39 @@ function Sidebar() {
           </Link>
         )}
         <NavLink to="/workflows" className={({ isActive }) => cn('flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-sidebar-accent', isActive && 'bg-sidebar-accent')}>
-          <Workflow className="size-4" /> Workflows
+          <Workflow className="size-4" />{' '}{tr('Workflows')}
           {wfActive > 0 && <Badge variant="secondary" className="ml-auto">{wfActive}</Badge>}
         </NavLink>
         <NavLink to="/setup" className={({ isActive }) => cn('flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-sidebar-accent', isActive && 'bg-sidebar-accent')}>
-          <Download className="size-4" /> Instalação
+          <Download className="size-4" />{' '}{tr('Setup')}
         </NavLink>
         <NavLink to="/options" className={({ isActive }) => cn('flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-sidebar-accent', isActive && 'bg-sidebar-accent')}>
-          <Settings className="size-4" /> Opções
+          <Settings className="size-4" />{' '}{tr('Options')}
         </NavLink>
         <Link
           to="/options?tab=comfy"
           className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-          title={(comfy.data ?? []).map((i) => `${i.title} :${i.port} — ${i.ready ? 'online' : i.installed ? 'parada' : 'não instalada'}`).join('\n') || health.data?.comfy.url}
+          title={(comfy.data ?? []).map((i) => `${i.title} :${i.port} — ${i.ready ? 'online' : i.installed ? tr('stopped') : tr('not installed')}`).join('\n') || health.data?.comfy.url}
         >
           <CircleDot className={cn('size-3', !comfy.data ? 'text-muted-foreground' : up === installed.length && up > 0 ? 'text-emerald-500' : up > 0 ? 'text-amber-500' : 'text-red-500')} />
-          ComfyUI {comfy.data ? `${up}/${installed.length} online` : '…'}
+          {tr('ComfyUI {value}', { value: comfy.data ? `${up}/${installed.length} online` : '…' })}
         </Link>
         {health.data?.supervised && (
           <button
             className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-            title={`Recarrega o servidor com o código atual (espera os jobs em andamento). Iniciado: ${health.data.started ?? '?'}`}
+            title={tr('Reloads the server with the current code (waits for jobs in progress). Started: {started}', { started: health.data.started ?? '?' })}
             onClick={async () => {
-              if (!(await ask({ title: 'Recarregar o servidor?', description: 'Reinicia o servidor com o código atual. Jobs em andamento terminam antes.', confirmLabel: 'Recarregar' }))) return
-              const t = toast.loading('Recarregando o servidor…')
+              if (!(await ask({ title: tr('Reload the server?'), description: tr('Restarts the server with the current code. Jobs in progress finish first.'), confirmLabel: tr('Reload') }))) return
+              const t = toast.loading(tr('Reloading the server…'))
               try {
                 await api.reloadServer()
-                toast.success('Servidor recarregado', { id: t })
+                toast.success(tr('Server reloaded'), { id: t })
               } catch (e) {
                 toast.error(String(e), { id: t })
               }
             }}
           >
-            <RefreshCw className="size-3" /> Recarregar servidor
+            <RefreshCw className="size-3" />{' '}{tr('Reload server')}
             <span className="ml-auto tabular-nums">{health.data.pipelines} pipelines</span>
           </button>
         )}

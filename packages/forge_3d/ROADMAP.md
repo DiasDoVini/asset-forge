@@ -9,14 +9,14 @@
 - **Animation phase 1 (rigid parts)** — `3d.rig` (regions → parts, pivots, hierarchy, props, re-rig keeps clips),
   `3d.animate` (keyframes, presets, Claude-planned prompts with `@asset` mentions and missing-part detection),
   attachments (grab / carry / release, baked), `animated.glb` with glTF animations, `3d.animation_glb` and
-  `3d.animation_media` (GIF/MP4/WebM) exporters; web **Peças** + **Animar** tabs (timeline, gizmo keyframes,
+  `3d.animation_media` (GIF/MP4/WebM) exporters; web **Parts** + **Animate** tabs (timeline, gizmo keyframes,
   presets, grab/release, AI prompt, export)
 
 - **Texturing** — `3d.unwrap` (xatlas UV + baked colors), `3d.texture_ai` (source-image projection with
-  silhouette-matched camera + Qwen-generated back/side views), `3d.apply_texture`; web **Pintar** tab
+  silhouette-matched camera + Qwen-generated back/side views), `3d.apply_texture`; web **Paint** tab
   (3D-space brush that crosses UV seams, bucket per part, eyedropper, project palette, undo)
 
-- **Hunyuan3D-Paint 2.1** (`3d.texture_ai` `method: "hunyuan3d-paint"`, default in the Pintar tab): 6 consistent
+- **Hunyuan3D-Paint 2.1** (`3d.texture_ai` `method: "hunyuan3d-paint"`, default in the Paint tab): 6 consistent
   views generated for the mesh and baked into its UVs (~30-50 s). Sticker-style outlines/halos are stripped from
   the reference first (`texture.strip_outline`), otherwise the model paints the halo color everywhere.
 
@@ -25,7 +25,7 @@
 - **Generated mesh finish**: GLBs export smooth normals split at hard edges (60°) — without normals every viewer
   and engine shades triangles flat; generation decimates with quality 0.6 and no planar quadric
 
-- **Region refinement** (`3d.refine_region`, web **Detalhar** tab: brush / volumes / text) and **advanced generation**
+- **Region refinement** (`3d.refine_region`, web **Detail** tab: brush / volumes / text) and **advanced generation**
   refiner (`3d.model`: server-side renders `geometry/render.py`, action catalog, critic guidance)
 
 - **TRELLIS.2-4B generator** (own ComfyUI :8190, default when running): sharper shape, face detail and an optional
@@ -34,9 +34,9 @@
 - **PBR texture sets**: base color + metallic/roughness (TRELLIS.2 / Hunyuan3D-Paint maps, uniform otherwise) + a
   tangent-space normal map baked from the dense surface (`highres.glb`, kept with every generated model in its
   own space); glTF material + the 4 maps as images; painting keeps the other maps
-- **Rework from raw** (`3d.from_raw`, "Ações" in the Malha panel) and the per-method generation options UI
+- **Rework from raw** (`3d.from_raw`, "Actions" in the Mesh panel) and the per-method generation options UI
 
-- **Skeletons** (`3d.skeleton`, web **Esqueleto** tab, bone picking + walk cycle in **Animar**, Claude planner aware of
+- **Skeletons** (`3d.skeleton`, web **Skeleton** tab, bone picking + walk cycle in **Animate**, Claude planner aware of
   bones, skinned GLB export)
 
 ## Next
@@ -61,15 +61,15 @@
 
 ## Animation — next phases
 
-> "Faça uma animação desse personagem andando"
-> "Faça a animação desse rifle sendo carregado"
-> "Faça esse personagem pegando o @rifle-exercito do chão e colocando nas costas"
+> "Make an animation of this character walking"
+> "Make an animation of this rifle being reloaded"
+> "Make this character pick up @army-rifle from the ground and put it on their back"
 
 Phase 1 covers objects/mechanisms (rifle reload, chest lid, doors, props being carried by a part).
 Open items:
 
 1. **Automatic part segmentation with AI** — today the planner *reports* which parts are missing
-   ("magazine: the box under the grip") and the user carves them in the Peças tab. Next: Hunyuan3D-Part
+   ("magazine: the box under the grip") and the user carves them in the Parts tab. Next: Hunyuan3D-Part
    (P3-SAM) or a render-and-segment approach (SAM on multi-view renders → face labels) to propose regions
    automatically. Verify license, VRAM (16 GB), Windows + Blackwell.
 2. **Characters (walk cycles etc.)** — skeleton + skinning (auto-rig: UniRig / Puppeteer), text-to-motion

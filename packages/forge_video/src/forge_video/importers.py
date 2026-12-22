@@ -1,7 +1,7 @@
-"""Importador de vídeo: MP4, WebM, MOV, MKV e M4V.
+"""Video importer: MP4, WebM, MOV, MKV and M4V.
 
-Re-encoda para H.264 (o formato base dos assets de vídeo, que o navegador toca e o editor corta) e grava poster.png e
-video.json, como os pipelines de vídeo. Precisa do ffmpeg.
+Re-encodes to H.264 (the base format of video assets, which the browser plays and the editor cuts) and writes poster.png and
+video.json, like the video pipelines. Needs ffmpeg.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import shutil
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from forge_core.i18n import tr
 from forge_core import ImportContext, Importer, OutputFile
 
 from . import ff
@@ -18,15 +19,15 @@ from . import ff
 class VideoOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    fps: float | None = Field(None, gt=0, le=120, description="converte para este fps")
-    max_width: int | None = Field(None, ge=16, le=7680, description="reduz se for mais largo que isto")
-    keep_source: bool = Field(False, description="guardar o arquivo original (pode ser grande)")
+    fps: float | None = Field(None, gt=0, le=120, description="convert to this fps")
+    max_width: int | None = Field(None, ge=16, le=7680, description="downscale if wider than this")
+    keep_source: bool = Field(False, description="keep the original file (can be large)")
 
 
 class VideoImporter(Importer):
     id = "video.import"
-    title = "Vídeo (MP4, WebM, MOV, MKV, M4V)"
-    description = "Converte para MP4 H.264, gera o poster e os metadados (resolução, fps, duração, áudio)."
+    title = "Video (MP4, WebM, MOV, MKV, M4V)"
+    description = "Converts to H.264 MP4, generates the poster and the metadata (resolution, fps, duration, audio)."
     exts = {".mp4", ".webm", ".mov", ".mkv", ".m4v"}
     kind = "video"
     Options = VideoOptions
@@ -36,7 +37,7 @@ class VideoImporter(Importer):
         try:
             src_info = ff.probe(ctx.src)
         except Exception as e:
-            raise ValueError(f"não consegui ler o vídeo (o ffmpeg/ffprobe está instalado? winget install Gyan.FFmpeg): {e}") from e
+            raise ValueError(tr("could not read the video (is ffmpeg/ffprobe installed? winget install Gyan.FFmpeg): {e}", e=e)) from e
         d = ctx.version_dir
         out = d / "video.mp4"
         width = height = None

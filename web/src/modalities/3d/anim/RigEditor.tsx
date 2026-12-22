@@ -20,6 +20,7 @@ import { PrimitivePreview, type GizmoMode } from "../editor/Previews"
 import type { PrimitiveTool, Quat, Vec3 } from "../editor/ops"
 import type { AnimationInfo } from "./clip"
 import { StudioEnvironment } from "../environment"
+import { tr } from '@/core/i18n'
 
 interface RegionPart {
   id: string
@@ -79,7 +80,7 @@ export function RigEditor({ asset, project }: PanelProps) {
   const add = () => {
     const s = size * 0.25
     const p: RegionPart = {
-      id: `r${seq++}`, name: `peca${parts.length + 1}`, shape: "box",
+      id: `r${seq++}`, name: tr('part{count}', { count: parts.length + 1 }), shape: "box",
       position: [center.x, center.y, center.z], quaternion: [0, 0, 0, 1], scale: [s, s, s],
       pivot: [center.x, center.y, center.z], parent: "", fromPart: "",
     }
@@ -108,7 +109,7 @@ export function RigEditor({ asset, project }: PanelProps) {
     setBusy(true)
     try {
       const ref = await runJob(project.slug, "3d.rig", { input_asset: asset.ref, ...body }, undefined, isAnim ? { asset: asset.slug } : {})
-      toast.success(isAnim ? `Peças separadas: ${ref}` : `Asset de animação criado: ${ref}`)
+      toast.success(isAnim ? tr('Parts split: {ref}', { ref }) : tr('Animation asset created: {ref}', { ref }))
       const { slug, version } = splitRef(ref)
       await qc.invalidateQueries({ queryKey: ["versions", project.slug, slug] })
       nav(`/p/${project.slug}/a/${slug}/${version}`)
@@ -119,8 +120,8 @@ export function RigEditor({ asset, project }: PanelProps) {
     }
   }
 
-  if (!file) return <p className="p-4 text-sm text-muted-foreground">Este asset não tem malha 3D.</p>
-  const nameError = new Set(allNames).size !== allNames.length ? "nomes de peça repetidos" : parts.some((p) => !/^[\w-]+$/.test(p.name)) ? "use só letras, números, _ e -" : null
+  if (!file) return <p className="p-4 text-sm text-muted-foreground">{tr('This asset has no 3D mesh.')}</p>
+  const nameError = new Set(allNames).size !== allNames.length ? tr('duplicate part names') : parts.some((p) => !/^[\w-]+$/.test(p.name)) ? tr('use only letters, numbers, _ and -') : null
 
   return (
     <div className="flex h-full min-h-[520px] w-full gap-3">
@@ -149,48 +150,47 @@ export function RigEditor({ asset, project }: PanelProps) {
         </Canvas>
         <div className="absolute top-2 left-2 flex gap-1 rounded-md bg-background/80 p-1 text-xs backdrop-blur">
           {(["translate", "rotate", "scale"] as const).map((m) => (
-            <Button key={m} size="sm" variant={gizmo === m ? "secondary" : "ghost"} onClick={() => setGizmo(m)}>{{ translate: "Mover", rotate: "Girar", scale: "Escalar" }[m]}</Button>
+            <Button key={m} size="sm" variant={gizmo === m ? "secondary" : "ghost"} onClick={() => setGizmo(m)}>{{ translate: tr('Move'), rotate: tr('Rotate'), scale: tr('Scale') }[m]}</Button>
           ))}
         </div>
         {busy && (
           <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm">
-            <span className="flex items-center gap-2 rounded-md bg-background px-3 py-2 text-sm shadow"><Loader2 className="size-4 animate-spin" />Separando peças…</span>
+            <span className="flex items-center gap-2 rounded-md bg-background px-3 py-2 text-sm shadow"><Loader2 className="size-4 animate-spin" />{tr('Splitting parts…')}</span>
           </div>
         )}
       </div>
 
       <aside className="w-80 shrink-0 space-y-4 overflow-y-auto pr-1 text-sm">
-        <Section title={isAnim ? "Separar mais peças" : "Preparar para animação"}>
+        <Section title={isAnim ? tr('Split more parts') : tr('Prepare for animation')}>
           <p className="text-xs text-muted-foreground">
-            Cada peça é tudo o que estiver dentro da forma amarela. A bolinha laranja é o pivô (onde ela gira): arraste-a até a dobradiça,
-            o encaixe ou a articulação. {isAnim ? "Os clipes existentes são mantidos." : "O resto vira a peça “body”."}
+            {tr('Each part is everything inside the yellow shape. The orange ball is the pivot (where it rotates): drag it to the hinge, socket or joint. {isAnim}', { isAnim: isAnim ? tr('Existing clips are kept.') : tr('The rest becomes the “body” part.') })}
           </p>
-          {isAnim && <p className="text-xs">Peças atuais: {existing.join(", ")}</p>}
-          <Button size="sm" variant="secondary" className="w-full" onClick={add}><Plus />Adicionar peça</Button>
+          {isAnim && <p className="text-xs">{tr('Current parts: {existing}', { existing: existing.join(", ") })}</p>}
+          <Button size="sm" variant="secondary" className="w-full" onClick={add}><Plus />{tr('Add part')}</Button>
         </Section>
 
         {parts.map((p) => (
           <div key={p.id} className={cn("space-y-2 rounded-md border p-2", current?.id === p.id && "border-primary")}>
             <div className="flex items-center gap-1">
-              <Input className="h-7" value={p.name} onChange={(e) => patch(p.id, { name: e.target.value })} onFocus={() => setSelected(p.id)} aria-label="Nome da peça" />
-              <Button size="icon-xs" variant="ghost" aria-label="Remover" onClick={() => setParts((ps) => ps.filter((x) => x.id !== p.id))}><Trash2 /></Button>
+              <Input className="h-7" value={p.name} onChange={(e) => patch(p.id, { name: e.target.value })} onFocus={() => setSelected(p.id)} aria-label={tr('Part name')} />
+              <Button size="icon-xs" variant="ghost" aria-label={tr('Remove')} onClick={() => setParts((ps) => ps.filter((x) => x.id !== p.id))}><Trash2 /></Button>
             </div>
             <div className="flex gap-1">
               {([["box", <Box key="b" />], ["cylinder", <Cylinder key="c" />], ["sphere", <Circle key="s" />]] as const).map(([s, icon]) => (
                 <Button key={s} size="icon-sm" variant={p.shape === s ? "secondary" : "ghost"} onClick={() => patch(p.id, { shape: s })} aria-label={s}>{icon}</Button>
               ))}
-              <Button size="sm" variant="ghost" className="ml-auto text-xs" onClick={() => setSelected(`pivot:${p.id}`)}>Mover pivô</Button>
+              <Button size="sm" variant="ghost" className="ml-auto text-xs" onClick={() => setSelected(`pivot:${p.id}`)}>{tr('Move pivot')}</Button>
             </div>
             <label className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-muted-foreground">Presa a</span>
+              <span className="text-muted-foreground">{tr('Attached to')}</span>
               <select className="h-7 rounded-md border bg-background px-1" value={p.parent} onChange={(e) => patch(p.id, { parent: e.target.value })}>
-                <option value="">{isAnim ? "(peça de origem)" : "body"}</option>
+                <option value="">{isAnim ? tr('(source part)') : "body"}</option>
                 {allNames.filter((n) => n !== p.name).map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </label>
             {isAnim && (
               <label className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-muted-foreground">Separar de</span>
+                <span className="text-muted-foreground">{tr('Split from')}</span>
                 <select className="h-7 rounded-md border bg-background px-1" value={p.fromPart} onChange={(e) => patch(p.id, { fromPart: e.target.value })}>
                   <option value="">{existing[0]}</option>
                   {existing.slice(1).map((n) => <option key={n} value={n}>{n}</option>)}
@@ -200,11 +200,11 @@ export function RigEditor({ asset, project }: PanelProps) {
           </div>
         ))}
 
-        <Section title="Objetos de cena">
-          <p className="text-xs text-muted-foreground">Outros assets que aparecem na animação (ex.: uma arma a ser pega do chão).</p>
+        <Section title={tr('Scene objects')}>
+          <p className="text-xs text-muted-foreground">{tr('Other assets that appear in the animation (e.g. a weapon to be picked up from the floor).')}</p>
           <div className="flex gap-1">
-            <div className="min-w-0 flex-1"><AssetPicker project={project.slug} value={picker} modality="3d" placeholder="Escolher asset" onChange={setPicker} /></div>
-            <Button size="sm" variant="outline" disabled={!picker} onClick={() => { if (picker) setProps((ps) => [...ps, picker]); setPicker(undefined) }}><Package />Incluir</Button>
+            <div className="min-w-0 flex-1"><AssetPicker project={project.slug} value={picker} modality="3d" placeholder={tr('Choose asset')} onChange={setPicker} /></div>
+            <Button size="sm" variant="outline" disabled={!picker} onClick={() => { if (picker) setProps((ps) => [...ps, picker]); setPicker(undefined) }}><Package />{tr('Include')}</Button>
           </div>
           {props.map((a) => (
             <div key={a} className="flex items-center gap-2 text-xs">
@@ -217,13 +217,13 @@ export function RigEditor({ asset, project }: PanelProps) {
         {!isAnim && (
           <label className="flex items-center gap-2 text-xs">
             <input type="checkbox" checked={components} onChange={(e) => setComponents(e.target.checked)} />
-            Cada pedaço solto vira uma peça
+            {tr('Each loose piece becomes a part')}
           </label>
         )}
 
         {nameError && <p className="text-xs text-destructive">{nameError}</p>}
         <Button className="w-full" disabled={busy || !!nameError || (isAnim && !parts.length && !props.length)} onClick={submit}>
-          <Scissors />{isAnim ? "Separar peças" : "Criar asset de animação"}
+          <Scissors />{isAnim ? tr('Split parts') : tr('Create animation asset')}
         </Button>
       </aside>
     </div>

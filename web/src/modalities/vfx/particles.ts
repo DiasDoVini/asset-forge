@@ -1,5 +1,5 @@
-// Simulação/render de partículas no navegador — mesma semântica de forge_vfx/particles.py
-// (px, origem no centro, y para cima, graus anti-horário; 90 = para cima).
+// Particle simulation/render in the browser — same semantics as forge_vfx/particles.py
+// (px, origin at center, y up, counter-clockwise degrees; 90 = up).
 
 export type Burst = { time: number; count: number }
 export type Emitter = {
@@ -159,7 +159,7 @@ class EmitterState {
   }
 }
 
-// ---------------------------------------------------------------- texturas procedurais
+// ---------------------------------------------------------------- procedural textures
 
 const texCache = new Map<string, HTMLCanvasElement>()
 
@@ -172,7 +172,7 @@ export function builtinTexture(name: string, size = 64): HTMLCanvasElement {
   const g = cv.getContext('2d')!
   const img = g.createImageData(size, size)
   const c = (size - 1) / 2
-  // ruído de valor simples para "smoke"
+  // simple value noise for "smoke"
   const grid = Array.from({ length: 9 * 9 }, (_, i) => ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1)
   const noise = (x: number, y: number) => {
     const gx = x * 8
@@ -267,7 +267,7 @@ export class ParticlePlayer {
         g.translate(w / 2 + p.x * sx, h / 2 - p.y * sy)
         g.rotate(ang)
         g.globalAlpha = col[3]
-        // tinge: desenha a textura e multiplica pela cor
+        // tint: draws the texture and multiplies by the color
         g.drawImage(tintTexture(tex, col[0] * b, col[1] * b, col[2] * b), -wd / 2, -d / 2, wd, d)
         g.restore()
       }
@@ -303,7 +303,7 @@ function tintTexture(tex: CanvasImageSource, r: number, g: number, b: number): H
   return cv
 }
 
-/** Mesmas transformações de vfx.particles_edit (escala/velocidade/quantidade/cores). */
+/** Same transformations as vfx.particles_edit (scale/speed/amount/colors). */
 export function transformSystem(sys: ParticleSystem, scale: number, speed: number, amount: number, color?: [number, number, number] | null): ParticleSystem {
   return {
     ...sys,

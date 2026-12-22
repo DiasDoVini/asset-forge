@@ -25,7 +25,7 @@ def project(tmp_path):
     return Project.create(tmp_path / "p")
 
 
-@pytest.mark.skipif(not HAS_FF, reason="sem ffmpeg")
+@pytest.mark.skipif(not HAS_FF, reason="no ffmpeg")
 def test_import_video_normalizes(project, tmp_path):
     src = tmp_path / "clip.mp4"
     ff.run(["-f", "lavfi", "-i", "testsrc=size=64x48:rate=10:duration=1", "-pix_fmt", "yuv420p", str(src)])
@@ -36,7 +36,7 @@ def test_import_video_normalizes(project, tmp_path):
 
 
 def test_import_video_without_ffmpeg_is_a_clear_error(project, tmp_path, monkeypatch):
-    monkeypatch.setattr(ff, "probe", lambda p: (_ for _ in ()).throw(ff.FFmpegError("ffprobe ausente")))
+    monkeypatch.setattr(ff, "probe", lambda p: (_ for _ in ()).throw(ff.FFmpegError("ffprobe missing")))
     p = tmp_path / "x.mp4"
     p.write_bytes(b"\0" * 64)
     with pytest.raises(ValueError, match="ffmpeg"):

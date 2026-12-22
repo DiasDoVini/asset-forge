@@ -1,6 +1,6 @@
-"""Grafos de vídeo do ComfyUI. Wan 2.2 TI2V 5B (text/image → vídeo 720p, 24 fps; template video_wan2_2_5B_ti2v)
-e Wan 2.2 14B i2v/first-last-frame (16 fps, Lightning 4 passos) reaproveitado de forge_2d.graphs.
-Os quadros saem como PNGs (SaveImage) e o vídeo é montado com ffmpeg.
+"""ComfyUI video graphs. Wan 2.2 TI2V 5B (text/image → 720p video, 24 fps; template video_wan2_2_5B_ti2v)
+and Wan 2.2 14B i2v/first-last-frame (16 fps, Lightning 4 steps) reused from forge_2d.graphs.
+Frames come out as PNGs (SaveImage) and the video is assembled with ffmpeg.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ DEFAULT_MODELS: dict[str, str] = {
     "ti2v_vae": "wan2.2_vae.safetensors",
 }
 
-# negativo padrão do template Wan (chinês, como o modelo foi treinado)
+# default negative of the Wan template (Chinese, as the model was trained)
 WAN_NEGATIVE = ("色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，"
                 "丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，"
                 "静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走")
@@ -25,7 +25,7 @@ I2V_FPS = 16
 def ti2v(prompt: str, width: int, height: int, length: int, seed: int, *, models: dict[str, str],
          start_image: str | None = None, negative: str = WAN_NEGATIVE, steps: int = 20, cfg: float = 5.0,
          shift: float = 8.0) -> tuple[Graph, str]:
-    """Wan 2.2 TI2V 5B. length = 4k+1 quadros a 24 fps. Com start_image vira imagem → vídeo."""
+    """Wan 2.2 TI2V 5B. length = 4k+1 frames at 24 fps. With start_image it becomes image → video."""
     g = Graph()
     model: N = g("UNETLoader", unet_name=models["ti2v_unet"], weight_dtype="default")
     model = g("ModelSamplingSD3", model=model, shift=shift)
@@ -44,13 +44,13 @@ def ti2v(prompt: str, width: int, height: int, length: int, seed: int, *, models
 def i2v14(prompt: str, start_image: str, width: int, height: int, length: int, seed: int, *, models: dict[str, str],
           end_image: str | None = None, negative: str = WAN_NEGATIVE, lightning: bool = True,
           steps: int | None = None) -> tuple[Graph, str]:
-    """Wan 2.2 14B (alta qualidade de movimento). Com end_image = first-last-frame (interpolação/emenda)."""
+    """Wan 2.2 14B (high motion quality). With end_image = first-last-frame (interpolation/splice)."""
     g, frames, _ = wan_i2v(prompt, start_image, width, height, length, seed, models=models, end_image=end_image,
                            negative=negative, lightning=lightning, steps=steps, remove_bg=False)
     return g, frames
 
 
 def frames_for(seconds: float, fps: int) -> int:
-    """Quadros válidos para o Wan (4k+1)."""
+    """Valid frame counts for Wan (4k+1)."""
     n = max(5, round(seconds * fps))
     return (n - 1) // 4 * 4 + 1

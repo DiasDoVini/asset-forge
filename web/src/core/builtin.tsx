@@ -1,4 +1,4 @@
-// Viewers genéricos do core (prioridade baixa; modalidades podem sobrepor).
+// Generic core viewers (low priority; modalities can override them).
 import { registerModality } from './registry'
 import { ImageViewer } from './components/ImageViewer'
 

@@ -1,4 +1,4 @@
-"""Rotas do menu Workflows: o que o Asset Forge mandou para o ComfyUI, estado ao vivo, abrir no ComfyUI e cancelar."""
+"""Routes of the Workflows menu: what Asset Forge sent to ComfyUI, live state, open in ComfyUI and cancel."""
 from __future__ import annotations
 
 import asyncio
@@ -8,6 +8,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
+from .i18n import tr
 from . import comfy_workflows as cw
 
 
@@ -15,7 +16,7 @@ def _rec(rid: str) -> dict[str, Any]:
     try:
         return cw.load(rid)
     except KeyError:
-        raise HTTPException(404, "workflow não encontrado") from None
+        raise HTTPException(404, tr("workflow not found")) from None
 
 
 def build_router() -> APIRouter:
@@ -39,13 +40,13 @@ def build_router() -> APIRouter:
 
     @r.get("/api/workflows/{rid}/workflow.json")
     async def ui_json(rid: str) -> JSONResponse:
-        """Workflow no formato de UI (arraste para a janela do ComfyUI)."""
+        """Workflow in UI format (drag it onto the ComfyUI window)."""
         rec = _rec(rid)
         try:
             async with httpx.AsyncClient(base_url=rec["url"], timeout=20) as c:
                 info = (await c.get("/object_info")).json()
         except (httpx.HTTPError, ValueError):
-            raise HTTPException(502, "a instância do ComfyUI deste workflow está fora do ar (baixe o formato API)") from None
+            raise HTTPException(502, tr("this workflow's ComfyUI instance is down (download the API format)")) from None
         ui = cw.to_ui(rec["graph"], info)
         return JSONResponse(ui, headers={"Content-Disposition": f'attachment; filename="{rid}.json"'})
 
@@ -55,17 +56,17 @@ def build_router() -> APIRouter:
         try:
             out = await asyncio.to_thread(cw.publish, rid)
         except (httpx.HTTPError, ValueError) as e:
-            raise HTTPException(502, f"a instância do ComfyUI deste workflow está fora do ar: {e}") from None
+            raise HTTPException(502, tr("this workflow's ComfyUI instance is down: {e}", e=e)) from None
         out.pop("workflow", None)
         return out
 
     @r.post("/api/workflows/{rid}/cancel")
     async def cancel(rid: str) -> dict[str, Any]:
-        """Tira da fila (se esperando) ou interrompe (se rodando) na instância."""
+        """Removes from the queue (if waiting) or interrupts (if running) on the instance."""
         rec = _rec(rid)
         pid = rec.get("prompt_id")
         if not pid:
-            raise HTTPException(400, "este workflow não chegou a entrar na fila")
+            raise HTTPException(400, tr("this workflow never made it into the queue"))
         try:
             async with httpx.AsyncClient(base_url=rec["url"], timeout=10) as c:
                 q = (await c.get("/queue")).json()
@@ -75,14 +76,14 @@ def build_router() -> APIRouter:
                 await c.post("/queue", json={"delete": [pid]})
                 return {"removed": pid}
         except httpx.HTTPError as e:
-            raise HTTPException(502, f"instância fora do ar: {e}") from None
+            raise HTTPException(502, tr("instance is down: {e}", e=e)) from None
 
     @r.post("/api/workflows/install-node")
     async def install_node() -> dict[str, Any]:
         try:
             done = await asyncio.to_thread(cw.install_node)
         except Exception as e:  # noqa: BLE001
-            raise HTTPException(500, f"não consegui instalar o nó: {e}") from None
+            raise HTTPException(500, tr("could not install the node: {e}", e=e)) from None
         return {"installed": done, "restart_needed": bool(done)}
 
     return r

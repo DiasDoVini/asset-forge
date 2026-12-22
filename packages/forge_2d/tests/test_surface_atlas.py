@@ -1,4 +1,4 @@
-"""Texturas sem emenda, material PBR, normal map de sprite e atlas (sem ComfyUI)."""
+"""Seamless textures, PBR material, sprite normal map and atlas (without ComfyUI)."""
 import json
 
 import numpy as np
@@ -14,7 +14,7 @@ def _noise(w=128, h=96, seed=0):
     base = rng.integers(0, 255, (h // 8, w // 8, 3)).astype(np.uint8)
     img = Image.fromarray(base).resize((w, h), Image.Resampling.BICUBIC)
     a = np.asarray(img).astype(np.float32)
-    a += np.linspace(0, 120, w)[None, :, None]           # gradiente forte: bordas esquerda/direita bem diferentes
+    a += np.linspace(0, 120, w)[None, :, None]           # strong gradient: left/right edges very different
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
 
 
@@ -24,12 +24,12 @@ def test_seamless_removes_the_seam():
     out = sf.make_seamless(img, 0.25)
     assert out.size == img.size
     a = np.asarray(out.convert("RGB")).astype(float)
-    neighbours = (np.abs(np.diff(a, axis=0)).mean() + np.abs(np.diff(a, axis=1)).mean()) / 2   # vizinhos dentro da imagem
+    neighbours = (np.abs(np.diff(a, axis=0)).mean() + np.abs(np.diff(a, axis=1)).mean()) / 2   # neighbors inside the image
     assert sf.seam_score(out) < before * 0.15
-    assert sf.seam_score(out) < neighbours * 2                 # a volta não se distingue de dois vizinhos quaisquer
+    assert sf.seam_score(out) < neighbours * 2                 # the wrap-around is indistinguishable from any two neighbors
     only_x = np.asarray(sf.make_seamless(img, 0.25, "x")).astype(float)
     orig = np.asarray(img).astype(float)
-    assert np.abs(only_x[:, 0] - only_x[:, -1]).mean() < np.abs(orig[:, 0] - orig[:, -1]).mean() * 0.15   # emenda horizontal resolvida
+    assert np.abs(only_x[:, 0] - only_x[:, -1]).mean() < np.abs(orig[:, 0] - orig[:, -1]).mean() * 0.15   # horizontal seam solved
 
 
 def test_material_maps_shapes_and_ranges():
@@ -38,11 +38,11 @@ def test_material_maps_shapes_and_ranges():
     assert h.shape == (64, 64) and 0 <= h.min() and h.max() <= 1
     n = sf.normal_from_height(h, 4.0)
     assert n.shape == (64, 64, 3) and n.dtype == np.uint8
-    assert abs(n[..., 2].astype(float).mean() - 128) > 40       # normais apontam para fora (azul)
+    assert abs(n[..., 2].astype(float).mean() - 128) > 40       # normals point outward (blue)
     flat = sf.normal_from_height(np.zeros((8, 8)), 4.0)
-    assert (flat == (128, 128, 255)).all()                      # plano = (0,0,1)
+    assert (flat == (128, 128, 255)).all()                      # flat = (0,0,1)
     ndx = sf.normal_from_height(h, 4.0, directx=True)
-    assert np.allclose(ndx[..., 1].astype(int), 255 - n[..., 1].astype(int), atol=1)   # DirectX inverte o verde
+    assert np.allclose(ndx[..., 1].astype(int), 255 - n[..., 1].astype(int), atol=1)   # DirectX flips the green
     assert sf.ao_from_height(h).max() <= 1 and sf.roughness_from_albedo(img).min() >= 0
 
 
@@ -52,12 +52,12 @@ def test_sprite_normal_bevel_points_outward():
     a[10:30, 10:30] = (200, 80, 80, 255)
     im = Image.fromarray(a, "RGBA")
     n = np.asarray(sf.sprite_normal(im, bevel=5, detail=0, strength=3)).astype(int)
-    assert (n[0, 0] == (128, 128, 255, 0)).all()                # fora do sprite: reto e transparente
-    assert n[20, 10, 0] < 110 and n[20, 29, 0] > 146            # borda esquerda aponta à esquerda, direita à direita
-    assert n[10, 20, 1] > 146 and n[29, 20, 1] < 110            # OpenGL: topo verde alto, base verde baixo
-    assert abs(n[20, 20, 0] - 128) < 6 and n[20, 20, 2] > 240   # miolo achatado
+    assert (n[0, 0] == (128, 128, 255, 0)).all()                # outside the sprite: flat and transparent
+    assert n[20, 10, 0] < 110 and n[20, 29, 0] > 146            # left edge points left, right edge points right
+    assert n[10, 20, 1] > 146 and n[29, 20, 1] < 110            # OpenGL: top green high, bottom green low
+    assert abs(n[20, 20, 0] - 128) < 6 and n[20, 20, 2] > 240   # flattened core
     q = np.asarray(sf.sprite_normal(im, bevel=5, detail=0, quantize=8)).astype(int)
-    assert len({tuple(p) for p in q[10:30, 10:30, :3].reshape(-1, 3)}) <= 17   # pixel art: poucas direções
+    assert len({tuple(p) for p in q[10:30, 10:30, :3].reshape(-1, 3)}) <= 17   # pixel art: few directions
 
 
 def test_maxrects_no_overlap_and_fits():
@@ -90,7 +90,7 @@ def test_pack_exports_texturepacker_and_godot(tmp_path):
     pages = at.pack(sprites, max_size=128, padding=2, extrude=1)
     assert len(pages) == 1 and pages[0].size[0] in (32, 64, 128)
     page = np.asarray(pages[0])
-    for s in sprites:   # o pixel do canto de cada peça veio da peça certa
+    for s in sprites:   # the corner pixel of each part came from the right part
         assert tuple(page[s.y, s.x]) == tuple(np.asarray(s.image)[0, 0])
     js = at.texturepacker_json(sprites, pages[0], "atlas.png", 0)
     f = js["frames"]["chest"]
@@ -99,11 +99,11 @@ def test_pack_exports_texturepacker_and_godot(tmp_path):
     gd = at.godot_sprite_frames(sprites, ["atlas.png"], "res://sprites/")
     assert gd.startswith('[gd_resource type="SpriteFrames"') and 'path="res://sprites/atlas.png"' in gd
     assert 'name": &"hero"' in gd and 'name": &"chest"' in gd
-    assert '"duration": 2.0' in gd and '"speed": 10.0' in gd    # 200 ms = 2 quadros de 100 ms a 10 fps
-    assert "margin = Rect2(4, 6, 16, 12)" in gd                  # recorte mantém o tamanho original
+    assert '"duration": 2.0' in gd and '"speed": 10.0' in gd    # 200 ms = 2 frames of 100 ms at 10 fps
+    assert "margin = Rect2(4, 6, 16, 12)" in gd                  # trim keeps the original size
     json.dumps(js)
 
 
 def test_pack_rejects_too_big():
-    with pytest.raises(ValueError, match="não cabe"):
+    with pytest.raises(ValueError, match="does not fit"):
         at.pack([_sprite("big", (1, 1, 1, 255), size=(300, 300), box=(0, 0, 300, 300))], max_size=256)

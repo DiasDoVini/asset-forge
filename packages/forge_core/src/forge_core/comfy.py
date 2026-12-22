@@ -1,8 +1,8 @@
-"""Cliente mínimo da API do ComfyUI (formato de workflow "API").
+"""Minimal ComfyUI API client ("API" workflow format).
 
-Templates: qualquer valor string igual a "{{nome}}" nos inputs do grafo é substituído por
-`values["nome"]` (mantendo o tipo do valor). Uploads: `uploads={"nome": Path}` sobe o arquivo
-para input/forge/ e injeta o nome resultante no placeholder "{{nome}}".
+Templates: any string value equal to "{{name}}" in the graph inputs is replaced by
+`values["name"]` (keeping the value's type). Uploads: `uploads={"name": Path}` uploads the file
+to input/forge/ and injects the resulting name into the placeholder "{{name}}".
 """
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from .i18n import tr
+
 ProgressFn = Callable[[float, str | None], None]
 
 
@@ -31,7 +33,7 @@ class ComfyOutput:
     filename: str
     subfolder: str
     type: str
-    path: Path | None = None  # preenchido quando salvo em out_dir
+    path: Path | None = None  # filled in when saved to out_dir
     data: bytes | None = None
 
 
@@ -40,7 +42,7 @@ def load_workflow(path: str | Path) -> dict[str, Any]:
 
 
 def fill(graph: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
-    """Substitui placeholders "{{chave}}" em inputs. Levanta erro se sobrar placeholder sem valor."""
+    """Replaces "{{key}}" placeholders in inputs. Raises an error if a placeholder is left without a value."""
     g = copy.deepcopy(graph)
     missing: set[str] = set()
     for node in g.values():
@@ -55,7 +57,7 @@ def fill(graph: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
                 else:
                     missing.add(key)
     if missing:
-        raise ComfyError(f"placeholders sem valor no workflow: {sorted(missing)}")
+        raise ComfyError(tr("placeholders without a value in the workflow: {missing}", missing=sorted(missing)))
     return g
 
 
@@ -77,12 +79,12 @@ class ComfyClient:
         self.client_id = uuid.uuid4().hex
         self.http = httpx.Client(base_url=self.url, timeout=timeout)
         self.cancel_event = cancel_event or threading.Event()
-        # transforma o grafo antes do envio (ex.: prompts de segurança ocultos em projetos +18)
+        # transforms the graph before sending (e.g. hidden safety prompts in 18+ projects)
         self.graph_filter: Any = None
-        # projeto/pipeline/asset do job, gravados com cada workflow enviado (menu Workflows)
+        # project/pipeline/asset of the job, saved with each submitted workflow (Workflows menu)
         self.meta: dict[str, Any] = {}
 
-    # ---- estado --------------------------------------------------------
+    # ---- state --------------------------------------------------------
     def ping(self) -> bool:
         try:
             return self.http.get("/system_stats", timeout=3).status_code == 200
@@ -96,7 +98,7 @@ class ComfyClient:
         return self._json(self.http.get(f"/object_info/{node_class}" if node_class else "/object_info"))
 
     def models(self, folder: str) -> list[str]:
-        """Lista arquivos de uma pasta de modelos (checkpoints, loras, diffusion_models, ...)."""
+        """Lists files in a models folder (checkpoints, loras, diffusion_models, ...)."""
         try:
             return self._json(self.http.get(f"/models/{folder}"))
         except ComfyError:
@@ -108,7 +110,7 @@ class ComfyClient:
         except httpx.HTTPError:
             pass
 
-    # ---- arquivos ------------------------------------------------------
+    # ---- files ------------------------------------------------------
     def upload_image(self, path: str | Path, subfolder: str = "forge", overwrite: bool = True) -> str:
         path = Path(path)
         name = f"{uuid.uuid4().hex[:8]}_{path.name}"
@@ -121,24 +123,24 @@ class ComfyClient:
     def download(self, filename: str, subfolder: str = "", type_: str = "output") -> bytes:
         r = self.http.get("/view", params={"filename": filename, "subfolder": subfolder, "type": type_}, timeout=120)
         if r.status_code != 200:
-            raise ComfyError(f"falha ao baixar {filename}: HTTP {r.status_code}")
+            raise ComfyError(tr("failed to download {filename}: HTTP {status_code}", filename=filename, status_code=r.status_code))
         return r.content
 
-    # ---- execução ------------------------------------------------------
+    # ---- execution ------------------------------------------------------
     def queue(self, graph: dict[str, Any]) -> str:
         from .comfy_workflows import record
 
         try:
             r = self.http.post("/prompt", json={"prompt": graph, "client_id": self.client_id})
         except httpx.HTTPError as e:
-            record(self.url, graph, prompt_id=None, meta=self.meta, error=f"ComfyUI inacessível: {e}")
+            record(self.url, graph, prompt_id=None, meta=self.meta, error=tr("ComfyUI unreachable: {e}", e=e))
             raise
         if r.status_code != 200:
             try:
                 detail = r.json()
             except Exception:
                 detail = r.text
-            msg = f"ComfyUI rejeitou o workflow: {json.dumps(detail, ensure_ascii=False)[:2000]}"
+            msg = tr("ComfyUI rejected the workflow: {dumps}", dumps=json.dumps(detail, ensure_ascii=False)[:2000])
             record(self.url, graph, prompt_id=None, meta=self.meta, error=msg)
             raise ComfyError(msg)
         pid = r.json()["prompt_id"]
@@ -146,7 +148,7 @@ class ComfyClient:
         return pid
 
     def wait(self, prompt_id: str, on_progress: ProgressFn | None = None, timeout: float = 1800) -> dict[str, Any]:
-        """Acompanha via websocket (progresso por nó); cai para polling de /history se o ws falhar."""
+        """Follows via websocket (per-node progress); falls back to polling /history if the ws fails."""
         try:
             self._wait_ws(prompt_id, on_progress, timeout)
         except ComfyError:
@@ -161,21 +163,22 @@ class ComfyClient:
         u = urlparse(self.url)
         ws_url = f"{'wss' if u.scheme == 'https' else 'ws'}://{u.netloc}/ws?clientId={self.client_id}"
         deadline = time.monotonic() + timeout
-        with connect(ws_url, open_timeout=5, max_size=None) as ws:
-            # o prompt pode ter terminado antes de conectarmos
+        # no keepalive: heavy nodes (TRELLIS) hold the GIL for minutes and the ping would drop the connection
+        with connect(ws_url, open_timeout=5, max_size=None, ping_interval=None) as ws:
+            # the prompt may have finished before we connected
             if self._history(prompt_id, allow_missing=True):
                 return
             while time.monotonic() < deadline:
                 if self.cancel_event.is_set():
                     self.interrupt()
-                    raise ComfyError("cancelado")
+                    raise ComfyError(tr("cancelled"))
                 try:
                     msg = ws.recv(timeout=1.0)
                 except TimeoutError:
                     if self._history(prompt_id, allow_missing=True):
                         return
                     continue
-                if isinstance(msg, bytes):  # previews binários
+                if isinstance(msg, bytes):  # binary previews
                     continue
                 m = json.loads(msg)
                 data = m.get("data", {})
@@ -183,27 +186,27 @@ class ComfyClient:
                     continue
                 t = m.get("type")
                 if t == "progress" and on_progress and data.get("max"):
-                    on_progress(data["value"] / data["max"], f"nó {data.get('node')}")
+                    on_progress(data["value"] / data["max"], tr("node {node}", node=data.get('node')))
                 elif t == "executing" and data.get("node") is None and data.get("prompt_id") == prompt_id:
                     return
                 elif t == "execution_success":
                     return
                 elif t == "execution_error":
-                    raise ComfyError(f"erro no nó {data.get('node_type')}: {data.get('exception_message')}")
+                    raise ComfyError(tr("error in node {node_type}: {exception_message}", node_type=data.get('node_type'), exception_message=data.get('exception_message')))
                 elif t == "execution_interrupted":
-                    raise ComfyError("execução interrompida")
-        raise ComfyError("timeout aguardando ComfyUI")
+                    raise ComfyError(tr("execution interrupted"))
+        raise ComfyError(tr("timed out waiting for ComfyUI"))
 
     def _wait_poll(self, prompt_id: str, timeout: float) -> None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.cancel_event.is_set():
                 self.interrupt()
-                raise ComfyError("cancelado")
+                raise ComfyError(tr("cancelled"))
             if self._history(prompt_id, allow_missing=True):
                 return
             time.sleep(0.5)
-        raise ComfyError("timeout aguardando ComfyUI")
+        raise ComfyError(tr("timed out waiting for ComfyUI"))
 
     def _history(self, prompt_id: str, allow_missing: bool = False) -> dict[str, Any]:
         h = self._json(self.http.get(f"/history/{prompt_id}"))
@@ -211,12 +214,12 @@ class ComfyClient:
         if not entry:
             if allow_missing:
                 return {}
-            raise ComfyError(f"prompt {prompt_id} sem histórico")
+            raise ComfyError(tr("prompt {prompt_id} has no history", prompt_id=prompt_id))
         status = entry.get("status", {})
         if status.get("status_str") == "error":
             msgs = [m for m in status.get("messages", []) if m[0] == "execution_error"]
-            detail = msgs[0][1].get("exception_message") if msgs else "erro desconhecido"
-            raise ComfyError(f"workflow falhou: {detail}")
+            detail = msgs[0][1].get("exception_message") if msgs else tr("unknown error")
+            raise ComfyError(tr("workflow failed: {detail}", detail=detail))
         if not status.get("completed", True) and allow_missing:
             return {}
         return entry
@@ -225,7 +228,7 @@ class ComfyClient:
                      values: dict[str, Any] | None = None, out_dir: str | Path | None = None,
                      on_progress: ProgressFn | None = None, output_nodes: list[str] | None = None,
                      prefix: str = "out") -> list[ComfyOutput]:
-        """Preenche, envia, aguarda e baixa as saídas (imagens/arquivos) do workflow."""
+        """Fills in, submits, waits and downloads the workflow's outputs (images/files)."""
         vals = dict(values or {})
         for key, p in (uploads or {}).items():
             vals[key] = self.upload_image(p)

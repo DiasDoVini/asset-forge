@@ -1,15 +1,17 @@
-"""Construção dos grafos (formato API) do ComfyUI para os pipelines 2D.
+"""Construction of the ComfyUI graphs (API format) for the 2D pipelines.
 
-Baseados nos templates oficiais do Comfy 0.28 (image_z_image_turbo, image_qwen_image_edit_2511,
-utility_seedvr2_3b_int8_upscale_image, utility_birefnet_remove_background) e, para o Qwen-Image 2.1, nos templates
-image_qwen_image_2_1_t2i / image_qwen_image_2_1_turbo_t2i (ComfyUI >= 0.38). Usa só nós nativos.
+Based on the official Comfy 0.28 templates (image_z_image_turbo, image_qwen_image_edit_2511,
+utility_seedvr2_3b_int8_upscale_image, utility_birefnet_remove_background) and, for Qwen-Image 2.1, on the templates
+image_qwen_image_2_1_t2i / image_qwen_image_2_1_turbo_t2i (ComfyUI >= 0.38). Uses only native nodes.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
 
-# Arquivos de modelo padrão; sobrescreva em project.yaml -> 2d.models.<chave>
+from forge_core.i18n import tr
+
+# Default model files; override in project.yaml -> 2d.models.<key>
 DEFAULT_MODELS: dict[str, str] = {
     "zimage_unet": "z_image_turbo_bf16.safetensors",
     "zimage_clip": "qwen_3_4b.safetensors",
@@ -28,22 +30,22 @@ DEFAULT_MODELS: dict[str, str] = {
     "wan_lora_low": "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
     "wan_clip": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
     "wan_vae": "wan_2.1_vae.safetensors",
-    # Qwen-Image 2.1 (Alibaba, set/out 2026): Turbo int8 (8 passos, ~7 GB) cabe com folga em 16 GB de VRAM
+    # Qwen-Image 2.1 (Alibaba, Sep/Oct 2026): Turbo int8 (8 steps, ~7 GB) fits comfortably in 16 GB of VRAM
     "qi21_unet": "qwen_image_2.1_turbo_int8_convrot.safetensors",
     "qi21_full_unet": "qwen_image_2.1_int8_convrot.safetensors",
     "qi21_clip": "qwen3vl_8b_int8_convrot.safetensors",
     "qi21_vae": "qwen_image_2.1_vae_bf16.safetensors",
 }
 
-# nós nativos que o Qwen-Image 2.1 exige (servem para achar uma instância do ComfyUI que o rode)
+# native nodes that Qwen-Image 2.1 requires (used to find a ComfyUI instance that can run it)
 QI21_NODES = ("TextEncodeQwenImage21", "QwenImage21Cache")
-# agenda de 8 passos gravada no checkpoint Turbo (template oficial image_qwen_image_2_1_turbo_t2i)
+# 8-step schedule baked into the Turbo checkpoint (official template image_qwen_image_2_1_turbo_t2i)
 QI21_TURBO_SIGMAS = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
 
 
 @dataclass(frozen=True)
 class N:
-    """Referência a um nó; N[i] é a saída i."""
+    """Reference to a node; N[i] is output i."""
 
     id: str
 
@@ -72,7 +74,7 @@ class Graph:
 
 
 def _bg_removal(g: Graph, image: N, models: dict[str, str]) -> N:
-    """Devolve MASK de primeiro plano (1 = objeto)."""
+    """Returns the foreground MASK (1 = object)."""
     bg = g("LoadBackgroundRemovalModel", bg_removal_name=models["bg_removal"])
     return g("RemoveBackground", bg_removal_model=bg, image=image)
 
@@ -84,7 +86,7 @@ def _save(g: Graph, images: N, prefix: str) -> N:
 def text2img_zimage(prompt: str, width: int, height: int, seed: int, steps: int = 8, *,
                     models: dict[str, str], remove_bg: bool = False, loras: list[dict] | None = None,
                     shift: float = 3.0) -> tuple[Graph, str, str | None]:
-    """Z-Image Turbo (cfg 1, negativo zerado). Retorna (grafo, nó da imagem, nó da máscara|None)."""
+    """Z-Image Turbo (cfg 1, zeroed negative). Returns (graph, image node, mask node|None)."""
     g = Graph()
     model: N = g("UNETLoader", unet_name=models["zimage_unet"], weight_dtype="default")
     for lr in loras or []:
@@ -109,8 +111,8 @@ def text2img_zimage(prompt: str, width: int, height: int, seed: int, steps: int 
 def text2img_qwen21(prompt: str, width: int, height: int, seed: int, *, models: dict[str, str], turbo: bool = True,
                     steps: int = 25, negative: str = "", remove_bg: bool = False,
                     loras: list[dict] | None = None) -> tuple[Graph, str, str | None]:
-    """Qwen-Image 2.1 (texto → imagem, cfg 1). Turbo: 8 passos com a agenda do checkpoint; completo: `steps` passos.
-    Retorna (grafo, nó da imagem, nó da máscara|None)."""
+    """Qwen-Image 2.1 (text → image, cfg 1). Turbo: 8 steps with the checkpoint schedule; full: `steps` steps.
+    Returns (graph, image node, mask node|None)."""
     g = Graph()
     model: N = g("UNETLoader", unet_name=models["qi21_unet" if turbo else "qi21_full_unet"], weight_dtype="default")
     for lr in loras or []:
@@ -140,9 +142,9 @@ def text2img_qwen21(prompt: str, width: int, height: int, seed: int, *, models: 
 def qwen_edit(prompt: str, images: list[str], seed: int, steps: int = 4, *, models: dict[str, str],
               lightning: bool = True, cfg: float | None = None, megapixels: float = 1.0,
               remove_bg: bool = False, loras: list[dict] | None = None) -> tuple[Graph, str, str | None]:
-    """Qwen-Image-Edit 2511. `images` = nomes já enviados ao Comfy (1 a 3); o 1º é o editado."""
+    """Qwen-Image-Edit 2511. `images` = names already uploaded to Comfy (1 to 3); the 1st is the one edited."""
     if not 1 <= len(images) <= 3:
-        raise ValueError("Qwen Edit aceita de 1 a 3 imagens")
+        raise ValueError(tr("Qwen Edit accepts 1 to 3 images"))
     g = Graph()
     model: N = g("UNETLoader", unet_name=models["qwen_edit_unet"], weight_dtype="default")
     model = g("ModelSamplingAuraFlow", model=model, shift=3.1)
@@ -218,9 +220,9 @@ WAN_NEGATIVE = (
 def wan_i2v(prompt: str, start_image: str, width: int, height: int, length: int, seed: int, *,
             models: dict[str, str], end_image: str | None = None, negative: str = WAN_NEGATIVE,
             lightning: bool = True, steps: int | None = None, remove_bg: bool = True) -> tuple[Graph, str, str | None]:
-    """Wan 2.2 14B image→video (2 estágios high/low noise). Com `end_image` usa first-last-frame
-    (loop perfeito quando start == end). `length` = 4k+1 frames a 16 fps. Retorna (grafo, nó dos
-    frames, nó das máscaras|None) — salva o lote de frames como PNGs, sem montar vídeo."""
+    """Wan 2.2 14B image→video (2 stages high/low noise). With `end_image` uses first-last-frame
+    (perfect loop when start == end). `length` = 4k+1 frames at 16 fps. Returns (graph, frames
+    node, masks node|None) — saves the frame batch as PNGs, without assembling a video."""
     g = Graph()
     hi: N = g("UNETLoader", unet_name=models["wan_high"], weight_dtype="default")
     lo: N = g("UNETLoader", unet_name=models["wan_low"], weight_dtype="default")
@@ -264,8 +266,8 @@ def text2img_checkpoint(prompt: str, negative: str, width: int, height: int, see
                         clip_skip: int = 0, loras: list[dict] | None = None, models: dict[str, str],
                         remove_bg: bool = False, batch: int = 1, init_image: str | None = None,
                         denoise: float = 1.0) -> tuple[Graph, str, str | None]:
-    """Checkpoint "tudo em um" (SD 1.5 / SDXL / Pony / Illustrious...) com LoRAs. clip_skip 2 = Pony/anime.
-    Com `init_image` (nome já enviado) vira img2img com `denoise`."""
+    """"All-in-one" checkpoint (SD 1.5 / SDXL / Pony / Illustrious...) with LoRAs. clip_skip 2 = Pony/anime.
+    With `init_image` (name already uploaded) becomes img2img with `denoise`."""
     g = Graph()
     ck = g("CheckpointLoaderSimple", ckpt_name=checkpoint)
     model: N = ck[0]

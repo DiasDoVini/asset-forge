@@ -1,4 +1,4 @@
-"""Modalidade Áudio do Asset Forge."""
+"""Audio modality of Asset Forge."""
 from forge_core.pipeline import Modality
 
 from .exporters import EXPORTERS
@@ -8,8 +8,8 @@ from .refiners import REFINERS
 
 modality = Modality(
     name="audio",
-    title="Áudio",
-    description="Efeitos sonoros, ambiências, música e sons retrô: geração, variações, edição, mixagem e exportação.",
+    title="Audio",
+    description="Sound effects, ambiences, music and retro sounds: generation, variations, editing, mixing and export.",
     pipelines=PIPELINES,
     exporters=EXPORTERS,
     importers=IMPORTERS,

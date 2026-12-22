@@ -136,7 +136,7 @@ select option, select optgroup {
     @apply font-sans;
     }
 }
-/* projetos +18: miniaturas desfocadas até o usuário revelar */
+/* 18+ projects: blurred thumbnails until the user reveals them */
 html[data-nsfw="hidden"] .asset-thumb > * {
   filter: blur(18px) saturate(0.6);
 }

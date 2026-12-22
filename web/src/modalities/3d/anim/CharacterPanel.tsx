@@ -17,14 +17,15 @@ import type { PanelProps } from "@/core/registry"
 import { cn } from "@/lib/utils"
 
 import { runJob, splitRef } from "../editor/jobs"
+import { tr } from '@/core/i18n'
 
 type Mode = "ai" | "rig" | "retarget"
 
 const SETS: [string, string, string][] = [
-  ["basic", "Básicas", "parado, andar, correr, pular, agachar, rolar, dano, morte"],
-  ["combat", "Combate", "espada, socos, magia, pistola, escudo"],
-  ["social", "Social", "falar, dançar, sentar, sim/não"],
-  ["all", "Todas", "todos os clipes da biblioteca"],
+  ["basic", tr('Basic'), tr('idle, walk, run, jump, crouch, roll, hurt, death')],
+  ["combat", tr('Combat'), tr('sword, punches, magic, pistol, shield')],
+  ["social", "Social", tr('talk, dance, sit, yes/no')],
+  ["all", tr('All clips'), tr('all clips in the library')],
 ]
 
 // same default as forge_3d.character.DEFAULT_REMOVE (the image editor reads English best)
@@ -81,10 +82,10 @@ export function CharacterPanel({ asset, project }: PanelProps) {
     let pipeline = "3d.character_rig"
     let params: Record<string, unknown> = { input_asset: asset.ref, animations, rig }
     let opts: { asset?: string } = rigged ? { asset: asset.slug } : {}
-    let label = "Riggando o personagem…"
+    let label = tr('Rigging the character…')
     if (mode === "ai") {
       pipeline = "3d.character"
-      label = "Preparando o personagem… (T-pose, 3D e rig: alguns minutos)"
+      label = tr('Preparing the character… (T-pose, 3D and rig: a few minutes)')
       params = {
         ...params, remove, loose_clothing: loose, notes: notes || null, texture,
         extract: extract.split(",").map((s) => s.trim()).filter(Boolean),
@@ -93,7 +94,7 @@ export function CharacterPanel({ asset, project }: PanelProps) {
       opts = {}
     } else if (mode === "retarget") {
       pipeline = "3d.retarget"
-      label = "Aplicando as animações…"
+      label = tr('Applying the animations…')
       params = { input_asset: asset.ref, animations, replace }
       opts = {}
     }
@@ -101,7 +102,7 @@ export function CharacterPanel({ asset, project }: PanelProps) {
     try {
       const ref = await runJob(project.slug, pipeline, params,
         (job) => setBusy(`${job.message ?? label} ${Math.round((job.progress ?? 0) * 100)}%`), opts)
-      toast.success(`Pronto: ${ref}`)
+      toast.success(tr('Done: {ref}', { ref }))
       const { slug, version } = splitRef(ref)
       await qc.invalidateQueries({ queryKey: ["versions", project.slug, slug] })
       await qc.invalidateQueries({ queryKey: ["assets", project.slug] })
@@ -124,8 +125,7 @@ export function CharacterPanel({ asset, project }: PanelProps) {
             stripped={img("stripped.png")?.url} concept={img("concept.png")?.url}
             propImages={files.filter((f) => /prop_[^/]+\.png$/.test(f.path))} />
         ) : rigged ? (
-          <p className="text-sm text-muted-foreground">Personagem com esqueleto. Adicione animações da biblioteca ao lado; elas são
-            reajustadas às proporções dele. Edite as articulações na aba “Esqueleto” e crie clipes próprios em “Animar”.</p>
+          <p className="text-sm text-muted-foreground">{tr('Rigged character. Add library animations alongside; they are retargeted to its proportions. Edit the joints in the “Skeleton” tab and create your own clips in “Animate”.')}</p>
         ) : (
           <HowItWorks />
         )}
@@ -137,49 +137,49 @@ export function CharacterPanel({ asset, project }: PanelProps) {
             {modes.map((m) => (
               <button key={m} type="button" onClick={() => setMode(m)}
                 className={cn("rounded px-2 py-1 text-xs font-medium", mode === m ? "bg-background shadow-sm" : "text-muted-foreground")}>
-                {m === "ai" ? "Refazer em T-pose (IA)" : m === "rig" ? (rigged ? "Refazer o rig" : "Riggar como está") : "Adicionar animações"}
+                {m === "ai" ? tr('Regenerate in T-pose (AI)') : m === "rig" ? (rigged ? tr('Redo the rig') : tr('Rig as is')) : tr('Add animations')}
               </button>
             ))}
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          {mode === "ai" && "A IA redesenha o personagem em T-pose sem armas e capas, gera os itens removidos como props separados, refaz o 3D e monta o esqueleto com animações."}
-          {mode === "rig" && "Usa a malha como está (de pé, de frente, em T ou A): limpa, encaixa o esqueleto, calcula os pesos e aplica as animações."}
-          {mode === "retarget" && "Aplica clipes da biblioteca neste personagem, ajustados às proporções dele. Os clipes atuais são mantidos."}
+          {mode === "ai" && tr('The AI redraws the character in a T-pose without weapons and capes, generates the removed items as separate props, regenerates the 3D and builds the skeleton with animations.')}
+          {mode === "rig" && tr('Uses the mesh as is (standing, facing front, in T or A pose): cleans it, fits the skeleton, computes the weights and applies the animations.')}
+          {mode === "retarget" && tr('Applies library clips to this character, adjusted to its proportions. Current clips are kept.')}
         </p>
 
         {mode === "ai" && (
-          <Section title="O que tirar" icon={<Swords className="size-3.5" />}>
-            <Textarea rows={3} value={remove} onChange={(e) => setRemove(e.target.value)} aria-label="O que tirar do personagem" className="text-xs" />
-            <Labeled label="Roupas largas">
-              <NativeSelect size="sm" value={loose} onChange={(e) => setLoose(e.target.value)} aria-label="Roupas largas">
-                <option value="fit">Ajustar ao corpo</option>
-                <option value="keep">Manter como estão</option>
-                <option value="remove">Tirar (mostrar o que tem por baixo)</option>
+          <Section title={tr('What to remove')} icon={<Swords className="size-3.5" />}>
+            <Textarea rows={3} value={remove} onChange={(e) => setRemove(e.target.value)} aria-label={tr('What to remove from the character')} className="text-xs" />
+            <Labeled label={tr('Loose clothing')}>
+              <NativeSelect size="sm" value={loose} onChange={(e) => setLoose(e.target.value)} aria-label={tr('Loose clothing')}>
+                <option value="fit">{tr('Fit to body')}</option>
+                <option value="keep">{tr('Keep as is')}</option>
+                <option value="remove">{tr('Remove (show what is underneath)')}</option>
               </NativeSelect>
             </Labeled>
-            <Labeled label="Props à parte">
-              <Input className="h-7 text-xs" placeholder="ex.: cajado, escudo" value={extract} onChange={(e) => setExtract(e.target.value)} aria-label="Itens gerados como props separados" />
+            <Labeled label={tr('Separate props')}>
+              <Input className="h-7 text-xs" placeholder={tr('e.g. staff, shield')} value={extract} onChange={(e) => setExtract(e.target.value)} aria-label={tr('Items generated as separate props')} />
             </Labeled>
-            <Labeled label="Notas">
-              <Input className="h-7 text-xs" placeholder="ex.: manter o chapéu" value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Notas para a IA" />
+            <Labeled label={tr('Notes')}>
+              <Input className="h-7 text-xs" placeholder={tr('e.g. keep the hat')} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label={tr('Notes for the AI')} />
             </Labeled>
-            <Labeled label="Método 3D">
-              <NativeSelect size="sm" value={generator} onChange={(e) => setGenerator(e.target.value)} aria-label="Método 3D">
-                <option value="">Automático</option>
-                <option value="trellis2">TRELLIS.2</option>
-                <option value="hunyuan3d-2.1">Hunyuan3D 2.1</option>
+            <Labeled label={tr('3D method')}>
+              <NativeSelect size="sm" value={generator} onChange={(e) => setGenerator(e.target.value)} aria-label={tr('3D method')}>
+                <option value="">{tr('Automatic')}</option>
+                <option value="trellis2">{tr('TRELLIS.2')}</option>
+                <option value="hunyuan3d-2.1">{tr('Hunyuan3D 2.1')}</option>
               </NativeSelect>
             </Labeled>
-            <Check checked={texture} onChange={setTexture}>Texturizar (TRELLIS.2)</Check>
+            <Check checked={texture} onChange={setTexture}>{tr('Texture (TRELLIS.2)')}</Check>
           </Section>
         )}
 
-        <Section title="Animações" icon={<Clapperboard className="size-3.5" />}>
-          {lib.isLoading && <p className="text-xs text-muted-foreground"><Loader2 className="mr-1 inline size-3 animate-spin" />Lendo a biblioteca…</p>}
+        <Section title={tr('Animations')} icon={<Clapperboard className="size-3.5" />}>
+          {lib.isLoading && <p className="text-xs text-muted-foreground"><Loader2 className="mr-1 inline size-3 animate-spin" />{tr('Reading the library…')}</p>}
           {noLibrary && (
             <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
-              Nenhuma biblioteca de animações encontrada. Configure a pasta em <Link className="underline" to="/options?tab=anim">Opções › Animações 3D</Link>.
+              {tr('No animation library found. Set the folder in')}{' '}<Link className="underline" to="/options?tab=anim">{tr('Options › 3D animations')}</Link>.
             </p>
           )}
           <div className="grid grid-cols-2 gap-1">
@@ -192,42 +192,42 @@ export function CharacterPanel({ asset, project }: PanelProps) {
             <ClipPicker files={lib.data.files.filter((f) => !f.root_motion)} picked={names} have={have}
               inSets={new Set(sets.flatMap((s) => (s === "all" ? [] : lib.data!.sets[s] ?? [])))} onChange={setNames} />
           )}
-          <Check checked={rootMotion} onChange={setRootMotion}>Com deslocamento (root motion)</Check>
-          {mode === "retarget" && <Check checked={replace} onChange={setReplace}>Substituir os clipes atuais</Check>}
+          <Check checked={rootMotion} onChange={setRootMotion}>{tr('With displacement (root motion)')}</Check>
+          {mode === "retarget" && <Check checked={replace} onChange={setReplace}>{tr('Replace the current clips')}</Check>}
         </Section>
 
         {mode !== "retarget" && (
-          <Section title="Esqueleto e malha" icon={<Bone className="size-3.5" />}>
-            <Labeled label="Nomes">
-              <NativeSelect size="sm" value={naming} onChange={(e) => setNaming(e.target.value)} aria-label="Nomes dos ossos">
-                <option value="unreal">Unreal / UAL</option>
-                <option value="mixamo">Mixamo / Unity</option>
+          <Section title={tr('Skeleton and mesh')} icon={<Bone className="size-3.5" />}>
+            <Labeled label={tr('Names')}>
+              <NativeSelect size="sm" value={naming} onChange={(e) => setNaming(e.target.value)} aria-label={tr('Bone names')}>
+                <option value="unreal">{tr('Unreal / UAL')}</option>
+                <option value="mixamo">{tr('Mixamo / Unity')}</option>
               </NativeSelect>
             </Labeled>
-            <Labeled label="Malha">
-              <NativeSelect size="sm" value={meshFix} onChange={(e) => setMeshFix(e.target.value)} aria-label="Correção da malha">
-                <option value="clean">Limpar (mantém a textura)</option>
-                <option value="rebuild">Refazer superfície fechada</option>
-                <option value="none">Usar como está</option>
+            <Labeled label={tr('Mesh')}>
+              <NativeSelect size="sm" value={meshFix} onChange={(e) => setMeshFix(e.target.value)} aria-label={tr('Mesh fix')}>
+                <option value="clean">{tr('Clean (keeps the texture)')}</option>
+                <option value="rebuild">{tr('Rebuild as a closed surface')}</option>
+                <option value="none">{tr('Use as is')}</option>
               </NativeSelect>
             </Labeled>
-            <Labeled label="Pesos">
-              <NativeSelect size="sm" value={binding} onChange={(e) => setBinding(e.target.value)} aria-label="Cálculo dos pesos">
-                <option value="surface">Superfície (corpos)</option>
-                <option value="volume">Volume (cabelo longo, saias)</option>
+            <Labeled label={tr('Weights')}>
+              <NativeSelect size="sm" value={binding} onChange={(e) => setBinding(e.target.value)} aria-label={tr('Weight calculation')}>
+                <option value="surface">{tr('Surface (bodies)')}</option>
+                <option value="volume">{tr('Volume (long hair, skirts)')}</option>
               </NativeSelect>
             </Labeled>
-            <Labeled label="Altura">
-              <Input className="h-7 text-xs" inputMode="decimal" placeholder="padrão do projeto ou 1.8" value={height}
-                onChange={(e) => setHeight(e.target.value.replace(/[^\d.]/g, ""))} aria-label="Altura" />
+            <Labeled label={tr('Height')}>
+              <Input className="h-7 text-xs" inputMode="decimal" placeholder={tr('project default or 1.8')} value={height}
+                onChange={(e) => setHeight(e.target.value.replace(/[^\d.]/g, ""))} aria-label={tr('Height')} />
             </Labeled>
-            <Check checked={fingers} onChange={setFingers}>Ossos dos dedos (mãos com dedos separados)</Check>
+            <Check checked={fingers} onChange={setFingers}>{tr('Finger bones (hands with separate fingers)')}</Check>
           </Section>
         )}
 
         <Button className="w-full" disabled={!!busy || nothingToAdd || (noLibrary && (sets.length > 0 || names.length > 0))} onClick={submit}>
           {busy ? <Loader2 className="animate-spin" /> : mode === "ai" ? <Sparkles /> : <Wand2 />}
-          {mode === "ai" ? "Preparar personagem" : mode === "rig" ? "Riggar e animar" : "Adicionar animações"}
+          {mode === "ai" ? tr('Prepare character') : mode === "rig" ? tr('Rig and animate') : tr('Add animations')}
         </Button>
         {busy && <p className="text-xs text-muted-foreground">{busy}</p>}
       </aside>
@@ -249,12 +249,12 @@ function ClipPicker({ files, picked, have, inSets, onChange }: {
   return (
     <div className="rounded-md border">
       <button type="button" className="flex w-full items-center justify-between px-2 py-1.5 text-xs" onClick={() => setOpen((o) => !o)}>
-        <span>Escolher clipes {picked.length > 0 && <Badge variant="secondary" className="ml-1">{picked.length}</Badge>}</span>
-        <span className="text-muted-foreground">{all.length} na biblioteca {open ? "▴" : "▾"}</span>
+        <span>{tr('Choose clips')}{' '}{picked.length > 0 && <Badge variant="secondary" className="ml-1">{picked.length}</Badge>}</span>
+        <span className="text-muted-foreground">{tr('{count} in the library {open}', { count: all.length, open: open ? "▴" : "▾" })}</span>
       </button>
       {open && (
         <div className="space-y-1 border-t p-2">
-          <Input className="h-7 text-xs" placeholder="Buscar (walk, sword, idle…)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar clipe" />
+          <Input className="h-7 text-xs" placeholder={tr('Search (walk, sword, idle…)')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={tr('Search clips')} />
           <ul className="max-h-56 space-y-0.5 overflow-y-auto">
             {shown.map((c) => {
               const on = picked.includes(c.name)
@@ -265,7 +265,7 @@ function ClipPicker({ files, picked, have, inSets, onChange }: {
                     <input type="checkbox" checked={on || implied} disabled={implied}
                       onChange={(e) => onChange(e.target.checked ? [...picked, c.name] : picked.filter((n) => n !== c.name))} />
                     <span className="truncate font-mono">{c.name}</span>
-                    {have.has(c.name) && <Badge variant="outline" className="text-[10px]">já tem</Badge>}
+                    {have.has(c.name) && <Badge variant="outline" className="text-[10px]">{tr('already has')}</Badge>}
                     <span className="ml-auto shrink-0 text-muted-foreground">{c.duration.toFixed(1)}s</span>
                   </label>
                 </li>
@@ -291,35 +291,35 @@ function CharacterResult({ info, slug, poses, tpose, stripped, concept, propImag
     <>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <Badge variant="secondary">{info.skeleton}</Badge>
-        <span className="text-muted-foreground">{info.joints} ossos · {info.height} de altura{info.library ? ` · biblioteca ${info.library}` : ""}</span>
+        <span className="text-muted-foreground">{info.joints}{' '}{tr('bones ·')}{' '}{info.height}{' '}{tr('tall{value}', { value: info.library ? tr(' · {library} library', { library: info.library }) : "" })}</span>
         {d && (
           <span className={cn("flex items-center gap-1", d.grade === "ok" ? "text-emerald-600" : d.grade === "warn" ? "text-amber-600" : "text-red-600")}>
             {d.grade === "ok" ? <CheckCircle2 className="size-3.5" /> : <AlertTriangle className="size-3.5" />}
-            deformação: {d.grade === "ok" ? "sem rasgos" : d.grade === "warn" ? "pequenos rasgos" : "rasgos visíveis"}
+            {tr('deformation: {grade}', { grade: d.grade === "ok" ? tr('no tears') : d.grade === "warn" ? tr('small tears') : tr('visible tears') })}
           </span>
         )}
       </div>
       {d && d.problems.length > 0 && (
         <details className="rounded-md border bg-background p-2 text-xs">
-          <summary className="cursor-pointer">Onde estica ({d.problems.length} clipe(s))</summary>
+          <summary className="cursor-pointer">{tr('Where it stretches ({count} clip(s))', { count: d.problems.length })}</summary>
           <ul className="mt-1 space-y-0.5">
             {d.problems.map((p) => (
-              <li key={p.name}><span className="font-mono">{p.name}</span>: {p.torn_pct}% das arestas (até x{p.max_stretch}) perto de {Object.keys(p.bones).join(", ")}</li>
+              <li key={p.name}><span className="font-mono">{p.name}</span>{tr(': {torn_pct}% of edges (up to x{max_stretch}) near {keys}', { torn_pct: p.torn_pct, max_stretch: p.max_stretch, keys: Object.keys(p.bones).join(", ") })}</li>
             ))}
           </ul>
-          <p className="mt-1 text-muted-foreground">Ajuste as articulações na aba “Esqueleto”, use “Pesos: volume” para cabelo/saias ou “Malha: refazer superfície”.</p>
+          <p className="mt-1 text-muted-foreground">{tr('Adjust the joints in the “Skeleton” tab, use “Weights: volume” for hair/skirts or “Mesh: rebuild as a closed surface”.')}</p>
         </details>
       )}
-      {poses && <Figure title="Poses (prévia das animações)" src={poses} />}
+      {poses && <Figure title={tr('Poses (animation preview)')} src={poses} />}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        {concept && <Figure title="Conceito" src={concept} small />}
-        {stripped && <Figure title="Sem os itens" src={stripped} small />}
-        {tpose && <Figure title="T-pose (IA)" src={tpose} small />}
+        {concept && <Figure title={tr('Concept')} src={concept} small />}
+        {stripped && <Figure title={tr('Without the items')} src={stripped} small />}
+        {tpose && <Figure title={tr('T-pose (AI)')} src={tpose} small />}
         {propImages.map((f) => <Figure key={f.path} title={f.path.replace(/^.*prop_|\.png$/g, "")} src={f.url} small />)}
       </div>
       {(info.base || info.props?.length) && (
         <div className="flex flex-wrap gap-2 text-xs">
-          {info.base && <Button size="sm" variant="outline" render={<Link to={linkOf(info.base)} />}><Shirt /> Malha em T-pose ({info.base})</Button>}
+          {info.base && <Button size="sm" variant="outline" render={<Link to={linkOf(info.base)} />}><Shirt />{' '}{tr('T-pose mesh ({base})', { base: info.base })}</Button>}
           {info.props?.map((p) => <Button key={p.asset} size="sm" variant="outline" render={<Link to={linkOf(p.asset)} />}><Swords /> {p.item}</Button>)}
         </div>
       )}
@@ -329,17 +329,17 @@ function CharacterResult({ info, slug, poses, tpose, stripped, concept, propImag
 
 function HowItWorks() {
   const steps: [string, string][] = [
-    ["T-pose", "A IA redesenha o personagem de frente, braços abertos, na pose do manequim da biblioteca."],
-    ["Separar", "Armas, escudos, capas e objetos soltos saem do corpo; os que você pedir viram props 3D à parte."],
-    ["3D de novo", "O corpo é gerado de novo em 3D a partir da T-pose (TRELLIS.2 ou Hunyuan3D), com espaço sob os braços."],
-    ["Malha", "Fragmentos soltos e faces quebradas são limpos; opcionalmente vira uma superfície fechada única."],
-    ["Esqueleto", "Esqueleto humanoide (nomes Unreal/UAL ou Mixamo) encaixado no corpo; pesos suaves sem degraus entre ossos."],
-    ["Animações", "Clipes da Universal Animation Library reajustados às proporções do personagem, com prévia das poses."],
-    ["Checagem", "Cada clipe é tocado e as regiões que esticam ou rasgam são apontadas."],
+    ["T-pose", tr('The AI redraws the character facing front, arms out, in the pose of the library\'s mannequin.')],
+    [tr('Separate'), tr('Weapons, shields, capes and loose objects are removed from the body; the ones you ask for become separate 3D props.')],
+    [tr('3D again'), tr('The body is generated again in 3D from the T-pose (TRELLIS.2 or Hunyuan3D), with space under the arms.')],
+    [tr('Mesh'), tr('Loose fragments and broken faces are cleaned up; optionally it becomes a single closed surface.')],
+    [tr('Skeleton'), tr('Humanoid skeleton (Unreal/UAL or Mixamo names) fitted to the body; smooth weights with no steps between bones.')],
+    [tr('Animations'), tr('Universal Animation Library clips retargeted to the character\'s proportions, with a pose preview.')],
+    [tr('Check'), tr('Each clip is played and the regions that stretch or tear are pointed out.')],
   ]
   return (
     <div className="space-y-3">
-      <h3 className="text-sm font-medium">Do conceito ao personagem animável</h3>
+      <h3 className="text-sm font-medium">{tr('From concept to animatable character')}</h3>
       <ol className="space-y-2">
         {steps.map(([t, d], i) => (
           <li key={t} className="flex gap-3 text-sm">
@@ -348,8 +348,7 @@ function HowItWorks() {
           </li>
         ))}
       </ol>
-      <p className="text-xs text-muted-foreground">O resultado é um asset de animação (GLB com esqueleto e clipes) pronto para Godot, Unity e Unreal.
-        A malha em T-pose e os props ficam como assets próprios.</p>
+      <p className="text-xs text-muted-foreground">{tr('The result is an animation asset (GLB with skeleton and clips) ready for Godot, Unity and Unreal. The T-pose mesh and the props are kept as their own assets.')}</p>
     </div>
   )
 }

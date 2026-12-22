@@ -1,16 +1,16 @@
-"""Execução de um pipeline em subprocesso isolado (multiprocessing spawn).
+"""Execution of a pipeline in an isolated subprocess (multiprocessing spawn).
 
-Um crash nativo (access violation em pymeshlab/torch/PIL) mata só o worker; o servidor
-reporta o job como erro com o exit code. Cancelamento: o pai sinaliza `cancel` (o pipeline
-vê via ctx.check_cancelled / interrupt do Comfy) e, se o worker não sair em `grace` segundos,
-o processo é terminado.
+A native crash (access violation in pymeshlab/torch/PIL) kills only the worker; the server
+reports the job as an error with the exit code. Cancellation: the parent signals `cancel` (the pipeline
+sees it via ctx.check_cancelled / Comfy interrupt) and, if the worker does not exit within `grace` seconds,
+the process is terminated.
 
-Mensagens do filho para o pai (tuplas na fila):
-    ("reserved", slug, version)    pasta da versão criada (para limpeza em caso de crash)
+Messages from the child to the parent (tuples on the queue):
+    ("reserved", slug, version)    version folder created (for cleanup in case of a crash)
     ("log", line)
     ("progress", value, message)
     ("done", ref)
-    ("error", "Tipo: mensagem", cancelled: bool)
+    ("error", "Type: message", cancelled: bool)
 """
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
+
+from .i18n import tr
 
 _ctx = mp.get_context("spawn")
 
@@ -41,7 +43,7 @@ class WorkerRequest:
 def _child(req: WorkerRequest, out: Any, cancel_flag: Any) -> None:
     import sys
 
-    # no MCP (stdio) o stdout herdado é o canal do protocolo: um print de pipeline o corromperia
+    # under MCP (stdio) the inherited stdout is the protocol channel: a pipeline print would corrupt it
     sys.stdout = sys.stderr
     from .pipeline import Cancelled
     from .project import Project
@@ -67,8 +69,8 @@ def _child(req: WorkerRequest, out: Any, cancel_flag: Any) -> None:
         )
         out.put(("done", av.ref))
     except Cancelled:
-        out.put(("error", "cancelado", True))
-    except BaseException as e:  # noqa: BLE001 - tudo vira mensagem para o pai
+        out.put(("error", tr("cancelled"), True))
+    except BaseException as e:  # noqa: BLE001 - everything becomes a message for the parent
         out.put(("error", f"{type(e).__name__}: {e}", cancel.is_set()))
     finally:
         cancel.set()
@@ -76,14 +78,14 @@ def _child(req: WorkerRequest, out: Any, cancel_flag: Any) -> None:
 
 def describe_exit(code: int | None) -> str:
     if code is None:
-        return "processo não terminou"
+        return tr("process did not finish")
     u = code & 0xFFFFFFFF
     known = {0xC0000005: "access violation", 0xC00000FD: "stack overflow", 0xC0000409: "stack buffer overrun"}
     if u in known:
-        return f"processo terminou com 0x{u:08X} ({known[u]})"
+        return tr("process ended with 0x{u:08X} ({known})", u=u, known=known[u])
     if code < 0:
-        return f"processo morto pelo sinal {-code}"
-    return f"processo terminou com código {code}"
+        return tr("process killed by signal {code}", code=-code)
+    return tr("process exited with code {code}", code=code)
 
 
 class WorkerResult:
@@ -98,7 +100,7 @@ class WorkerResult:
 def run_isolated(req: WorkerRequest, *, on_log: Callable[[str], None] | None = None,
                  on_progress: Callable[[float, str | None], None] | None = None,
                  cancel: threading.Event | None = None, grace: float = 10.0) -> WorkerResult:
-    """Bloqueante (chame via asyncio.to_thread). Nunca levanta por crash do filho."""
+    """Blocking (call via asyncio.to_thread). Never raises because of a child crash."""
     out = _ctx.Queue()
     cancel_flag = _ctx.Event()
     proc = _ctx.Process(target=_child, args=(req, out, cancel_flag), daemon=True, name=f"forge-{req.pipeline}")
@@ -133,7 +135,7 @@ def run_isolated(req: WorkerRequest, *, on_log: Callable[[str], None] | None = N
         if cancel_at is not None and proc.is_alive() and time.monotonic() - cancel_at > grace:
             proc.terminate()
         if not proc.is_alive():
-            # esvazia o que sobrou na fila
+            # drains what is left in the queue
             while True:
                 try:
                     handle(out.get(timeout=0.1))
@@ -144,5 +146,5 @@ def run_isolated(req: WorkerRequest, *, on_log: Callable[[str], None] | None = N
     res.exitcode = proc.exitcode
     if not finished:
         res.cancelled = cancel_at is not None
-        res.error = "cancelado (processo encerrado)" if res.cancelled else describe_exit(proc.exitcode)
+        res.error = tr("cancelled (process terminated)") if res.cancelled else describe_exit(proc.exitcode)
     return res

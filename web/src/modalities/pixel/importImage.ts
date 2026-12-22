@@ -1,19 +1,20 @@
-// Importa uma imagem como ponto de partida: recorta a área opaca, amostra por vizinho mais próximo
-// para caber no canvas (ancorado conforme a spec) e encaixa cada pixel na cor permitida mais próxima.
+// Imports an image as a starting point: crops the opaque area, samples by nearest neighbor
+// to fit the canvas (anchored per the spec) and snaps each pixel to the nearest allowed color.
 import type { PixelSpec } from '@/core/api'
 import { emptyGrid, nearestColor, type Grid } from './render'
+import { tr } from '@/core/i18n'
 
 export function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.crossOrigin = 'anonymous'
     img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('não foi possível carregar a imagem'))
+    img.onerror = () => reject(new Error(tr('could not load the image')))
     img.src = url
   })
 }
 
-/** area: retângulo-alvo (topo-esquerda) dentro do canvas; padrão = canvas inteiro. */
+/** area: target rectangle (top-left) inside the canvas; default = whole canvas. */
 export function imageToGrid(img: HTMLImageElement, w: number, h: number, palette: number[], anchor: PixelSpec['anchor'] = 'bottom', area?: [number, number, number, number]): Grid {
   const iw = img.naturalWidth, ih = img.naturalHeight
   const c = document.createElement('canvas')
@@ -22,7 +23,7 @@ export function imageToGrid(img: HTMLImageElement, w: number, h: number, palette
   const ctx = c.getContext('2d', { willReadFrequently: true })!
   ctx.drawImage(img, 0, 0)
   const src = ctx.getImageData(0, 0, iw, ih).data
-  // caixa da área opaca
+  // bounding box of the opaque area
   let x0 = iw, y0 = ih, x1 = -1, y1 = -1
   for (let y = 0; y < ih; y++)
     for (let x = 0; x < iw; x++)

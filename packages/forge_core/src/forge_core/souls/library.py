@@ -1,9 +1,9 @@
-"""Biblioteca global de Creator Souls (pacotes de referência reaproveitáveis entre projetos).
+"""Global library of Creator Souls (reference packs reusable across projects).
 
-    <souls_dir>/<id>/soul.yaml     manifesto (estilo derivado, paleta, estatísticas de pixel, origem)
-    <souls_dir>/<id>/index.json    entradas indexadas (nome, palavras, categoria, tamanho, quadros, cor, legenda)
-    <souls_dir>/<id>/refs/<n>.png  miniaturas normalizadas
-    <souls_dir>/<id>/cover.png     prancha de capa
+    <souls_dir>/<id>/soul.yaml     manifest (derived style, palette, pixel statistics, origin)
+    <souls_dir>/<id>/index.json    indexed entries (name, words, category, size, frames, color, caption)
+    <souls_dir>/<id>/refs/<n>.png  normalized thumbnails
+    <souls_dir>/<id>/cover.png     cover board
 """
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..files import replace_file
+from ..i18n import tr
 from ..project import slugify
 
 if TYPE_CHECKING:
@@ -30,20 +32,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _replace(tmp: Path, dst: Path, tries: int = 40) -> None:
-    """os.replace com novas tentativas: no Windows falha se outro leitor está com o arquivo aberto naquele instante."""
-    import time
-
-    for i in range(tries):
-        try:
-            tmp.replace(dst)
-            return
-        except PermissionError:
-            if i == tries - 1:
-                raise
-            time.sleep(0.025)
-
-
 class SoulStyle(BaseModel):
     model_config = ConfigDict(extra="ignore")
     prompt: str = ""
@@ -54,11 +42,11 @@ class SoulStyle(BaseModel):
 class SoulPixel(BaseModel):
     model_config = ConfigDict(extra="ignore")
     is_pixel_art: bool = False
-    scale: int = Field(1, description="texels por pixel de arte (2 = sprites desenhados em 2x)")
-    art_size: int = Field(0, description="maior lado típico em pixels de arte")
-    colors: int = Field(0, description="cores típicas por sprite")
-    outline: str | None = Field(None, description="cor de contorno dominante (hex) se a coleção usa contorno")
-    sizes: dict[str, dict[str, int]] = Field(default_factory=dict, description="por categoria: p10/median/p90 do maior lado")
+    scale: int = Field(1, description="texels per art pixel (2 = sprites drawn at 2x)")
+    art_size: int = Field(0, description="typical longest side in art pixels")
+    colors: int = Field(0, description="typical colors per sprite")
+    outline: str | None = Field(None, description="dominant outline color (hex) if the collection uses an outline")
+    sizes: dict[str, dict[str, int]] = Field(default_factory=dict, description="per category: p10/median/p90 of the longest side")
 
 
 class SoulManifest(BaseModel):
@@ -93,7 +81,7 @@ class Soul:
         self._index: "SearchIndex | None" = None
         self._lock = threading.RLock()
 
-    # ---- arquivos ------------------------------------------------------
+    # ---- files ---------------------------------------------------------
     @property
     def id(self) -> str:
         return self.manifest.id
@@ -120,9 +108,9 @@ class Soul:
         data = self.manifest.model_dump(mode="json")
         tmp = self.root / (SOUL_FILE + ".tmp")
         tmp.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
-        _replace(tmp, self.root / SOUL_FILE)
+        replace_file(tmp, self.root / SOUL_FILE)
 
-    # ---- índice --------------------------------------------------------
+    # ---- index ---------------------------------------------------------
     def entries(self) -> list[dict[str, Any]]:
         f = self.root / INDEX_FILE
         return json.loads(f.read_text(encoding="utf-8")).get("entries", []) if f.exists() else []
@@ -130,7 +118,7 @@ class Soul:
     def write_entries(self, entries: list[dict[str, Any]]) -> None:
         tmp = self.root / (INDEX_FILE + ".tmp")
         tmp.write_text(json.dumps({"format": 1, "entries": entries}, ensure_ascii=False), encoding="utf-8")
-        _replace(tmp, self.root / INDEX_FILE)
+        replace_file(tmp, self.root / INDEX_FILE)
         with self._lock:
             self._index = None
 
@@ -145,7 +133,7 @@ class Soul:
 
     def retrieve(self, query: str, k: int = 2, *, categories: list[str] | None = None,
                  exclude: set[str] | None = None) -> list[dict[str, Any]]:
-        """Referências mais relevantes para o texto (fixadas primeiro quando casam com a busca)."""
+        """Most relevant references for the text (pinned first when they match the search)."""
         return self.index.search(query, k=k, categories=categories, exclude=exclude, pinned=set(self.manifest.pinned))
 
     def summary(self) -> dict[str, Any]:
@@ -164,14 +152,14 @@ class SoulLibrary:
             if d.is_dir() and not d.name.startswith(".") and (d / SOUL_FILE).exists():
                 try:
                     out.append(Soul.load(d))
-                except Exception:  # manifesto corrompido: ignora na listagem
+                except Exception:  # corrupted manifest: leave it out of the listing
                     continue
         return out
 
     def get(self, soul_id: str) -> Soul:
         d = self.root / soul_id
         if not (d / SOUL_FILE).exists():
-            raise KeyError(f"soul não encontrada: {soul_id}")
+            raise KeyError(tr("soul not found: {soul_id}", soul_id=soul_id))
         return Soul.load(d)
 
     def unique_id(self, name: str) -> str:
@@ -192,7 +180,7 @@ class SoulLibrary:
         return soul
 
     def delete(self, soul_id: str) -> Path:
-        """Move para <souls>/.trash (recuperável)."""
+        """Moves to <souls>/.trash (recoverable)."""
         src = self.get(soul_id).root
         trash = self.root / ".trash"
         trash.mkdir(parents=True, exist_ok=True)

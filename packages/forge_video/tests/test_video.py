@@ -14,7 +14,7 @@ try:
     HAS_FF = True
 except ff.FFmpegError:
     HAS_FF = False
-pytestmark = pytest.mark.skipif(not HAS_FF, reason="sem ffmpeg")
+pytestmark = pytest.mark.skipif(not HAS_FF, reason="no ffmpeg")
 
 
 @pytest.fixture(autouse=True)
@@ -74,15 +74,15 @@ def test_markers_follow_edits():
 
 def test_import_edit_export(tmp_path):
     p = Project.create(tmp_path / "proj")
-    av = p.store.import_file(_clip(tmp_path / "in.mp4"), slug="clipe")
+    av = p.store.import_file(_clip(tmp_path / "in.mp4"), slug="clip")
     assert (av.modality, av.kind) == ("video", "video")
-    ed = run_pipeline(p, "video.edit", {"input_asset": "clipe", "trim_start": 1.0, "fade_out": 0.3,
-                                        "markers": [{"t": 0.5, "label": "impacto"}]})
-    assert ed.version == 2 and ed.extra["markers"][0]["label"] == "impacto"
+    ed = run_pipeline(p, "video.edit", {"input_asset": "clip", "trim_start": 1.0, "fade_out": 0.3,
+                                        "markers": [{"t": 0.5, "label": "impact"}]})
+    assert ed.version == 2 and ed.extra["markers"][0]["label"] == "impact"
     assert ed.extra["video"]["duration"] == pytest.approx(2.0, abs=0.12)
     out = tmp_path / "x"
     out.mkdir()
-    files = run_export(p, "clipe", "video.file", {"format": "sheet", "fps": 4}, out)
+    files = run_export(p, "clip", "video.file", {"format": "sheet", "fps": 4}, out)
     assert any(f.name.endswith("_sheet.png") for f in files)
-    gif = run_export(p, "clipe", "video.file", {"format": "gif", "width": 160}, out)
+    gif = run_export(p, "clip", "video.file", {"format": "gif", "width": 160}, out)
     assert gif[0].stat().st_size > 1000

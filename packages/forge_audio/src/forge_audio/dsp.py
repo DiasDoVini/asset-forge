@@ -1,6 +1,6 @@
-"""Processamento de áudio em numpy/scipy: leitura/gravação, análise, efeitos e loops.
+"""Audio processing in numpy/scipy: reading/writing, analysis, effects and loops.
 
-Convenção: `Audio.data` é float32 com shape (amostras, canais), valores em [-1, 1].
+Convention: `Audio.data` is float32 with shape (samples, channels), values in [-1, 1].
 """
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ from typing import Any, Literal
 import numpy as np
 import soundfile as sf
 from scipy import signal
+
+from forge_core.i18n import tr
 
 FORMATS = {"wav": "WAV", "flac": "FLAC", "ogg": "OGG", "mp3": "MP3"}
 AUDIO_EXTS = {".wav", ".flac", ".ogg", ".mp3", ".opus", ".aiff", ".aif"}
@@ -49,7 +51,7 @@ def save(audio: Audio, path: str | Path, *, subtype: str | None = None, quality:
     path = Path(path)
     fmt = FORMATS.get(path.suffix.lower().lstrip("."))
     if fmt is None:
-        raise ValueError(f"formato não suportado: {path.suffix}")
+        raise ValueError(tr("unsupported format: {suffix}", suffix=path.suffix))
     if fmt == "MP3" and audio.sr not in (32000, 44100, 48000):
         audio = resample(audio, 44100)
     data = np.clip(audio.data, -1.0, 1.0)
@@ -70,7 +72,7 @@ def silence(seconds: float, sr: int = 44100, channels: int = 1) -> Audio:
     return Audio(np.zeros((max(1, round(seconds * sr)), channels), np.float32), sr)
 
 
-# ---------------------------------------------------------------- conversões
+# ---------------------------------------------------------------- conversions
 
 def to_mono(a: Audio) -> Audio:
     return a if a.channels == 1 else a.copy(a.data.mean(axis=1, keepdims=True))
@@ -93,21 +95,21 @@ def resample(a: Audio, sr: int) -> Audio:
 
 
 def match(a: Audio, b: Audio) -> Audio:
-    """Converte `b` para a taxa e o nº de canais de `a`."""
+    """Converts `b` to the rate and channel count of `a`."""
     b = resample(b, a.sr)
     if b.channels != a.channels:
         b = to_stereo(b) if a.channels == 2 else to_mono(b)
     return b
 
 
-# ---------------------------------------------------------------- análise
+# ---------------------------------------------------------------- analysis
 
 def db(x: float) -> float:
     return 20 * math.log10(x) if x > 1e-10 else -200.0
 
 
 def _k_weight(a: Audio) -> np.ndarray:
-    """Filtro K (ITU-R BS.1770) com coeficientes calculados para qualquer taxa."""
+    """K filter (ITU-R BS.1770) with coefficients computed for any rate."""
     sr = a.sr
     G, Q, fc = 3.999843853973347, 0.7071752369554196, 1681.974450955533
     K = math.tan(math.pi * fc / sr)
@@ -124,7 +126,7 @@ def _k_weight(a: Audio) -> np.ndarray:
 
 
 def loudness(a: Audio) -> float:
-    """Loudness integrado (LUFS, BS.1770 com gating). Áudios < 0,4 s usam o bloco inteiro."""
+    """Integrated loudness (LUFS, BS.1770 with gating). Audio < 0.4 s uses the whole block."""
     if not a.frames:
         return -200.0
     y = _k_weight(a)
@@ -158,7 +160,7 @@ def analyze(a: Audio) -> dict[str, Any]:
 
 
 def find_onsets(a: Audio, threshold_db: float = -45.0) -> tuple[int, int]:
-    """(início, fim) em amostras da região acima do limiar."""
+    """(start, end) in samples of the region above the threshold."""
     env = np.max(np.abs(a.data), axis=1)
     idx = np.nonzero(env > 10 ** (threshold_db / 20))[0]
     if not len(idx):
@@ -166,18 +168,18 @@ def find_onsets(a: Audio, threshold_db: float = -45.0) -> tuple[int, int]:
     return int(idx[0]), int(idx[-1]) + 1
 
 
-# ---------------------------------------------------------------- edição básica
+# ---------------------------------------------------------------- basic editing
 
 def trim(a: Audio, start: float = 0.0, end: float | None = None) -> Audio:
     s = max(0, round(start * a.sr))
     e = a.frames if end is None or end <= 0 else min(a.frames, round(end * a.sr))
     if e <= s:
-        raise ValueError("trecho vazio (fim <= início)")
+        raise ValueError(tr("empty span (end <= start)"))
     return a.copy(a.data[s:e])
 
 
 def cut(a: Audio, start: float, end: float, crossfade_ms: float = 5.0) -> Audio:
-    """Remove o trecho [start, end) e emenda as pontas com um crossfade curto."""
+    """Removes the span [start, end) and joins the ends with a short crossfade."""
     s, e = max(0, round(start * a.sr)), min(a.frames, round(end * a.sr))
     if e <= s:
         return a
@@ -253,7 +255,7 @@ def pad(a: Audio, before: float = 0.0, after: float = 0.0) -> Audio:
 def concat(parts: list[Audio], crossfade_ms: float = 0.0) -> Audio:
     parts = [p for p in parts if p.frames]
     if not parts:
-        raise ValueError("nada para concatenar")
+        raise ValueError(tr("nothing to concatenate"))
     out = parts[0]
     for p in parts[1:]:
         p = match(out, p)
@@ -268,7 +270,7 @@ def concat(parts: list[Audio], crossfade_ms: float = 0.0) -> Audio:
 
 
 def mix(base: Audio, layer: Audio, offset: float = 0.0, gain_db: float = 0.0, pan: float = 0.0) -> Audio:
-    """Soma `layer` em `base` a partir de `offset` segundos (estende se precisar). pan em [-1, 1]."""
+    """Adds `layer` into `base` starting at `offset` seconds (extends if needed). pan in [-1, 1]."""
     if pan and base.channels == 1:
         base = to_stereo(base)
     layer = gain(match(base, layer), gain_db)
@@ -283,10 +285,10 @@ def mix(base: Audio, layer: Audio, offset: float = 0.0, gain_db: float = 0.0, pa
     return base.copy(d)
 
 
-# ---------------------------------------------------------------- tempo e altura
+# ---------------------------------------------------------------- time and pitch
 
 def speed(a: Audio, factor: float) -> Audio:
-    """Muda velocidade e altura juntos (varispeed, como fita)."""
+    """Changes speed and pitch together (varispeed, like tape)."""
     if abs(factor - 1.0) < 1e-4:
         return a
     n = max(1, round(a.frames / factor))
@@ -294,7 +296,7 @@ def speed(a: Audio, factor: float) -> Audio:
 
 
 def time_stretch(a: Audio, factor: float, n_fft: int = 2048) -> Audio:
-    """Muda a duração sem mudar a altura (phase vocoder). factor > 1 = mais longo."""
+    """Changes the duration without changing the pitch (phase vocoder). factor > 1 = longer."""
     if abs(factor - 1.0) < 1e-4:
         return a
     hop = n_fft // 4
@@ -324,7 +326,7 @@ def time_stretch(a: Audio, factor: float, n_fft: int = 2048) -> Audio:
 
 
 def pitch_shift(a: Audio, semitones: float) -> Audio:
-    """Muda a altura mantendo a duração."""
+    """Changes the pitch while keeping the duration."""
     if abs(semitones) < 1e-3:
         return a
     f = 2 ** (semitones / 12)
@@ -335,7 +337,7 @@ def pitch_shift(a: Audio, semitones: float) -> Audio:
     return a.copy(d)
 
 
-# ---------------------------------------------------------------- filtros e efeitos
+# ---------------------------------------------------------------- filters and effects
 
 def _sos(kind: str, freq: float | tuple[float, float], sr: int, order: int = 4) -> np.ndarray:
     nyq = sr / 2
@@ -396,8 +398,8 @@ def eq3(a: Audio, low_db: float = 0.0, mid_db: float = 0.0, high_db: float = 0.0
 
 def reverb(a: Audio, mix_: float = 0.3, room: float = 0.5, damping: float = 0.5, predelay_ms: float = 20.0,
            seed: int = 7) -> Audio:
-    """Reverb por convolução com resposta sintética (ruído com decaimento exponencial, estéreo decorrelado).
-    A cauda é preservada (o áudio fica mais longo)."""
+    """Convolution reverb with a synthetic response (exponentially decaying noise, decorrelated stereo).
+    The tail is preserved (the audio gets longer)."""
     rt60 = 0.3 + 3.2 * room
     n = int(rt60 * a.sr)
     rng = np.random.default_rng(seed)
@@ -407,7 +409,7 @@ def reverb(a: Audio, mix_: float = 0.3, room: float = 0.5, damping: float = 0.5,
     wet_ch = []
     for c in range(2):
         ir = rng.standard_normal(n) * env
-        if damping > 0:  # agudos decaem mais rápido
+        if damping > 0:  # highs decay faster
             ir = signal.sosfilt(_sos("lowpass", 16000 * (1 - 0.85 * damping) + 800, a.sr, 2), ir)
         ir = np.concatenate([pre, ir])
         ir /= np.sqrt(np.sum(ir ** 2)) + 1e-9
@@ -444,7 +446,7 @@ def distortion(a: Audio, drive: float = 0.5) -> Audio:
 
 def bitcrush(a: Audio, bits: int = 8, target_sr: int | None = None) -> Audio:
     d = a.data
-    if target_sr and target_sr < a.sr:  # sample-and-hold: aliasing proposital, som retrô
+    if target_sr and target_sr < a.sr:  # sample-and-hold: deliberate aliasing, retro sound
         step = a.sr / target_sr
         idx = (np.floor(np.arange(a.frames) / step) * step).astype(int)
         d = d[np.minimum(idx, a.frames - 1)]
@@ -477,7 +479,7 @@ def compress(a: Audio, threshold_db: float = -18.0, ratio: float = 4.0, attack_m
 # ---------------------------------------------------------------- loops
 
 def make_loop(a: Audio, crossfade_ms: float = 250.0) -> Audio:
-    """Loop sem emenda: o final entra em crossfade com o início (a duração diminui `crossfade_ms`)."""
+    """Seamless loop: the end crossfades into the start (the duration shrinks by `crossfade_ms`)."""
     n = min(round(crossfade_ms / 1000 * a.sr), a.frames // 3)
     if n < 2:
         return a
@@ -491,7 +493,7 @@ def bar_seconds(bpm: float, beats_per_bar: int = 4) -> float:
 
 
 def loop_to_bars(a: Audio, bpm: float, beats_per_bar: int = 4, crossfade_ms: float = 30.0) -> Audio:
-    """Corta no maior nº inteiro de compassos (potência de 2 quando possível) e fecha o loop no compasso."""
+    """Cuts at the largest whole number of bars (power of 2 when possible) and closes the loop on the bar."""
     bar = bar_seconds(bpm, beats_per_bar)
     bars = int(a.duration // bar)
     if bars < 1:
@@ -500,7 +502,7 @@ def loop_to_bars(a: Audio, bpm: float, beats_per_bar: int = 4, crossfade_ms: flo
     bars = p2 if p2 >= bars * 0.6 else bars
     length = bars * bar
     extra = min(crossfade_ms / 1000, a.duration - length)
-    if extra > 0.002:  # usa o trecho após o último compasso como crossfade para o início
+    if extra > 0.002:  # uses the span after the last bar as a crossfade into the start
         n = round(extra * a.sr)
         body = a.data[: round(length * a.sr)].copy()
         c = _curve(n, "equal_power")
@@ -510,7 +512,7 @@ def loop_to_bars(a: Audio, bpm: float, beats_per_bar: int = 4, crossfade_ms: flo
 
 
 def loop_seam_score(a: Audio) -> float:
-    """0..1: quão suave é a emenda fim→início (1 = perfeito)."""
+    """0..1: how smooth the end→start seam is (1 = perfect)."""
     if a.frames < 16:
         return 0.0
     jump = float(np.mean(np.abs(a.data[-1] - a.data[0])))

@@ -9,7 +9,7 @@ from forge_2d.pixel import detect_grid, hex_to_rgb, pixelize
 
 
 def _blocky(cell=8, art=16, bg=(255, 255, 255)):
-    """Sprite 16x16 ampliado x`cell` com borrão leve, sobre fundo branco."""
+    """16x16 sprite upscaled x`cell` with slight blur, on a white background."""
     rng = np.random.default_rng(1)
     art_img = np.full((art, art, 3), bg, np.uint8)
     art_img[3:13, 5:11] = (200, 40, 40)
@@ -55,7 +55,7 @@ def test_pixelize_pipeline(tmp_path):
         roles = {f.role for f in av.files}
         assert roles == {"primary", "preview", "source"}
         assert av.extra["pixel"]["colors_used"] <= 2
-        # pixelizar de novo um sprite não pode sobrescrever o sprite novo com a fonte
+        # pixelizing a sprite again must not overwrite the new sprite with the source
         av3 = run_pipeline(p, "2d.pixelize", {"input_asset": "espada", "size": 8})
         assert Image.open(p.store.files_of(av3, "primary")[0]).size[0] <= 8
     finally:

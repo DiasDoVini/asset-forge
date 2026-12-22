@@ -69,7 +69,7 @@ def test_aseprite_layers_opacity_hidden(tmp_path):
     ase = read_aseprite(f)
     assert len(ase.layers) == 2
     assert ase.render_frame(0).getpixel((1, 1)) == (0, 0, 255, 255)
-    ase.layers[1].flags = 0   # oculta o de cima
+    ase.layers[1].flags = 0   # hides the top one
     assert ase.render_frame(0).getpixel((1, 1)) == (255, 0, 0, 255)
     assert ase.render_frame(0, include_hidden=True).getpixel((1, 1)) == (0, 0, 255, 255)
     ase.layers[1].flags, ase.layers[1].opacity = 1, 128
@@ -85,8 +85,8 @@ def test_aseprite_rejects_garbage(tmp_path):
 
 
 def _ase_indexed(path):
-    """Constrói à mão um .aseprite indexado 2x2 com cel raw e paleta antiga (0x0004), para validar o leitor."""
-    pal = struct.pack("<H", 1) + bytes([0, 3]) + bytes([0, 0, 0, 255, 0, 0, 0, 255, 0])   # idx0 preto, idx1 vermelho, idx2 verde
+    """Hand-builds a 2x2 indexed .aseprite with a raw cel and old palette (0x0004), to validate the reader."""
+    pal = struct.pack("<H", 1) + bytes([0, 3]) + bytes([0, 0, 0, 255, 0, 0, 0, 255, 0])   # idx0 black, idx1 red, idx2 green
     pal_chunk = struct.pack("<IH", 6 + len(pal), 0x0004) + pal
     layer = struct.pack("<HHHHHHB3x", 3, 0, 0, 0, 0, 0, 255) + struct.pack("<H", 1) + b"L"
     layer_chunk = struct.pack("<IH", 6 + len(layer), 0x2004) + layer
@@ -101,7 +101,7 @@ def _ase_indexed(path):
 def test_aseprite_indexed_old_palette(tmp_path):
     _ase_indexed(tmp_path / "i.aseprite")
     img = read_aseprite(tmp_path / "i.aseprite").render_frame(0)
-    assert img.getpixel((0, 0))[3] == 0                      # índice transparente
+    assert img.getpixel((0, 0))[3] == 0                      # transparent index
     assert img.getpixel((1, 0)) == (255, 0, 0, 255)
     assert img.getpixel((0, 1)) == (0, 255, 0, 255)
 
@@ -132,12 +132,12 @@ def test_import_aseprite_tag_option(project, tmp_path):
                        [{"name": "a", "from": 0, "to": 1}, {"name": "b", "from": 2, "to": 3}])
     av = project.store.import_file(f, options={"tag": "b"})
     assert av.extra["frames"] == 2
-    with pytest.raises(ValueError, match="tag não encontrada"):
+    with pytest.raises(ValueError, match="tag not found"):
         project.store.import_file(f, options={"tag": "zzz"})
-    assert not (project.store.root / "t-2").exists()   # falha não deixa asset pela metade
+    assert not (project.store.root / "t-2").exists()   # failure does not leave a half-made asset
 
 
-# ---------------------------------------------------------------- gif / formatos
+# ---------------------------------------------------------------- gif / formats
 
 def test_import_animated_gif_and_static_gif(project, tmp_path):
     frames = [_sq(c) for c in COLORS[:3]]
@@ -148,7 +148,7 @@ def test_import_animated_gif_and_static_gif(project, tmp_path):
     still = tmp_path / "still.gif"
     frames[0].save(still)
     av2 = project.store.import_file(still)
-    assert (av2.kind, av2.primary().path) == ("image", "image.png")      # estático: convertido para PNG
+    assert (av2.kind, av2.primary().path) == ("image", "image.png")      # static: converted to PNG
 
 
 def test_import_apng(project, tmp_path):
@@ -175,7 +175,7 @@ def test_import_convert_formats(project, tmp_path, ext, fmt):
     assert any(f.role == "source" for f in av.files)
 
 
-# ---------------------------------------------------------------- folhas
+# ---------------------------------------------------------------- sheets
 
 def test_sheet_grid_import(project, tmp_path):
     p = tmp_path / "sheet.png"
@@ -187,7 +187,7 @@ def test_sheet_grid_import(project, tmp_path):
 
 def test_sheet_cell_size_and_skip_empty(project, tmp_path):
     im = _sheet(4, 2)
-    im.paste(Image.new("RGBA", (8, 8)), (8, 0))     # esvazia a 2ª célula
+    im.paste(Image.new("RGBA", (8, 8)), (8, 0))     # empties the 2nd cell
     p = tmp_path / "s.png"
     im.save(p)
     av = project.store.import_file(p, options={"cell_width": 8, "cell_height": 8})
@@ -253,7 +253,7 @@ def test_detect_grid_gaps_and_contrast():
     sep = _sheet(3, 2, cell=12, gap=4)
     g2 = ss.detect_grid(sep)["grid"]
     assert (g2["columns"], g2["rows"]) == (3, 2)
-    rng = np.random.default_rng(1)   # tileset contínuo: só o contraste nas emendas revela a grade
+    rng = np.random.default_rng(1)   # continuous tileset: only the contrast at the seams reveals the grid
     tiles = Image.new("RGBA", (64, 32))
     for c in range(4):
         for r in range(2):
@@ -268,7 +268,7 @@ def test_detect_grid_gaps_and_contrast():
 def test_zip_of_frames_and_zip_with_sheet(project, tmp_path):
     z = tmp_path / "frames.zip"
     with zipfile.ZipFile(z, "w") as zf:
-        for i in (10, 2, 1):   # ordem natural: 1, 2, 10
+        for i in (10, 2, 1):   # natural order: 1, 2, 10
             p = tmp_path / f"walk_{i}.png"
             _sq(COLORS[i % 4]).save(p)
             zf.write(p, f"walk_{i}.png")
@@ -294,7 +294,7 @@ from forge_core.runner import run_pipeline  # noqa: E402
 def _import_sheet_asset(project, tmp_path, cols=4, rows=2):
     p = tmp_path / "hero.png"
     _sheet(cols, rows).save(p)
-    return project.store.import_file(p, slug="hero", modality="2d", kind="image", folder="Personagens")
+    return project.store.import_file(p, slug="hero", modality="2d", kind="image", folder="Characters")
 
 
 def test_slice_grid_creates_sprites_and_animation(project, tmp_path):
@@ -306,7 +306,7 @@ def test_slice_grid_creates_sprites_and_animation(project, tmp_path):
     sprites = [project.store.get(r) for r in av.extra["slice"]["created"]]
     assert sum(1 for s in sprites if s.kind == "image") == 8 and sprites[-1].kind == "animation"
     assert all(s.parent == src.ref for s in sprites)
-    assert project.store.get_meta(sprites[0].slug).folder == f"Personagens/{av.slug}"
+    assert project.store.get_meta(sprites[0].slug).folder == f"Characters/{av.slug}"
     first = Image.open(project.store.files_of(sprites[0], "primary")[0])
     assert first.size == (8, 8) and first.getpixel((3, 3)) == COLORS[0]
     parts = [f for f in av.files if f.role == "part"]
@@ -319,19 +319,19 @@ def test_slice_selected_names_and_no_sprites(project, tmp_path):
                                             "selected": [5, 1], "names": ["idle", "walk"], "sprites": False})
     assert av.extra["slice"]["names"] == ["idle", "walk"] and av.extra["slice"]["selected"] == [5, 1]
     assert av.extra["slice"]["created"] == []
-    assert Image.open(project.store.files_of(av, "part")[0]).getpixel((3, 3)) == COLORS[1]   # índice 5 -> cor 1
+    assert Image.open(project.store.files_of(av, "part")[0]).getpixel((3, 3)) == COLORS[1]   # index 5 -> color 1
 
 
 def test_slice_rects_trim_and_validation(project, tmp_path):
     src = _import_sheet_asset(project, tmp_path)
     av = run_pipeline(project, "2d.slice", {"input_asset": src.ref, "mode": "rects", "trim": True, "sprites": False,
                                             "rects": [{"x": 0, "y": 0, "w": 8, "h": 8, "name": "a"}]})
-    assert Image.open(project.store.files_of(av, "part")[0]).size == (6, 6)       # sem a borda transparente de 1 px
-    with pytest.raises(Exception, match="fora da imagem"):
+    assert Image.open(project.store.files_of(av, "part")[0]).size == (6, 6)       # without the 1 px transparent border
+    with pytest.raises(Exception, match="outside the image"):
         run_pipeline(project, "2d.slice", {"input_asset": src.ref, "mode": "rects", "rects": [{"x": 30, "y": 0, "w": 8, "h": 8}]})
     with pytest.raises(Exception):
         run_pipeline(project, "2d.slice", {"input_asset": src.ref, "mode": "grid"})
-    with pytest.raises(Exception, match="intervalo"):
+    with pytest.raises(Exception, match="range"):
         run_pipeline(project, "2d.slice", {"input_asset": src.ref, "grid": {"columns": 4, "rows": 2}, "selected": [99]})
 
 
@@ -344,15 +344,15 @@ def test_slice_auto_and_mixed_sizes_animation(project, tmp_path):
     src = project.store.import_file(p, slug="mix", modality="2d", kind="sprite")
     av = run_pipeline(project, "2d.slice", {"input_asset": src.ref, "mode": "auto", "sprites": False, "animation": True})
     anim = project.store.get(av.extra["slice"]["created"][0])
-    assert anim.kind == "animation" and anim.extra["size"] == [10, 8]      # canvas comum ao maior recorte
+    assert anim.kind == "animation" and anim.extra["size"] == [10, 8]      # canvas shared with the largest slice
 
 
 def test_aseprite_group_hierarchy_and_opacity():
-    """No arquivo o grupo vem ANTES dos filhos; grupo oculto esconde o filho e a opacidade do grupo se aplica."""
+    """In the file the group comes BEFORE its children; a hidden group hides the child and the group opacity applies."""
     from forge_2d.aseprite import AseCel, AseFile, AseLayer
 
     ase = AseFile(2, 1, 32)
-    ase.layers = [AseLayer("fundo", 1, 0, 0, 0, 255), AseLayer("G", 1, 1, 0, 0, 128), AseLayer("filho", 1, 0, 1, 0, 255)]
+    ase.layers = [AseLayer("background", 1, 0, 0, 0, 255), AseLayer("G", 1, 1, 0, 0, 128), AseLayer("child", 1, 0, 1, 0, 255)]
     ase.frames = [[AseCel(0, 0, 0, 255, 0, Image.new("RGBA", (2, 1), (255, 0, 0, 255))),
                    AseCel(2, 0, 0, 255, 0, Image.new("RGBA", (2, 1), (0, 0, 255, 255)))]]
     ase.durations = [100]
@@ -364,7 +364,7 @@ def test_aseprite_group_hierarchy_and_opacity():
 
 
 def test_aseprite_tilemap_and_slices_from_editor(project, tmp_path):
-    """Arquivo gravado pelo editor do navegador: camada de tilemap (tileset embutido), camada comum e fatia 9-slice."""
+    """File written by the browser editor: tilemap layer (embedded tileset), regular layer and 9-slice slice."""
     from pathlib import Path
 
     from forge_2d.aseprite import read_aseprite
@@ -376,15 +376,15 @@ def test_aseprite_tilemap_and_slices_from_editor(project, tmp_path):
     assert ase.tilesets and next(iter(ase.tilesets.values()))[:2] == (4, 4)
     img = ase.render_frame(0)
     assert img.getpixel((0, 3)) == (255, 0, 0, 255) and img.getpixel((7, 0)) == (0, 0, 255, 255)
-    assert img.getpixel((1, 1)) == (0, 255, 0, 255)   # camada comum por cima
+    assert img.getpixel((1, 1)) == (0, 255, 0, 255)   # regular layer on top
     sl = ase.slices[0]
     assert (sl["name"], sl["center"], sl["pivot"], sl["color"]) == ("botao", {"x": 2, "y": 0, "w": 2, "h": 2}, {"x": 3, "y": 1}, "#ff8800")
-    av = project.store.import_file(fx)   # 1 quadro: vira imagem com a composição
+    av = project.store.import_file(fx)   # 1 frame: becomes an image with the composition
     assert Image.open(project.store.files_of(av, "primary")[0]).getpixel((5, 2)) == (0, 0, 255, 255)
 
 
 def test_layer_effects_and_clip_match_the_editor():
-    """Efeitos não destrutivos e máscara de recorte: o servidor compõe igual ao editor (pixels gerados pelo navegador)."""
+    """Non-destructive effects and clipping mask: the server composites like the editor (pixels generated by the browser)."""
     from pathlib import Path
 
     from forge_2d.aseprite import read_aseprite
@@ -400,7 +400,7 @@ def test_layer_effects_and_clip_match_the_editor():
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-# ---------------------------------------------------------------- Pixelorama / Krita (achatados no servidor)
+# ---------------------------------------------------------------- Pixelorama / Krita (flattened on the server)
 
 def test_import_pixelorama_flattens_layers_and_keeps_tags(project, tmp_path):
     from forge_2d.layered import read_pxo
@@ -408,7 +408,7 @@ def test_import_pixelorama_flattens_layers_and_keeps_tags(project, tmp_path):
     src = FIXTURES / "sample.pxo"
     frames, durations, tags, _info = read_pxo(src.read_bytes())
     assert durations == [100, 200] and tags[0]["name"] == "walk" and (tags[0]["from"], tags[0]["to"]) == (0, 1)
-    r, g, b, a = frames[0].getpixel((0, 0))   # azul a 50% sobre vermelho
+    r, g, b, a = frames[0].getpixel((0, 0))   # 50% blue over red
     assert abs(r - 128) <= 1 and g == 0 and abs(b - 127) <= 1 and a == 255
     assert frames[1].getpixel((0, 0)) == (255, 0, 0, 255)
     av = project.store.import_file(src)

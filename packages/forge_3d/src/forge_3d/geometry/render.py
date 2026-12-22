@@ -18,12 +18,12 @@ BASE_COLOR = np.array([196, 198, 204], dtype=np.float64)
 
 # (label, yaw, pitch)
 STANDARD_VIEWS = [
-    ("frente", 0.0, 5.0),
-    ("3/4 frente-esquerda", 40.0, 12.0),
-    ("perfil esquerdo", 90.0, 0.0),
-    ("costas", 180.0, 5.0),
-    ("perfil direito", -90.0, 0.0),
-    ("topo", 0.0, 80.0),
+    ("front", 0.0, 5.0),
+    ("3/4 front-left", 40.0, 12.0),
+    ("left profile", 90.0, 0.0),
+    ("back", 180.0, 5.0),
+    ("right profile", -90.0, 0.0),
+    ("top", 0.0, 80.0),
 ]
 
 

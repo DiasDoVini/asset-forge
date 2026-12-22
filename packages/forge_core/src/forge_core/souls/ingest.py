@@ -1,4 +1,4 @@
-"""Ingestão de uma pasta de referências numa Soul: varredura, catálogo, miniaturas e índice."""
+"""Ingestion of a reference folder into a Soul: scan, catalog, thumbnails and index."""
 from __future__ import annotations
 
 import fnmatch
@@ -10,6 +10,7 @@ from typing import Any, Callable
 import numpy as np
 from PIL import Image
 
+from ..i18n import tr
 from .library import Soul
 
 IMAGE_EXTS = {".png", ".webp", ".gif", ".jpg", ".jpeg", ".bmp"}
@@ -17,7 +18,7 @@ THUMB = 256
 Progress = Callable[[float, str], None]
 
 
-# ---------------------------------------------------------------- catálogo
+# ---------------------------------------------------------------- catalog
 
 def find_catalog(folder: Path) -> Path | None:
     for name in ("CATALOG.md", "catalog.md", "Catalog.md", "catalog.csv", "CATALOG.csv"):
@@ -27,7 +28,7 @@ def find_catalog(folder: Path) -> Path | None:
 
 
 def parse_catalog(path: Path) -> dict[str, dict[str, Any]]:
-    """Tabelas markdown (| Asset | Name | Size | Frames | Colour |) ou CSV com cabeçalho → {asset: info}."""
+    """Markdown tables (| Asset | Name | Size | Frames | Colour |) or CSV with a header → {asset: info}."""
     text = path.read_text(encoding="utf-8", errors="ignore")
     out: dict[str, dict[str, Any]] = {}
     if path.suffix.lower() == ".csv":
@@ -80,10 +81,10 @@ def category_of(stem: str) -> str:
     return (m.group(1) if m else "").strip("_-")
 
 
-# ---------------------------------------------------------------- imagens
+# ---------------------------------------------------------------- images
 
 def first_frame(img: Image.Image, frames: int) -> Image.Image:
-    """Strips verticais (padrão Terraria) ou horizontais: devolve o 1º quadro."""
+    """Vertical strips (Terraria pattern) or horizontal ones: returns the 1st frame."""
     if frames <= 1:
         return img
     if img.height >= img.width and img.height % frames == 0:
@@ -94,7 +95,7 @@ def first_frame(img: Image.Image, frames: int) -> Image.Image:
 
 
 def make_thumb(img: Image.Image, size: int = THUMB) -> Image.Image | None:
-    """Recorta no conteúdo; pixel art pequena é ampliada em nearest. None se a imagem estiver vazia."""
+    """Crops to the content; small pixel art is upscaled with nearest. None if the image is empty."""
     img = img.convert("RGBA")
     a = np.asarray(img)[..., 3]
     if a.max() < 8:
@@ -132,13 +133,13 @@ def scan(folder: Path, include: list[str] | None = None, exclude: list[str] | No
 def build(soul: Soul, folder: str | Path, *, include: list[str] | None = None, exclude: list[str] | None = None,
           catalog: str | Path | None = None, recursive: bool = True, describe: bool = True,
           on_progress: Progress | None = None, workers: int = 8) -> Soul:
-    """(Re)constrói a Soul a partir da pasta. Substitui refs e índice; preserva pinned/estilo editado manualmente."""
+    """(Re)builds the Soul from the folder. Replaces refs and index; preserves pinned/manually edited style."""
     from . import analyze
 
     folder = Path(folder)
     prog = on_progress or (lambda v, m: None)
     if not folder.is_dir():
-        raise FileNotFoundError(f"pasta não encontrada: {folder}")
+        raise FileNotFoundError(tr("folder not found: {folder}", folder=folder))
     soul.manifest.status, soul.manifest.error = "building", None
     soul.manifest.source = {"folder": str(folder), "include": include or [], "exclude": exclude or [],
                             "catalog": str(catalog) if catalog else None, "recursive": recursive}
@@ -150,8 +151,8 @@ def build(soul: Soul, folder: str | Path, *, include: list[str] | None = None, e
             soul.manifest.source["catalog"] = str(cat_path)
         files = scan(folder, include, exclude, recursive)
         if not files:
-            raise ValueError("nenhuma imagem encontrada com esses filtros")
-        prog(0.02, f"{len(files)} imagens")
+            raise ValueError(tr("no images found with these filters"))
+        prog(0.02, tr("{count} images", count=len(files)))
         refs = soul.refs_dir
         if refs.exists():
             for old in refs.glob("*.png"):
@@ -185,18 +186,18 @@ def build(soul: Soul, folder: str | Path, *, include: list[str] | None = None, e
                 if e is not None:
                     entries.append(e)
                 if n % 200 == 0:
-                    prog(0.02 + 0.68 * n / len(files), f"miniaturas {n}/{len(files)}")
+                    prog(0.02 + 0.68 * n / len(files), tr("thumbnails {n}/{count}", n=n, count=len(files)))
         if not entries:
-            raise ValueError("todas as imagens estavam vazias")
+            raise ValueError(tr("all the images were empty"))
         soul.write_entries(entries)
-        prog(0.72, "analisando estilo")
+        prog(0.72, tr("analyzing style"))
         analyze.analyze(soul, folder, entries, describe=describe, on_progress=lambda v, m: prog(0.72 + 0.26 * v, m))
         soul.manifest.count = len(entries)
         soul.manifest.categories = dict(sorted(_count(e["category"] for e in entries).items(), key=lambda x: -x[1]))
         soul.manifest.status = "ready"
         soul.manifest.version += 1
         soul.save()
-        prog(1.0, "pronta")
+        prog(1.0, tr("ready"))
         return soul
     except Exception as e:
         soul.manifest.status, soul.manifest.error = "error", str(e)

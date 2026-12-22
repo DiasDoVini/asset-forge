@@ -6,8 +6,9 @@ import { api, type Project } from '../api'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
+import { tr } from '@/core/i18n'
 
-/** Seção da aba Estilo: Creator Souls anexadas ao projeto (força, ligar/desligar). */
+/** Style tab section: Creator Souls attached to the project (strength, on/off). */
 export function SoulAttach({ project }: { project: Project }) {
   const qc = useQueryClient()
   const souls = useQuery({ queryKey: ['souls'], queryFn: api.souls })
@@ -26,10 +27,9 @@ export function SoulAttach({ project }: { project: Project }) {
   return (
     <section className="grid gap-3">
       <div>
-        <h2 className="flex items-center gap-2 text-lg font-semibold"><Sparkles className="size-5" /> Creator Souls</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><Sparkles className="size-5" />{' '}{tr('Creator Souls')}</h2>
         <p className="text-sm text-muted-foreground">
-          Estilo, paleta, tamanho de pixel e referências automáticas de uma coleção. Use “Gerar com Soul” para o efeito
-          completo. <Link to="/souls" className="underline">Gerenciar Souls</Link>
+          {tr('Style, palette, pixel size and automatic references from a collection. Use “Generate with Soul” for the full effect.')}{' '}<Link to="/souls" className="underline">{tr('Manage Souls')}</Link>
         </p>
       </div>
       {attached.map((a) => {
@@ -39,7 +39,7 @@ export function SoulAttach({ project }: { project: Project }) {
             {s?.has_cover && <img src={`/api/souls/${a.id}/cover.png?v=${s.version}`} alt="" className="h-10 rounded" style={{ imageRendering: 'pixelated' }} />}
             <Link to={`/souls/${a.id}`} className="font-medium hover:underline">{s?.name ?? a.id}</Link>
             <div className="flex min-w-48 flex-1 items-center gap-2 text-xs">
-              <span className="text-muted-foreground">força</span>
+              <span className="text-muted-foreground">{tr('strength')}</span>
               <Slider min={0} max={1} step={0.05} value={[a.strength]} onValueCommitted={(v) => set(a.id, { strength: Array.isArray(v) ? v[0] : v })} />
               <span className="w-8 font-mono">{a.strength.toFixed(2)}</span>
             </div>
@@ -55,12 +55,12 @@ export function SoulAttach({ project }: { project: Project }) {
           ))}
         </div>
       )}
-      {souls.data?.length === 0 && <p className="text-xs text-muted-foreground">Nenhuma Soul na biblioteca ainda.</p>}
+      {souls.data?.length === 0 && <p className="text-xs text-muted-foreground">{tr('No Souls in the library yet.')}</p>}
     </section>
   )
 }
 
-/** Faixa no formulário de geração: referências que as Souls do projeto vão usar para o prompt atual. */
+/** Strip in the generation form: references the project's Souls will use for the current prompt. */
 export function SoulRefsStrip({ project, prompt, onPick, picked }: {
   project: Project
   prompt: string
@@ -77,7 +77,7 @@ export function SoulRefsStrip({ project, prompt, onPick, picked }: {
   if (!enabled || !prompt.trim()) return null
   return (
     <div className="rounded-lg border p-2">
-      <p className="mb-1.5 text-xs text-muted-foreground">Referências da Soul para este prompt {onPick && '(clique para escolher; vazio = as 2 primeiras)'}</p>
+      <p className="mb-1.5 text-xs text-muted-foreground">{tr('Soul references for this prompt')}{' '}{onPick && tr('(click to choose; empty = first 2)')}</p>
       <div className="flex gap-1.5 overflow-x-auto">
         {(q.data ?? []).map((r) => (
           <button key={r.ref} onClick={() => onPick?.(r.ref)} title={`${r.name || r.stem} · ${r.category}`}
@@ -85,7 +85,7 @@ export function SoulRefsStrip({ project, prompt, onPick, picked }: {
             <img src={r.url} alt={r.name} className="max-h-[85%] max-w-[85%]" style={{ imageRendering: 'pixelated' }} />
           </button>
         ))}
-        {q.data?.length === 0 && <span className="text-xs text-muted-foreground">nenhuma parecida</span>}
+        {q.data?.length === 0 && <span className="text-xs text-muted-foreground">{tr('no close matches')}</span>}
       </div>
     </div>
   )

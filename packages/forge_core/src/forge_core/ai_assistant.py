@@ -1,8 +1,8 @@
-"""AI Assistant: diagnostica um job que falhou (causa, passos para resolver e uma correção que a tela aplica).
+"""AI Assistant: diagnoses a failed job (cause, steps to fix it and a fix that the screen applies).
 
-Junta o contexto que um humano olharia: o pedido e o erro do job, o fim do log, o workflow que o ComfyUI rejeitou (com
-os erros por nó), o estado das instâncias do ComfyUI, o que falta na Instalação e o schema dos parâmetros do pipeline.
-Usa o provedor/modelo do papel "assistant" (Opções > Modelos e LLMs): local (Ollama) ou Claude.
+Gathers the context a human would look at: the job's request and error, the end of the log, the workflow ComfyUI rejected (with
+the per-node errors), the state of the ComfyUI instances, what is missing in Setup and the pipeline's parameter schema.
+Uses the provider/model of the "assistant" role (Options > Models & LLMs): local (Ollama) or Claude.
 """
 from __future__ import annotations
 
@@ -11,52 +11,48 @@ import time
 from datetime import datetime
 from typing import Any
 
+from .i18n import tr
+from .i18n import language_name, tr
 from . import ai_providers as ai
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "summary": {"type": "string", "description": "uma frase: o que aconteceu, em português"},
-        "cause": {"type": "string", "description": "a causa provável, explicada sem jargão (até 4 frases)"},
-        "steps": {"type": "array", "items": {"type": "string"}, "description": "passos concretos para resolver, em ordem"},
+        "summary": {"type": "string", "description": "one sentence: what happened"},
+        "cause": {"type": "string", "description": "the probable cause, explained without jargon (up to 4 sentences)"},
+        "steps": {"type": "array", "items": {"type": "string"}, "description": "concrete steps to fix it, in order"},
         "fix": {
             "type": "object",
             "properties": {
                 "kind": {"type": "string", "enum": ["retry", "retry_with_params", "install", "start_instance", "restart_instance", "none"]},
-                "label": {"type": "string", "description": "texto curto do botão, ex.: 'Repetir com 20 passos'"},
-                "params": {"type": "array", "description": "só os parâmetros a trocar (retry_with_params)",
+                "label": {"type": "string", "description": "short button text, e.g. 'Retry with 20 steps'"},
+                "params": {"type": "array", "description": "only the parameters to change (retry_with_params)",
                            "items": {"type": "object", "properties": {"name": {"type": "string"},
-                                                                      "value_json": {"type": "string", "description": "valor em JSON, ex.: 20, \"euler\", true"}},
+                                                                      "value_json": {"type": "string", "description": "value in JSON, e.g. 20, \"euler\", true"}},
                                      "required": ["name", "value_json"], "additionalProperties": False}},
-                "item": {"type": "string", "description": "id do item da Instalação (install), ou vazio"},
-                "instance": {"type": "string", "description": "desktop | 3d | trellis (start/restart_instance), ou vazio"},
+                "item": {"type": "string", "description": "id of the Setup item (install), or empty"},
+                "instance": {"type": "string", "description": "desktop | 3d | trellis (start/restart_instance), or empty"},
             },
             "required": ["kind", "label", "params", "item", "instance"],
             "additionalProperties": False,
         },
-        "confidence": {"type": "string", "enum": ["alta", "média", "baixa"]},
+        "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
     },
     "required": ["summary", "cause", "steps", "fix", "confidence"],
     "additionalProperties": False,
 }
 
-SYSTEM = """Você é o assistente de diagnóstico do Asset Forge, uma ferramenta local que gera assets de jogos (2D, 3D, \
-áudio, VFX, vídeo) com pipelines Python que mandam workflows para instâncias do ComfyUI (desktop :8188 para 2D/vídeo/\
-áudio, 3d :8189 Hunyuan3D, trellis :8190 TRELLIS.2 — o Asset Forge usa outra instância no ar se a configurada não \
-enxergar os modelos), LLMs locais pelo Ollama e o Claude pela API.
+SYSTEM = """You are the diagnostic assistant of Asset Forge, a local tool that generates game assets (2D, 3D, audio, VFX, video) with Python pipelines that send workflows to ComfyUI instances (desktop :8188 for 2D/video/audio, 3d :8189 Hunyuan3D, trellis :8190 TRELLIS.2 — Asset Forge uses another running instance if the configured one cannot see the models), local LLMs through Ollama and Claude through the API.
 
-Diagnostique o job que falhou a partir do contexto. Seja específico: cite o nó, o arquivo de modelo ou o parâmetro \
-culpado quando o contexto mostrar. Erros comuns: modelo ausente (value_not_in_list num loader: baixar em Instalação), \
-instância parada ou sem a pasta de modelos, falta de VRAM (reduzir resolução/passos, liberar VRAM, parar outra \
-instância), parâmetro fora da faixa, entrada ausente, política de conteúdo, dependência não instalada (ffmpeg etc.).
+Diagnose the failed job from the context. Be specific: name the node, model file or parameter at fault when the context shows it. Common errors: missing model (value_not_in_list on a loader: download it in Setup), stopped instance or one without the models folder, out of VRAM (reduce resolution/steps, free VRAM, stop another instance), parameter out of range, missing input, content policy, dependency not installed (ffmpeg etc.).
 
-Proponha em `fix` UMA ação que a tela consegue fazer:
-- retry: repetir igual (falha passageira);
-- retry_with_params: repetir trocando só os parâmetros em `params` (nomes do schema do pipeline);
-- install: abrir/instalar o item `item` da Instalação (use um id da lista dada);
-- start_instance / restart_instance: subir ou reiniciar a instância `instance`;
-- none: quando nada disso resolve (explique nos passos).
-Responda em português do Brasil."""
+Propose in `fix` ONE action that the screen can perform:
+- retry: repeat as is (transient failure);
+- retry_with_params: repeat changing only the parameters in `params` (names from the pipeline schema);
+- install: open/install the Setup item `item` (use an id from the given list);
+- start_instance / restart_instance: start or restart the instance `instance`;
+- none: when none of these solves it (explain in the steps).
+Write every text in {language}."""
 
 
 def _job_context(job: dict[str, Any]) -> dict[str, Any]:
@@ -77,7 +73,7 @@ def _job_context(job: dict[str, Any]) -> dict[str, Any]:
                            "params_schema": p.Params.model_json_schema() if getattr(p, "Params", None) else {}}
     except Exception:  # noqa: BLE001
         pass
-    # workflows deste job (mesmo projeto/pipeline, perto do horário do job)
+    # workflows of this job (same project/pipeline, close to the job's time)
     try:
         created = datetime.fromisoformat(str(job.get("created")).replace("Z", "+00:00")).timestamp()
     except ValueError:
@@ -91,7 +87,7 @@ def _job_context(job: dict[str, Any]) -> dict[str, Any]:
             wfs.append({"status": item["status"], "instance": item["instance"], "error": (item.get("error") or "")[:3000],
                         "models": item["models"], "nodes": item["summary"]})
     ctx["comfy_workflows"] = wfs[:4]
-    # cada modelo citado: existe no disco? quais instâncias enxergam? (separa "falta baixar" de "instância sem a pasta")
+    # each cited model: is it on disk? which instances can see it? (separates "needs download" from "instance without the folder")
     import re
 
     from_error = re.findall(r'received_value"?:\s*"([^"]+\.(?:safetensors|ckpt|pt|pth|gguf|bin))"', str(job.get("error") or ""))
@@ -114,8 +110,8 @@ def _job_context(job: dict[str, Any]) -> dict[str, Any]:
                 if m in listed:
                     seen[m].append(i.name)
         ctx["models_check"] = [{"file": m, "on_disk_in_models_dir": m in on_disk, "visible_to_instances": seen[m]} for m in models]
-        ctx["models_check_hint"] = ("on_disk true e a instância que rodou não está em visible_to_instances = a instância não "
-                                    "enxerga a pasta de modelos (não é para baixar de novo)")
+        ctx["models_check_hint"] = ("on_disk true and the instance that ran is not in visible_to_instances = the "
+                                    "instance cannot see the models folder (do not download again)")
     insts = []
     for i in cs.INSTANCES:
         d = cs.details(i)
@@ -143,17 +139,17 @@ def diagnose(job: dict[str, Any], *, provider: str | None = None, model: str | N
     elif model:
         cfg["model"] = model
     ctx = _job_context(job)
-    prompt = "Contexto do job que falhou (JSON):\n```json\n" + json.dumps(ctx, ensure_ascii=False, indent=1, default=str)[:60000] + "\n```"
+    prompt = "Context of the failed job (JSON):\n```json\n" + json.dumps(ctx, ensure_ascii=False, indent=1, default=str)[:60000] + "\n```"
     t = time.time()
-    out = ai.complete(cfg, SYSTEM, [{"role": "user", "text": prompt}], json_schema=SCHEMA)
+    out = ai.complete(cfg, SYSTEM.replace("{language}", language_name()), [{"role": "user", "text": prompt}], json_schema=SCHEMA)
     text = out["text"].strip()
     if text.startswith("```"):
         text = text.strip("`").removeprefix("json").strip()
     try:
         result = json.loads(text)
     except ValueError:
-        result = {"summary": "O modelo não devolveu um diagnóstico estruturado.", "cause": text[:2000], "steps": [],
-                  "fix": {"kind": "none", "label": ""}, "confidence": "baixa"}
+        result = {"summary": tr("The model did not return a structured diagnosis."), "cause": text[:2000], "steps": [],
+                  "fix": {"kind": "none", "label": ""}, "confidence": tr("low")}
     fix = result.get("fix") or {"kind": "none", "label": ""}
     params: dict[str, Any] = {}
     for kv in fix.get("params") or []:
@@ -171,7 +167,7 @@ def diagnose(job: dict[str, Any], *, provider: str | None = None, model: str | N
         names = {i.name for i in cs.INSTANCES}
         inst = fix.get("instance") if fix.get("instance") in names else (fix.get("item") if fix.get("item") in names else "desktop")
         fix["instance"] = inst
-        # já no ar: "iniciar" não muda nada; o que resolve é reiniciar (ex.: recarregar a pasta de modelos)
+        # already running: "start" changes nothing; what fixes it is restarting (e.g. reloading the models folder)
         if fix["kind"] == "start_instance" and cs.port_open(cs.get(inst).port, 0.3):
             fix["kind"] = "restart_instance"
     if fix.get("kind") == "install":

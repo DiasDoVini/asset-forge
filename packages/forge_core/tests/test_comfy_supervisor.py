@@ -29,25 +29,25 @@ def test_supervisor_starts_and_restarts(tmp_path, monkeypatch):
     port = _free_port()
     script = tmp_path / "fake.ps1"
     script.write_text(f'param([int]$Port)\n& "{sys.executable}" -m http.server $Port --bind 127.0.0.1\n', encoding="utf-8")
-    inst = cs.Instance("fake", port, str(script), "falsa")
+    inst = cs.Instance("fake", port, str(script), "fake one")
     monkeypatch.setattr(cs, "INSTANCES", [inst])
     monkeypatch.setattr(cs, "ROOT", tmp_path)
     logs = []
     sup = cs.ComfySupervisor(log=logs.append, grace=20, down_after=1, min_restart=1)
     sup.run_in_thread()
     try:
-        assert _wait(lambda: cs.port_open(port)), logs          # subiu
-        assert any("iniciando" in m for m in logs)
-        # derruba a instância: o supervisor deve subir de novo
+        assert _wait(lambda: cs.port_open(port)), logs          # came up
+        assert any("starting" in m for m in logs)
+        # takes the instance down: the supervisor should bring it back up
         os.system(f'powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort {port} -State Listen | '
                   f'ForEach-Object {{ Stop-Process -Id $_.OwningProcess -Force }}"')
         assert _wait(lambda: not cs.port_open(port), 10)
-        assert _wait(lambda: cs.port_open(port)), logs          # voltou
-        assert sum("iniciando" in m for m in logs) >= 2
+        assert _wait(lambda: cs.port_open(port)), logs          # came back
+        assert sum("starting" in m for m in logs) >= 2
     finally:
         sup.stop_event.set()
         time.sleep(6)
-    assert _wait(lambda: not cs.port_open(port), 15)            # Ctrl+C encerra o que ele iniciou
+    assert _wait(lambda: not cs.port_open(port), 15)            # Ctrl+C ends what it started
 
 
 def test_adopts_running_instance(monkeypatch):
@@ -56,16 +56,16 @@ def test_adopts_running_instance(monkeypatch):
     srv.bind(("127.0.0.1", port))
     srv.listen()
     try:
-        inst = cs.Instance("ext", port, "nao-existe.ps1", "externa")
+        inst = cs.Instance("ext", port, "does-not-exist.ps1", "external")
         monkeypatch.setattr(cs, "INSTANCES", [inst])
         monkeypatch.setattr(cs.Instance, "installed", property(lambda self: True))
         logs = []
         sup = cs.ComfySupervisor(log=logs.append)
         sup.run_in_thread()
-        assert _wait(lambda: any("monitorando" in m for m in logs), 5)
+        assert _wait(lambda: any("monitoring" in m for m in logs), 5)
         sup.stop_event.set()
         time.sleep(1)
-        assert not any("iniciando" in m for m in logs)          # não mexe no que já roda
+        assert not any("starting" in m for m in logs)          # leaves what is already running alone
     finally:
         srv.close()
 
@@ -74,7 +74,7 @@ def _fake(tmp_path, monkeypatch) -> cs.Instance:
     port = _free_port()
     script = tmp_path / "fake.ps1"
     script.write_text(f'param([int]$Port)\n& "{sys.executable}" -m http.server $Port --bind 127.0.0.1\n', encoding="utf-8")
-    inst = cs.Instance("fake", port, str(script), "falsa")
+    inst = cs.Instance("fake", port, str(script), "fake one")
     monkeypatch.setattr(cs, "INSTANCES", [inst])
     monkeypatch.setattr(cs, "ROOT", tmp_path)
     return inst
@@ -87,14 +87,14 @@ def test_stop_from_options_is_respected_by_supervisor(tmp_path, monkeypatch):
     sup.run_in_thread()
     try:
         assert _wait(lambda: cs.port_open(inst.port)), logs
-        assert _wait(lambda: cs.supervisor_info() is not None, 10)          # batimento
+        assert _wait(lambda: cs.supervisor_info() is not None, 10)          # heartbeat
         assert cs.listener_pid(inst.port)
-        cs.update_control("fake", autostart=False)                           # "Parar" nas Opções
+        cs.update_control("fake", autostart=False)                           # "Stop" in Options
         assert cs.stop(inst)
         time.sleep(8)
-        assert not cs.port_open(inst.port)                                   # não voltou
-        assert cs.supervisor_info()["instances"]["fake"] == "parada"
-        cs.update_control("fake", autostart=True)                            # "Iniciar"/manter no ar
+        assert not cs.port_open(inst.port)                                   # did not come back
+        assert cs.supervisor_info()["instances"]["fake"] == "stopped"
+        cs.update_control("fake", autostart=True)                            # "Start"/keep alive
         assert _wait(lambda: cs.port_open(inst.port)), logs
     finally:
         sup.stop_event.set()
@@ -110,7 +110,7 @@ def test_options_routes(tmp_path, monkeypatch):
 
     inst = _fake(tmp_path, monkeypatch)
     app = FastAPI()
-    app.include_router(build_router("agora", "boot", lambda: [], lambda: 3, lambda: {}))
+    app.include_router(build_router("now", "boot", lambda: [], lambda: 3, lambda: {}))
     c = TestClient(app)
     try:
         assert c.get("/api/system").json()["pipelines"] == 3
@@ -118,12 +118,12 @@ def test_options_routes(tmp_path, monkeypatch):
         assert (d["name"], d["listening"], d["autostart"]) == ("fake", False, True)
         assert c.post("/api/comfy/instances/fake/start").json() == {"started": True}
         assert _wait(lambda: cs.port_open(inst.port))
-        assert cs.held("fake")                                               # supervisor não interfere ao subir
+        assert cs.held("fake")                                               # supervisor does not interfere when starting up
         assert c.get("/api/comfy/instances/fake/log").json()["text"]
-        assert c.post("/api/comfy/instances/fake/free").status_code == 502   # não é um ComfyUI de verdade
+        assert c.post("/api/comfy/instances/fake/free").status_code == 502   # not a real ComfyUI
         assert c.post("/api/comfy/instances/fake/stop").json() == {"stopped": True}
         assert not cs.port_open(inst.port) and not cs.autostart("fake")
         assert c.put("/api/comfy/instances/fake/autostart", json={"value": True}).json()["autostart"] is True
-        assert c.get("/api/comfy/instances/nada").status_code == 404
+        assert c.get("/api/comfy/instances/nothing").status_code == 404
     finally:
         cs.stop(inst)

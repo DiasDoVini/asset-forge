@@ -1,5 +1,5 @@
-"""Rotas HTTP das Creator Souls: biblioteca, construção em segundo plano (com progresso via WS), busca,
-export/import e anexos aos projetos."""
+"""HTTP routes of the Creator Souls: library, background build (with progress via WS), search,
+export/import and attachments to projects."""
 from __future__ import annotations
 
 import asyncio
@@ -13,6 +13,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from .i18n import tr
 from .souls import get_library
 from .souls.library import Soul
 
@@ -59,7 +60,7 @@ def build_router(projects, jobs) -> APIRouter:
         try:
             return lib().get(sid)
         except KeyError:
-            raise HTTPException(404, f"soul não encontrada: {sid}") from None
+            raise HTTPException(404, tr("soul not found: {sid}", sid=sid)) from None
 
     def view(s: Soul) -> dict[str, Any]:
         return {**s.summary(), "progress": building.get(s.id)}
@@ -75,13 +76,13 @@ def build_router(projects, jobs) -> APIRouter:
             try:
                 fn(progress)
                 evt = {"type": "soul", "id": sid, "status": "ready"}
-            except Exception as e:  # erro fica no manifesto (status=error)
-                log.exception("falha na tarefa da soul %s", sid)
+            except Exception as e:  # the error stays in the manifest (status=error)
+                log.exception(tr("soul task %s failed"), sid)
                 evt = {"type": "soul", "id": sid, "status": "error", "error": str(e)}
             building.pop(sid, None)
             loop.call_soon_threadsafe(jobs.emit, evt)
 
-        building[sid] = {"value": 0.0, "message": "iniciando"}
+        building[sid] = {"value": 0.0, "message": tr("starting")}
         threading.Thread(target=work, name=f"soul-{sid}", daemon=True).start()
 
     @r.get("/api/souls")
@@ -94,7 +95,7 @@ def build_router(projects, jobs) -> APIRouter:
 
         folder = Path(body.folder)
         if not folder.is_dir():
-            raise HTTPException(400, f"pasta não encontrada: {folder}")
+            raise HTTPException(400, tr("folder not found: {folder}", folder=folder))
         s = lib().create(body.name, description=body.description, license=body.license, nsfw=body.nsfw)
         run_in_thread(s.id, lambda prog: build(s, folder, include=body.include or None, exclude=body.exclude or None,
                                                 catalog=body.catalog, recursive=body.recursive, describe=body.describe,
@@ -115,7 +116,7 @@ def build_router(projects, jobs) -> APIRouter:
                 setattr(m, k, v)
         if body.style is not None:
             m.style = m.style.model_copy(update=body.style)
-            m.source["style_auto"] = False  # editado à mão: rebuild não sobrescreve
+            m.source["style_auto"] = False  # hand-edited: rebuild does not overwrite
         s.save()
         return view(s)
 
@@ -126,7 +127,7 @@ def build_router(projects, jobs) -> APIRouter:
         s = soul_or_404(sid)
         src = s.manifest.source
         if not src.get("folder"):
-            raise HTTPException(400, "soul importada sem pasta de origem")
+            raise HTTPException(400, tr("imported soul without a source folder"))
         run_in_thread(sid, lambda prog: build(s, Path(src["folder"]), include=src.get("include") or None,
                                               exclude=src.get("exclude") or None, catalog=src.get("catalog"),
                                               recursive=src.get("recursive", True), on_progress=prog))
@@ -198,12 +199,12 @@ def build_router(projects, jobs) -> APIRouter:
                 raise HTTPException(400, str(e)) from None
         return view(s)
 
-    # ---- anexos aos projetos ------------------------------------------
+    # ---- attachments to projects ------------------------------------
     def project_or_404(slug: str):
         try:
             return projects.resolve(slug)
         except (KeyError, FileNotFoundError, ValueError):
-            raise HTTPException(404, f"projeto não encontrado: {slug}") from None
+            raise HTTPException(404, tr("project not found: {slug}", slug=slug)) from None
 
     @r.post("/api/projects/{slug}/souls")
     async def attach(slug: str, body: AttachBody) -> dict[str, Any]:
@@ -229,7 +230,7 @@ def build_router(projects, jobs) -> APIRouter:
 
     @r.get("/api/projects/{slug}/soul-refs")
     async def project_refs(slug: str, q: str, k: int = 2, modality: str = "2d") -> list[dict[str, Any]]:
-        """Referências que as Souls do projeto dariam para este prompt (prévia do RAG na UI)."""
+        """References the project's Souls would give for this prompt (RAG preview in the UI)."""
         from .souls import soul_context
 
         p = project_or_404(slug)

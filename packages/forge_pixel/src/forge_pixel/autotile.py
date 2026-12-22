@@ -1,36 +1,36 @@
-"""Autotile: as 16 variantes de borda de um tile base, mapa de teste e atlas.
+"""Autotile: the 16 edge variants of a base tile, test map and atlas.
 
-Convenção da máscara (bitmask cardinal de 4 bits, igual ao aceite §B "cima, direita, baixo, esquerda"):
+Mask convention (4-bit cardinal bitmask, same as acceptance §B "up, right, down, left"):
 
-    bit 1 (UP)    = vizinho de CIMA é sólido
-    bit 2 (RIGHT) = vizinho da DIREITA é sólido
-    bit 4 (DOWN)  = vizinho de BAIXO é sólido
-    bit 8 (LEFT)  = vizinho da ESQUERDA é sólido
+    bit 1 (UP)    = the UP neighbor is solid
+    bit 2 (RIGHT) = the RIGHT neighbor is solid
+    bit 4 (DOWN)  = the DOWN neighbor is solid
+    bit 8 (LEFT)  = the LEFT neighbor is solid
 
-    mask 15 = cercado pelos 4 lados = o tile base (nenhuma borda exposta)
-    mask 14 = só o topo exposto (direita+baixo+esquerda sólidos) = `<mat>_top`
-    mask  6 = topo e esquerda expostos (direita+baixo sólidos)    = `<mat>_top_l`
-    mask 12 = topo e direita expostos (baixo+esquerda sólidos)    = `<mat>_top_r`
-    mask  0 = bloco isolado (os 4 lados expostos)
+    mask 15 = surrounded on all 4 sides = the base tile (no exposed edge)
+    mask 14 = only the top exposed (right+down+left solid) = `<mat>_top`
+    mask  6 = top and left exposed (right+down solid)      = `<mat>_top_l`
+    mask 12 = top and right exposed (down+left solid)      = `<mat>_top_r`
+    mask  0 = isolated block (all 4 sides exposed)
 
-Um lado "exposto" (bit 0) encosta no ar e recebe o tratamento de borda do `edge_style`:
-o topo ganha a crosta (grama/musgo/luz de lua, com pontas pendentes), os lados e a base ganham o
-aro escurecido, e os cantos (dois lados expostos que se encontram) são arredondados/cortados.
-Lados sólidos ficam iguais ao tile base: por isso a coluna/linha da junção entre dois sólidos é a
-mesma emenda do próprio base (repetição sem costura). Tudo depende só de (x, y, seed): determinístico.
+An "exposed" side (bit 0) touches air and gets the `edge_style` edge treatment:
+the top gets the crust (grass/moss/moonlight, with hanging tips), the sides and bottom get the
+darkened rim, and the corners (two exposed sides that meet) are rounded/cut.
+Solid sides stay equal to the base tile: so the column/row where two solids join is the same
+seam as the base itself (seamless repetition). Everything depends only on (x, y, seed): deterministic.
 
-Nome dos arquivos: `<prefixo>_mNN_v01.png` (NN = máscara com 2 dígitos) e a lista mínima do jogo
-(`minimal_set`): `<mat>_top`, `<mat>_top_l`, `<mat>_top_r`, `<mat>_top_b`. No jogo atual `_top_b` é a
-**variação b** do topo (grama mais curta com florzinhas), não "topo+base"; ver MINIMAL_MASKS.
+File names: `<prefix>_mNN_v01.png` (NN = mask with 2 digits) and the game's minimal set
+(`minimal_set`): `<mat>_top`, `<mat>_top_l`, `<mat>_top_r`, `<mat>_top_b`. In the current game `_top_b` is the
+**variation b** of the top (shorter grass with little flowers), not "top+bottom"; see MINIMAL_MASKS.
 
-Coordenadas do atlas: retângulos [x, y, l, a] com origem no canto SUPERIOR esquerdo da imagem.
+Atlas coordinates: rectangles [x, y, w, h] with origin at the image's TOP left corner.
 
-Tamanho do tile: qualquer quadrado com lado ≥ MIN_TILE (16 px é o padrão histórico; os blocos de 11 px da
-spec-blocos-11px.md usam os mesmos algoritmos). O tamanho vem sempre do próprio tile base; os estilos de
-borda de 11 px têm presets próprios (`grass11`, `stone11`, `brick11`, ver `edge_preset_for_size`).
+Tile size: any square with side ≥ MIN_TILE (16 px is the historical default; the 11 px blocks of
+spec-blocos-11px.md use the same algorithms). The size always comes from the base tile itself; the 11 px
+edge styles have their own presets (`grass11`, `stone11`, `brick11`, see `edge_preset_for_size`).
 
-Formas de bloco (`shape_mask`): cheio, ladeira "\\" e "/", pico e meio-bloco, com a escada de 1 px da
-hipotenusa definida aqui (o check_shape do validators compara o alfa com estas máscaras).
+Block shapes (`shape_mask`): full, slope "\\" and "/", peak and half-block, with the 1 px stair of the
+hypotenuse defined here (validators' check_shape compares the alpha with these masks).
 """
 from __future__ import annotations
 
@@ -43,6 +43,7 @@ import numpy as np
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
+from forge_core.i18n import tr
 from .palette import hex_to_rgb, js_round, rgb_to_hex, rgb_to_oklab
 from .raster import to_image, to_rgba
 from .spec import norm_hex
@@ -50,20 +51,20 @@ from .spec import norm_hex
 UP, RIGHT, DOWN, LEFT = 1, 2, 4, 8
 ALL_MASKS: tuple[int, ...] = tuple(range(16))
 BASE_MASK = 15
-TILE = 16          # tamanho padrão (tiles de 16 px já entregues)
-TILE11 = 11        # blocos de 11 px (World.T = 11)
-MIN_TILE = 10      # lado mínimo: crosta, pontas e aro precisam de miolo
+TILE = 16          # default size (16 px tiles already delivered)
+TILE11 = 11        # 11 px blocks (World.T = 11)
+MIN_TILE = 10      # minimum side: crust, tips and rim need a core
 PPU = 16
-# meio-bloco: linhas de baixo ocupadas (spec-blocos-11px.md §5: "half = linhas 5 a 10" -> 6 de 11);
-# para outros tamanhos, a metade arredondada para cima
+# half-block: bottom rows filled (spec-blocos-11px.md §5: "half = rows 5 to 10" -> 6 of 11);
+# for other sizes, half rounded up
 HALF_ROWS: dict[int, int] = {11: 6}
 
-# lista mínima usada hoje pelo jogo: nome -> (máscara, variação). `top_b` = variação "b" do topo.
+# minimal set used by the game today: name -> (mask, variation). `top_b` = "b" variation of the top.
 MINIMAL_MASKS: dict[str, tuple[int, int]] = {
     "top": (UP ^ 15, 0),            # 14
     "top_l": (RIGHT | DOWN, 0),     # 6
     "top_r": (DOWN | LEFT, 0),      # 12
-    "top_b": (UP ^ 15, 1),          # 14, variação b
+    "top_b": (UP ^ 15, 1),          # 14, variation b
 }
 
 
@@ -73,33 +74,33 @@ def mask_name(mask: int) -> str:
 
 
 def exposed(mask: int) -> dict[str, bool]:
-    """Lados expostos ao ar (bit 0) de uma máscara."""
+    """Sides of a mask exposed to air (bit 0)."""
     return {"up": not mask & UP, "right": not mask & RIGHT, "down": not mask & DOWN, "left": not mask & LEFT}
 
 
 def describe_mask(mask: int) -> str:
     ex = [k for k, v in exposed(mask).items() if v]
-    return "base (cercado)" if not ex else "expostos: " + ", ".join(ex)
+    return tr("base (enclosed)") if not ex else tr("exposed: ") + ", ".join(ex)
 
 
-# ---------------------------------------------------------------- formas de bloco
+# ---------------------------------------------------------------- block shapes
 
 def half_rows(size: int) -> int:
-    """Altura do meio-bloco em px (11 -> 6: linhas 5 a 10)."""
+    """Half-block height in px (11 -> 6: rows 5 to 10)."""
     return HALF_ROWS.get(int(size), (int(size) + 1) // 2)
 
 
 def shape_mask(shape: str, size: int = TILE11) -> np.ndarray:
-    """Máscara canônica (linhas, colunas) de bool, True = sólido; linha 0 = topo, coluna 0 = esquerda.
+    """Canonical mask (rows, columns) of bool, True = solid; row 0 = top, column 0 = left.
 
-    full        tudo sólido;
-    slope_down  "\\": ângulo reto embaixo à esquerda; a coluna x tem altura size - x (x=0 cheia, x=size-1
-                1 px); sólido se y >= x. A hipotenusa é a escada regular de 1 px da diagonal (0,0)-(n-1,n-1);
-    slope_up    "/": o espelho; sólido se y >= (size-1) - x;
-    peak        triângulo com o vértice no topo da coluna central e a base inteira: a coluna x tem altura
-                size - 2·|x - c| (c = (size-1)/2), escada de 2 px de altura por coluna; para 11 px as
-                alturas são 1, 3, 5, 7, 9, 11, 9, 7, 5, 3, 1 (simétrico em volta da coluna 5);
-    half        as `half_rows(size)` linhas de baixo (11 px: linhas 5 a 10)."""
+    full        everything solid;
+    slope_down  "\\": right angle at the bottom left; column x has height size - x (x=0 full, x=size-1
+                1 px); solid if y >= x. The hypotenuse is the regular 1 px stair of the (0,0)-(n-1,n-1) diagonal;
+    slope_up    "/": the mirror; solid if y >= (size-1) - x;
+    peak        triangle with the apex at the top of the center column and the full base: column x has height
+                size - 2·|x - c| (c = (size-1)/2), 2 px high stair per column; for 11 px the
+                heights are 1, 3, 5, 7, 9, 11, 9, 7, 5, 3, 1 (symmetric around column 5);
+    half        the bottom `half_rows(size)` rows (11 px: rows 5 to 10)."""
     n = int(size)
     y, x = np.mgrid[0:n, 0:n]
     if shape == "full":
@@ -113,16 +114,16 @@ def shape_mask(shape: str, size: int = TILE11) -> np.ndarray:
         return y >= np.ceil(2 * np.abs(x - c)).astype(int)
     if shape == "half":
         return y >= n - half_rows(n)
-    raise KeyError(f"forma desconhecida: {shape!r} (use full, slope_down, slope_up, peak, half)")
+    raise KeyError(tr("unknown shape: {shape!r} (use full, slope_down, slope_up, peak, half)", shape=shape))
 
 
 def shape_surface(shape: str, size: int = TILE11) -> np.ndarray:
-    """Pixels sólidos da borda exposta da forma (encostam no ar por cima ou pela diagonal): onde vai a
-    crosta/realce de topo. 4-vizinhança contra o ar acima, à esquerda (slope_up/peak) ou à direita
-    (slope_down/peak); as arestas que encostam em bloco (base, lado reto) não contam."""
+    """Solid pixels of the shape's exposed edge (touching air above or diagonally): where the
+    top crust/highlight goes. 4-neighborhood against the air above, to the left (slope_up/peak) or to the right
+    (slope_down/peak); edges that touch a block (base, straight side) don't count."""
     m = shape_mask(shape, size)
     air = ~m
-    # o pixel mais alto de cada coluna encosta no ar de cima (no full, a linha 0: topo exposto)
+    # the topmost pixel of each column touches the air above (in full, row 0: exposed top)
     top = m & (np.cumsum(m, axis=0) == 1)
     left = np.zeros_like(m)
     left[:, 1:] = air[:, :-1]
@@ -131,29 +132,29 @@ def shape_surface(shape: str, size: int = TILE11) -> np.ndarray:
     return top | (m & (left | right))
 
 
-# ---------------------------------------------------------------- estilo de borda
+# ---------------------------------------------------------------- edge style
 
 class EdgeStyle(BaseModel):
-    """Tratamento das bordas expostas. Cores em #rrggbb; listas por profundidade (0 = encostado no ar).
+    """Treatment of exposed edges. Colors in #rrggbb; lists by depth (0 = touching air).
 
-    top_rows:   crosta do topo, uma lista de cores por linha (a cor de cada pixel é sorteada por x na lista
-                da linha). Ex. grama: [["#b6c97a", "#9aae63", "#9aae63"], ["#86965a"], ["#86965a", "#74854b"]].
-    top_drip:   pontas pendentes abaixo da crosta (cores do topo ao fim da ponta); top_drip_max = 0..n px.
-    top_lip:    cor de 1 px logo abaixo da crosta/pontas (sombra do corte), opcional.
-    top_accent: cores de detalhe sobre a 1ª linha (flores, brilho), com probabilidade top_accent_rate
-                (só nas colunas 2..13: a junção entre dois topos fica igual).
-    side_wrap:  quanto a crosta do topo desce pelos lados expostos: largura por linha a partir do topo
-                (ex. [2, 2, 2, 1, 1, 1, 1]); a cor segue top_rows pela distância ao lado exposto.
-    side_shade: aro dos lados, fator de escurecimento por coluna (da borda para dentro); a cor vira a
-                cor da paleta mais próxima do tom escurecido, entre as mais escuras (`shade_toward`).
-                side_width (opcional) limita a largura.
-    bottom_shade: aro de baixo, fator por linha (da borda para dentro; a largura é o tamanho da lista).
-    side_rows / bottom_rows: cores fixas por profundidade no lugar do escurecimento (opcional).
-    variants:   sobrescritas de campos por variação (variant=1 usa variants[0]...), mesma superfície.
-    corner:     "round" = canto arredondado opaco (pixel do canto vira corner_color nos cantos de cima,
-                e o aro mais escuro nos de baixo);
-                "cut" = corta o canto em transparente (raio corner_radius, dx+dy < raio);
-                "none" = canto reto. Só onde DOIS lados expostos se encontram.
+    top_rows:   top crust, one list of colors per row (each pixel's color is picked by x from the row's
+                list). E.g. grass: [["#b6c97a", "#9aae63", "#9aae63"], ["#86965a"], ["#86965a", "#74854b"]].
+    top_drip:   hanging tips below the crust (colors from the top to the end of the tip); top_drip_max = 0..n px.
+    top_lip:    1 px color right below the crust/tips (cut shadow), optional.
+    top_accent: detail colors over the 1st row (flowers, sparkle), with probability top_accent_rate
+                (only in columns 2..13: the joint between two tops stays equal).
+    side_wrap:  how far the top crust goes down the exposed sides: width per row from the top
+                (e.g. [2, 2, 2, 1, 1, 1, 1]); the color follows top_rows by distance to the exposed side.
+    side_shade: side rim, darkening factor per column (from the edge inward); the color becomes the
+                palette color closest to the darkened tone, among the darkest ones (`shade_toward`).
+                side_width (optional) limits the width.
+    bottom_shade: bottom rim, factor per row (from the edge inward; the width is the list's size).
+    side_rows / bottom_rows: fixed colors by depth instead of darkening (optional).
+    variants:   per-variation field overrides (variant=1 uses variants[0]...), same surface.
+    corner:     "round" = opaque rounded corner (the corner pixel becomes corner_color at the top corners,
+                and the darker rim at the bottom ones);
+                "cut" = cuts the corner to transparent (radius corner_radius, dx+dy < radius);
+                "none" = square corner. Only where TWO exposed sides meet.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -173,7 +174,7 @@ class EdgeStyle(BaseModel):
     corner: str = "round"
     corner_radius: int = 2
     corner_color: str | None = None
-    # sobrescritas por variação (variant 1 = 1º item): ex. a `_top_b` com flores e grama mais curta
+    # per-variation overrides (variant 1 = 1st item): e.g. `_top_b` with flowers and shorter grass
     variants: list[dict[str, Any]] = Field(default_factory=list)
 
     def for_variant(self, variant: int) -> "EdgeStyle":
@@ -189,7 +190,7 @@ class EdgeStyle(BaseModel):
             return cls()
         if isinstance(v, str):
             if v not in EDGE_PRESETS:
-                raise KeyError(f"estilo de borda desconhecido: {v!r}. Disponíveis: {sorted(EDGE_PRESETS)}")
+                raise KeyError(tr("unknown edge style: {v!r}. Available: {EDGE_PRESETS}", v=v, EDGE_PRESETS=sorted(EDGE_PRESETS)))
             return cls.model_validate(EDGE_PRESETS[v])
         d = dict(v)
         base = d.pop("preset", None)
@@ -209,14 +210,14 @@ class EdgeStyle(BaseModel):
         return out
 
 
-# presets de referência (paletas tile/dirt, tile/stone, tile/brick do paletas.json)
+# reference presets (tile/dirt, tile/stone, tile/brick palettes from paletas.json)
 EDGE_PRESETS: dict[str, dict[str, Any]] = {
     "grass": {
         "top_rows": [["#9aae63", "#9aae63", "#b6c97a"], ["#86965a", "#9aae63"], ["#86965a", "#66753f"]],
         "top_drip": ["#66753f", "#66753f", "#4d5b2f"], "top_drip_max": 3, "top_lip": "#3a261a",
         "side_wrap": [3, 3, 2, 2, 1, 1, 1], "side_shade": [0.80], "bottom_shade": [0.72, 0.88],
         "corner": "round", "corner_color": "#4d5b2f",
-        # _top_b: grama mais curta e lisa, com tufos claros esparsos (sem ouro: ouro é só alma/recompensa)
+        # _top_b: shorter, smoother grass, with sparse light tufts (no gold: gold is only for souls/rewards)
         "variants": [{"top_rows": [["#9aae63", "#9aae63", "#86965a"], ["#86965a", "#9aae63"], ["#66753f", "#86965a"]],
                       "top_drip_max": 1, "top_accent": ["#b6c97a"], "top_accent_rate": 0.3}],
     },
@@ -230,8 +231,8 @@ EDGE_PRESETS: dict[str, dict[str, Any]] = {
         "side_wrap": [], "side_shade": [0.80], "bottom_shade": [0.75],
         "corner": "none",
     },
-    # ---- blocos de 11 px: as mesmas cores, crosta/aro mais rasos (1 px de borda + miolo 9x9; no máximo
-    # 1 px de aresta clara). A grama tem 2 linhas + pontas de até 2 px; desce 2 px pelos lados expostos.
+    # ---- 11 px blocks: the same colors, shallower crust/rim (1 px border + 9x9 core; at most
+    # 1 px of light edge). The grass has 2 rows + tips of up to 2 px; it goes down 2 px along the exposed sides.
     "grass11": {
         "top_rows": [["#9aae63", "#9aae63", "#b6c97a"], ["#86965a", "#66753f"]],
         "top_drip": ["#66753f", "#4d5b2f"], "top_drip_max": 2, "top_lip": "#3a261a",
@@ -241,7 +242,7 @@ EDGE_PRESETS: dict[str, dict[str, Any]] = {
                       "top_drip_max": 1, "top_accent": ["#b6c97a"], "top_accent_rate": 0.3}],
     },
     "stone11": {
-        # 1 linha de quina clara (a mesma mistura do topo de 16 px: #5a5d7a com #4b4d65)
+        # 1 row of light corner (the same mix as the 16 px top: #5a5d7a with #4b4d65)
         "top_rows": [["#5a5d7a", "#4b4d65", "#4b4d65"]],
         "top_lip": None, "side_wrap": [1, 1], "side_shade": [0.80], "bottom_shade": [0.72],
         "corner": "round", "corner_color": "#272836",
@@ -255,16 +256,16 @@ EDGE_PRESETS: dict[str, dict[str, Any]] = {
 
 
 def edge_preset_for_size(name: str, size: int) -> str:
-    """Preset de borda adequado ao tamanho do tile: 'grass' num base de 11 px vira 'grass11' (se existir)."""
+    """Edge preset suited to the tile size: 'grass' on an 11 px base becomes 'grass11' (if it exists)."""
     if size != TILE and not name.endswith(str(size)) and f"{name}{size}" in EDGE_PRESETS:
         return f"{name}{size}"
     return name
 
 
-# ---------------------------------------------------------------- utilidades de cor
+# ---------------------------------------------------------------- color utilities
 
 def _hash(x: int, y: int, s: int) -> int:
-    """Mesmo hash do art/tools/gen-world.js (32 bits, determinístico)."""
+    """Same hash as art/tools/gen-world.js (32 bits, deterministic)."""
     def imul(a: int, b: int) -> int:
         return ((a & 0xFFFFFFFF) * (b & 0xFFFFFFFF)) & 0xFFFFFFFF
 
@@ -275,8 +276,8 @@ def _hash(x: int, y: int, s: int) -> int:
 
 
 def shade_toward(color: str, palette: Iterable[str], factor: float) -> str:
-    """Cor da paleta mais próxima (OKLab) de `darken(color, factor)`, entre as estritamente mais escuras
-    que `color` (factor < 1) ou mais claras (factor > 1). Sem candidata: a própria cor."""
+    """Palette color closest (OKLab) to `darken(color, factor)`, among those strictly darker
+    than `color` (factor < 1) or lighter (factor > 1). No candidate: the color itself."""
     c = norm_hex(color)
     rgb = np.array(hex_to_rgb(c), dtype=np.float64)
     target = np.clip(js_round(rgb * factor), 0, 255)
@@ -299,12 +300,12 @@ def _pick(colors: Sequence[str], x: int, y: int, seed: int) -> str:
 
 
 def _drip_profile(n: int, max_drip: int, seed: int) -> list[int]:
-    """Comprimento das pontas por coluna (0..max), periódico: col n-1 e col 0 diferem no máximo 1 px
-    (a ponta não "quebra" na junção entre dois topos)."""
+    """Length of the tips per column (0..max), periodic: col n-1 and col 0 differ by at most 1 px
+    (the tip doesn't "break" at the joint between two tops)."""
     if max_drip <= 0:
         return [0] * n
     prof = [_hash(x, 91, seed) % (max_drip + 1) for x in range(n)]
-    # sem ponta isolada de 2 px entre vizinhas 0: vira 1 (forma de gota, não agulha)
+    # no isolated 2 px tip between neighbors of 0: becomes 1 (drop shape, not needle)
     for x in range(n):
         lft, rgt = prof[(x - 1) % n], prof[(x + 1) % n]
         if prof[x] >= 2 and lft == 0 and rgt == 0:
@@ -314,15 +315,15 @@ def _drip_profile(n: int, max_drip: int, seed: int) -> list[int]:
     return prof
 
 
-# ---------------------------------------------------------------- geração das 16 variantes
+# ---------------------------------------------------------------- generating the 16 variants
 
 def tile_size_of(img: Image.Image | np.ndarray) -> int:
-    """Lado do tile (quadrado, ≥ MIN_TILE); ValueError se não for um tile."""
+    """Tile side (square, ≥ MIN_TILE); ValueError if it isn't a tile."""
     a = to_rgba(img)
     h, w = a.shape[:2]
     if h != w or w < MIN_TILE:
-        raise ValueError(f"o tile deve ser quadrado com lado ≥ {MIN_TILE} px, ex. {TILE}x{TILE} ou "
-                         f"{TILE11}x{TILE11} (veio {w}x{h})")
+        raise ValueError(tr("the tile must be square with side ≥ {MIN_TILE} px, e.g. {TILE}x{TILE2} or "
+                            "{TILE11}x{TILE112} (got {w}x{h})", MIN_TILE=MIN_TILE, TILE=TILE, TILE2=TILE, TILE11=TILE11, TILE112=TILE11, w=w, h=h))
     return w
 
 
@@ -339,18 +340,18 @@ def _set(arr: np.ndarray, x: int, y: int, color: str) -> None:
 
 def make_variant(base: Image.Image | np.ndarray, mask: int, edge_style: EdgeStyle | dict[str, Any] | str,
                  palette: Iterable[str] | None = None, seed: int = 1, variant: int = 0) -> Image.Image:
-    """Uma variante (máscara 0..15) do tile base. `variant` > 0 muda só os detalhes do topo (pontas,
-    flores) mantendo a linha de superfície — para `_top_b`."""
+    """One variant (mask 0..15) of the base tile. `variant` > 0 changes only the top's details (tips,
+    flowers) keeping the surface line — for `_top_b`."""
     st = EdgeStyle.coerce(edge_style).for_variant(variant)
     src = _base_rgba(base)
     arr = src.copy()
-    # o aro escurece só para cores que o conjunto já usa (as do base + as do estilo): o número de cores das
-    # variantes não passa de base + estilo. `palette` (lista travada do grupo) filtra as candidatas.
+    # the rim darkens only to colors the set already uses (the base's + the style's): the number of colors of the
+    # variants doesn't exceed base + style. `palette` (locked group list) filters the candidates.
     own = {rgb_to_hex(c) for c in src[src[..., 3] > 0][:, :3]} | st.colors()
     allowed = {norm_hex(c) for c in (palette or [])}
     pal = sorted(own & allowed if allowed and own & allowed else own)
     ex = exposed(mask)
-    n = src.shape[0]                     # 16 ou 11 (o tamanho vem do próprio base)
+    n = src.shape[0]                     # 16 or 11 (the size comes from the base itself)
     s_detail = seed + 7919 * variant
 
     def shade(x: int, y: int, f: float) -> None:
@@ -359,7 +360,7 @@ def make_variant(base: Image.Image | np.ndarray, mask: int, edge_style: EdgeStyl
         c = rgb_to_hex(src[y, x, :3])
         _set(arr, x, y, shade_toward(c, pal, f))
 
-    # 1) base: aro de baixo
+    # 1) base: bottom rim
     if ex["down"]:
         for d in range(max(len(st.bottom_rows), len(st.bottom_shade))):
             y = n - 1 - d
@@ -368,7 +369,7 @@ def make_variant(base: Image.Image | np.ndarray, mask: int, edge_style: EdgeStyl
                     _set(arr, x, y, _pick(st.bottom_rows[d], x, y, seed + 3))
                 elif d < len(st.bottom_shade):
                     shade(x, y, st.bottom_shade[d])
-    # 2) lados: aro escurecido (em todas as linhas; o topo sobrescreve depois)
+    # 2) sides: darkened rim (on all rows; the top overwrites later)
     width = st.side_width if st.side_width is not None else max(len(st.side_shade), len(st.side_rows))
     for side in ("left", "right"):
         if not ex[side]:
@@ -380,13 +381,13 @@ def make_variant(base: Image.Image | np.ndarray, mask: int, edge_style: EdgeStyl
                     _set(arr, x, y, _pick(st.side_rows[d], x, y, seed + 5))
                 elif d < len(st.side_shade):
                     f = st.side_shade[d]
-                    if ex["down"] and y >= n - len(st.bottom_shade):   # canto de baixo: escurece mais
+                    if ex["down"] and y >= n - len(st.bottom_shade):   # bottom corner: darkens more
                         f *= st.bottom_shade[min(n - 1 - y, len(st.bottom_shade) - 1)]
-                    # o aro parte do base (não do já escurecido pela base) para ficar igual em toda a coluna
+                    # the rim starts from the base (not from what the base already darkened) to stay equal along the whole column
                     if arr[y, x, 3]:
                         c = rgb_to_hex(src[y, x, :3])
                         _set(arr, x, y, shade_toward(c, pal, f))
-    # 3) topo: crosta + pontas + sombra do corte; desce pelos lados expostos (side_wrap)
+    # 3) top: crust + tips + cut shadow; goes down the exposed sides (side_wrap)
     if ex["up"] and st.top_rows:
         depth = len(st.top_rows)
         drip = _drip_profile(n, st.top_drip_max, s_detail)
@@ -400,7 +401,7 @@ def make_variant(base: Image.Image | np.ndarray, mask: int, edge_style: EdgeStyl
                     c = st.top_drip[-1]
                 _set(arr, x, depth + j, c)
             if st.top_lip and depth + k < n:
-                # sombra do corte só onde há ponta curta (dá volume sem virar uma faixa reta)
+                # cut shadow only where there is a short tip (gives volume without becoming a straight band)
                 if k < st.top_drip_max or st.top_drip_max == 0:
                     if _hash(x, 97, s_detail) % 3 != 0:
                         _set(arr, x, depth + k, st.top_lip)
@@ -416,12 +417,12 @@ def make_variant(base: Image.Image | np.ndarray, mask: int, edge_style: EdgeStyl
                     x = d if side == "left" else n - 1 - d
                     row = st.top_rows[min(d, depth - 1)]
                     _set(arr, x, y, _pick(row, x, y, seed + 23 + d))
-            # ponta da descida: a cor final das pontas logo abaixo da última linha com crosta
+            # descent tip: the tips' final color right below the last row with crust
             yw = len(st.side_wrap)
             if st.side_wrap and st.top_drip and yw < n:
                 x = 0 if side == "left" else n - 1
                 _set(arr, x, yw, st.top_drip[-1])
-    # 4) cantos: só onde dois lados expostos se encontram
+    # 4) corners: only where two exposed sides meet
     corners = {(0, 0): ("up", "left"), (n - 1, 0): ("up", "right"),
                (0, n - 1): ("down", "left"), (n - 1, n - 1): ("down", "right")}
     r = max(1, st.corner_radius)
@@ -437,12 +438,12 @@ def make_variant(base: Image.Image | np.ndarray, mask: int, edge_style: EdgeStyl
                 if st.corner == "cut" and (dx + dy < r - 1 or r == 1):
                     arr[y, x] = 0
                 elif st.corner == "round" and dx + dy == 0:
-                    # canto de cima: cor de sombra da crosta; canto de baixo: o aro ainda mais escuro
+                    # top corner: crust shadow color; bottom corner: the rim, even darker
                     col = (st.corner_color if a == "up" and st.corner_color else
                            shade_toward(rgb_to_hex(arr[y, x, :3]), pal, 0.75))
                     _set(arr, x, y, col)
                 elif st.corner == "cut":
-                    # pixel da nova borda: cor de superfície (topo) ou de sombra (baixo)
+                    # pixel of the new edge: surface color (top) or shadow color (bottom)
                     if a == "up" and st.top_rows:
                         _set(arr, x, y, st.top_rows[0][0])
                     else:
@@ -452,7 +453,7 @@ def make_variant(base: Image.Image | np.ndarray, mask: int, edge_style: EdgeStyl
 
 def make_autotile_set(base: Image.Image | np.ndarray, edge_style: EdgeStyle | dict[str, Any] | str,
                       palette: Iterable[str] | None = None, seed: int = 1) -> dict[int, Image.Image]:
-    """As 16 variantes {máscara: imagem}; a 15 é o próprio base (cópia exata). Determinístico."""
+    """The 16 variants {mask: image}; 15 is the base itself (exact copy). Deterministic."""
     pal = list(palette or [])
     out: dict[int, Image.Image] = {}
     for m in ALL_MASKS:
@@ -463,9 +464,9 @@ def make_autotile_set(base: Image.Image | np.ndarray, edge_style: EdgeStyle | di
 def minimal_set(base: Image.Image | np.ndarray, edge_style: EdgeStyle | dict[str, Any] | str, material: str,
                 palette: Iterable[str] | None = None, seed: int = 1,
                 tiles_by_mask: dict[int, Image.Image] | None = None) -> dict[str, Image.Image]:
-    """Lista mínima com os nomes do jogo: {'<mat>_top': img, '<mat>_top_l', '<mat>_top_r', '<mat>_top_b'}.
-    As três primeiras são as máscaras 14, 6 e 12 do conjunto completo; `_top_b` é a variação b do topo
-    (mesma linha de superfície, pontas/flores diferentes)."""
+    """Minimal set with the game's names: {'<mat>_top': img, '<mat>_top_l', '<mat>_top_r', '<mat>_top_b'}.
+    The first three are masks 14, 6 and 12 of the full set; `_top_b` is the top's variation b
+    (same surface line, different tips/flowers)."""
     pal = list(palette or [])
     full = tiles_by_mask or {}
     out: dict[str, Image.Image] = {}
@@ -477,9 +478,9 @@ def minimal_set(base: Image.Image | np.ndarray, edge_style: EdgeStyle | dict[str
     return out
 
 
-# ---------------------------------------------------------------- mapa de teste
+# ---------------------------------------------------------------- test map
 
-# 12x8 com buracos, degraus, coluna fina, cruz flutuante, plataforma e bloco isolado: cobre as 16 máscaras
+# 12x8 with holes, steps, thin column, floating cross, platform and isolated block: covers the 16 masks
 DEFAULT_TEST_GRID: tuple[str, ...] = (
     "#.##.....#..",
     "#..#..#.....",
@@ -493,17 +494,17 @@ DEFAULT_TEST_GRID: tuple[str, ...] = (
 
 
 def grid_to_bool(grid: Sequence[str] | np.ndarray) -> np.ndarray:
-    """Grade de texto ('#' sólido, '.' ar) ou array booleano -> array (linhas, colunas) de bool."""
+    """Text grid ('#' solid, '.' air) or boolean array -> (rows, columns) array of bool."""
     if isinstance(grid, np.ndarray):
         return grid.astype(bool)
     rows = list(grid)
     if not rows or any(len(r) != len(rows[0]) for r in rows):
-        raise ValueError("a grade precisa de linhas do mesmo tamanho")
+        raise ValueError(tr("the grid needs rows of the same length"))
     return np.array([[ch not in ".  " for ch in r] for r in rows], dtype=bool)
 
 
 def masks_of_grid(grid: Sequence[str] | np.ndarray, outside_solid: bool = False) -> np.ndarray:
-    """Máscara de cada célula sólida a partir dos vizinhos (−1 = ar). Fora do mapa = ar (ou sólido)."""
+    """Mask of each solid cell from its neighbors (−1 = air). Outside the map = air (or solid)."""
     g = grid_to_bool(grid)
     pad = np.pad(g, 1, constant_values=outside_solid)
     up, down = pad[:-2, 1:-1], pad[2:, 1:-1]
@@ -514,12 +515,12 @@ def masks_of_grid(grid: Sequence[str] | np.ndarray, outside_solid: bool = False)
 
 def render_test_map(tiles_by_mask: dict[int, Image.Image | np.ndarray], grid: Sequence[str] | np.ndarray | None = None,
                     outside_solid: bool = False, background: str | None = None) -> Image.Image:
-    """Monta o mapa (cada célula sólida recebe a variante da sua máscara). RGBA; `background` pinta o ar."""
+    """Assembles the map (each solid cell gets the variant of its mask). RGBA; `background` paints the air."""
     masks = masks_of_grid(grid if grid is not None else DEFAULT_TEST_GRID, outside_solid)
     rows, cols = masks.shape
     tiles = {int(k): to_rgba(v) for k, v in tiles_by_mask.items()}
     first = tiles.get(BASE_MASK, next(iter(tiles.values()), None))
-    T = first.shape[0] if first is not None else TILE      # tamanho do tile (16 ou 11)
+    T = first.shape[0] if first is not None else TILE      # tile size (16 or 11)
     out = np.zeros((rows * T, cols * T, 4), np.uint8)
     if background:
         out[..., :3] = hex_to_rgb(background)
@@ -530,7 +531,7 @@ def render_test_map(tiles_by_mask: dict[int, Image.Image | np.ndarray], grid: Se
             if m < 0:
                 continue
             if m not in tiles:
-                raise KeyError(f"falta a variante da máscara {m} ({describe_mask(m)})")
+                raise KeyError(tr("missing variant for mask {m} ({describe_mask})", m=m, describe_mask=describe_mask(m)))
             t = tiles[m]
             region = out[r * T:(r + 1) * T, c * T:(c + 1) * T]
             op = t[..., 3] > 0
@@ -555,15 +556,15 @@ def mask_from_name(name: str) -> int | None:
 
 def atlas(tiles: dict[str, Image.Image | np.ndarray], columns: int = 4,
           masks: dict[str, int] | None = None, padding: int = 0) -> tuple[Image.Image, dict[str, Any]]:
-    """Empacota os tiles (na ordem do dict) numa grade de `columns` colunas.
+    """Packs the tiles (in dict order) into a grid of `columns` columns.
 
-    Metadados: {tile_size, ppu, columns, rows, width, height, padding, origin: "top-left",
-    tiles: [{name, mask, rect: [x, y, l, a]}]}. `mask` vem de `masks` ou do nome (`_mNN`, `_top_l`...)."""
+    Metadata: {tile_size, ppu, columns, rows, width, height, padding, origin: "top-left",
+    tiles: [{name, mask, rect: [x, y, w, h]}]}. `mask` comes from `masks` or from the name (`_mNN`, `_top_l`...)."""
     if not tiles:
-        raise ValueError("atlas vazio")
+        raise ValueError(tr("empty atlas"))
     cols = max(1, min(int(columns), len(tiles)))
     rows = (len(tiles) + cols - 1) // cols
-    T = tile_size_of(next(iter(tiles.values())))        # todos do tamanho do 1º (16 ou 11)
+    T = tile_size_of(next(iter(tiles.values())))        # all the size of the 1st (16 or 11)
     step = T + padding
     W, H = cols * step - padding, rows * step - padding
     out = np.zeros((H, W, 4), np.uint8)
@@ -571,7 +572,7 @@ def atlas(tiles: dict[str, Image.Image | np.ndarray], columns: int = 4,
     for i, (name, img) in enumerate(tiles.items()):
         a = to_rgba(img)
         if a.shape[:2] != (T, T):
-            raise ValueError(f"{name}: tile de {a.shape[1]}x{a.shape[0]} (esperado {T}x{T})")
+            raise ValueError(tr("{name}: tile is {shape}x{shape2} (expected {T}x{T2})", name=name, shape=a.shape[1], shape2=a.shape[0], T=T, T2=T))
         x, y = (i % cols) * step, (i // cols) * step
         out[y:y + T, x:x + T] = a
         mk = (masks or {}).get(name)

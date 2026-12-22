@@ -1,4 +1,4 @@
-// Diálogo de atalhos: clique em "+" e aperte a combinação; conflitos ficam em vermelho. Salvo no navegador.
+// Shortcuts dialog: click "+" and press the combination; conflicts show in red. Saved in the browser.
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, RotateCcw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { ACTIONS, comboOf, conflicts, defaults, type Bindings } from './shortcuts'
+import { tr } from '@/core/i18n'
 
 export function ShortcutsDialog({ bindings, onChange, onClose }: { bindings: Bindings; onChange: (b: Bindings) => void; onClose: () => void }) {
   const [capture, setCapture] = useState<string | null>(null)
@@ -43,16 +44,15 @@ export function ShortcutsDialog({ bindings, onChange, onClose }: { bindings: Bin
     <Dialog open onOpenChange={(o) => !o && !capture && onClose()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Atalhos do editor</DialogTitle>
+          <DialogTitle>{tr('Editor shortcuts')}</DialogTitle>
           <DialogDescription>
-            Clique em + e aperte a combinação (Esc cancela). Fixos: Espaço (arrastar a vista), Esc, Enter (fecha polígono/aplica transformação),
-            Delete, Tab (tiles).
+            {tr('Click + and press the combination (Esc cancels). Fixed: Space (pan the view), Esc, Enter (closes polygon/applies transformation), Delete, Tab (tiles).')}
           </DialogDescription>
         </DialogHeader>
-        <Input placeholder="Buscar ação ou tecla…" value={q} onChange={(e) => setQ(e.target.value)} className="h-8" />
+        <Input placeholder={tr('Search action or key…')} value={q} onChange={(e) => setQ(e.target.value)} className="h-8" />
         {clash.size > 0 && (
           <p className="text-xs text-destructive">
-            Conflitos: {[...clash].map(([k, ids]) => `${k} (${ids.map(title).join(', ')})`).join('; ')}. Vale a primeira ação da lista.
+            {tr('Conflicts: {value}. The first action in the list wins.', { value: [...clash].map(([k, ids]) => `${k} (${ids.map(title).join(', ')})`).join('; ') })}
           </p>
         )}
         <div className="space-y-3 text-sm">
@@ -68,13 +68,13 @@ export function ShortcutsDialog({ bindings, onChange, onClose }: { bindings: Bin
                     {keys.map((k) => (
                       <span key={k} className={cn('inline-flex items-center gap-0.5 rounded border px-1.5 font-mono text-xs', clash.has(k) && 'border-destructive text-destructive')}>
                         {k}
-                        <button title="Tirar" onClick={() => onChange({ ...bindings, [a.id]: keys.filter((x) => x !== k) })}><X className="size-3" /></button>
+                        <button title={tr('Remove')} onClick={() => onChange({ ...bindings, [a.id]: keys.filter((x) => x !== k) })}><X className="size-3" /></button>
                       </span>
                     ))}
-                    <Button size="icon-xs" variant={capture === a.id ? 'secondary' : 'ghost'} title="Adicionar combinação" onClick={() => setCapture(capture === a.id ? null : a.id)}>
-                      {capture === a.id ? <span className="px-1 text-[10px]">aperte…</span> : <Plus />}
+                    <Button size="icon-xs" variant={capture === a.id ? 'secondary' : 'ghost'} title={tr('Add combination')} onClick={() => setCapture(capture === a.id ? null : a.id)}>
+                      {capture === a.id ? <span className="px-1 text-[10px]">{tr('press…')}</span> : <Plus />}
                     </Button>
-                    <Button size="icon-xs" variant="ghost" title="Voltar ao padrão" disabled={!changed} onClick={() => onChange({ ...bindings, [a.id]: [...a.keys] })}><RotateCcw /></Button>
+                    <Button size="icon-xs" variant="ghost" title={tr('Reset to default')} disabled={!changed} onClick={() => onChange({ ...bindings, [a.id]: [...a.keys] })}><RotateCcw /></Button>
                   </div>
                 )
               })}
@@ -82,8 +82,8 @@ export function ShortcutsDialog({ bindings, onChange, onClose }: { bindings: Bin
           ))}
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={() => onChange(defaults())}>Restaurar todos</Button>
-          <Button onClick={onClose}>Fechar</Button>
+          <Button variant="ghost" onClick={() => onChange(defaults())}>{tr('Restore all')}</Button>
+          <Button onClick={onClose}>{tr('Close')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,5 +1,5 @@
-"""Rotas HTTP do Pixel Studio (pacote forge_pixel, importado sob demanda): configuração de paleta/specs do
-projeto e validação de um pixel map sem salvar (usado pelo editor ao vivo)."""
+"""HTTP routes of the Pixel Studio (forge_pixel package, imported on demand): project palette/spec configuration
+and validation of a pixel map without saving (used by the live editor)."""
 from __future__ import annotations
 
 from typing import Any
@@ -7,17 +7,19 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from .i18n import tr
+
 
 class ValidateBody(BaseModel):
     map: dict[str, Any] | None = None
-    asset: str | None = None             # alternativa: validar um asset salvo (slug ou slug@v003)
+    asset: str | None = None             # alternative: validate a saved asset (slug or slug@v003)
     spec: str | dict[str, Any] | None = None
     palette_group: str | None = None
     name: str | None = None
     references: list[str] = []
     material: str | None = None
     tags: list[str] = []
-    autotile: bool = False               # asset é um conjunto do pixel.autotile (valida máscaras/emendas)
+    autotile: bool = False               # asset is a pixel.autotile set (validates masks/seams)
 
 
 def _pixel():
@@ -25,7 +27,7 @@ def _pixel():
         import forge_pixel  # noqa: F401
         from forge_pixel import config, pixelmap, spec, validators
     except ImportError:
-        raise HTTPException(503, "pacote forge_pixel não instalado") from None
+        raise HTTPException(503, tr("forge_pixel package not installed")) from None
     return config, pixelmap, spec, validators
 
 
@@ -36,7 +38,7 @@ def build_router(projects) -> APIRouter:
         try:
             return projects.resolve(slug)
         except (KeyError, FileNotFoundError, ValueError):
-            raise HTTPException(404, f"projeto não encontrado: {slug}") from None
+            raise HTTPException(404, tr("project not found: {slug}", slug=slug)) from None
 
     @r.get("/api/projects/{slug}/pixel/config")
     async def pixel_config(slug: str) -> dict[str, Any]:
@@ -70,12 +72,12 @@ def build_router(projects) -> APIRouter:
                 raise HTTPException(400, str(e)) from None
             return rep.model_dump(mode="json")
         if body.map is None:
-            raise HTTPException(400, "informe map ou asset")
+            raise HTTPException(400, tr("provide map or asset"))
         try:
             pm = pixelmap.parse(body.map)
             img = pixelmap.render(pm)
         except pixelmap.PixelMapError as e:
-            raise HTTPException(400, f"pixel map inválido: {e}") from None
+            raise HTTPException(400, tr("invalid pixel map: {e}", e=e)) from None
         specs = config.load_specs(p)
         try:
             sp = spec_mod.resolve_spec(body.spec, specs, (pm.width, pm.height))

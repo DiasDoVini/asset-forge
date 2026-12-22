@@ -1,5 +1,5 @@
-"""Rotas da tela de Instalação: catálogo com o estado de cada dependência, instalar/baixar em segundo plano,
-acompanhar e cancelar tarefas, e configurar o token do Hugging Face."""
+"""Routes of the Setup screen: catalog with the state of each dependency, install/download in the background,
+follow and cancel tasks, and configure the Hugging Face token."""
 from __future__ import annotations
 
 import asyncio
@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from .i18n import localize, tr
 from . import setup_catalog
 from .setup_tasks import TaskManager
 
@@ -26,7 +27,7 @@ def build_router(tm: TaskManager | None = None) -> APIRouter:
         active = {t["item"]: t for t in tm.list() if t["status"] in ("queued", "running")}
         for it in data["items"]:
             it["task"] = active.get(it["id"])
-        return data
+        return localize(data)
 
     @r.post("/api/setup/items/{item:path}/install")
     async def install(item: str) -> dict[str, Any]:
@@ -36,11 +37,11 @@ def build_router(tm: TaskManager | None = None) -> APIRouter:
             raise HTTPException(404, str(e)) from None
         except (ValueError, RuntimeError) as e:
             raise HTTPException(400, str(e)) from None
-        return task.as_dict()
+        return localize(task.as_dict())
 
     @r.get("/api/setup/tasks")
     async def tasks() -> list[dict[str, Any]]:
-        return tm.list()
+        return localize(tm.list())
 
     @r.delete("/api/setup/tasks")
     async def clear() -> dict[str, Any]:
@@ -50,8 +51,8 @@ def build_router(tm: TaskManager | None = None) -> APIRouter:
     async def task(tid: str) -> dict[str, Any]:
         t = tm.get(tid)
         if not t:
-            raise HTTPException(404, "tarefa não encontrada")
-        return t.as_dict(with_log=True)
+            raise HTTPException(404, tr("task not found"))
+        return localize(t.as_dict(with_log=True))
 
     @r.post("/api/setup/tasks/{tid}/cancel")
     async def cancel(tid: str) -> dict[str, Any]:

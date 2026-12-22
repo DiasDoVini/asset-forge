@@ -1,5 +1,5 @@
-// Operações de cor no documento: trocar o modo (RGB/indexado/cinza), aplicar ajustes por escopo e editar a paleta
-// remapeando os pixels (no modo indexado, mudar uma entrada muda todos os pixels daquela cor).
+// Color operations on the document: switching mode (RGB/indexed/grayscale), applying adjustments by scope and editing the palette
+// remapping the pixels (in indexed mode, changing an entry changes all pixels of that color).
 import { adjust, luma, makeNearest, quantize, reducePalette, remapColor, toGray, type Adjust, type ColorMode } from './color'
 import { newCelImage, type CelImage, type SpriteDoc } from './doc'
 import { replaceTileset } from './tilemap'
@@ -10,8 +10,8 @@ export type Scope = 'cel' | 'layer' | 'sprite'
 type MapFn = (d: Uint8ClampedArray, w: number, h: number) => Uint8ClampedArray
 
 /**
- * Aplica `fn` aos cels do escopo (cada imagem uma vez, ligações preservadas). Em camadas de tilemap, o ajuste vai nos
- * tiles do tileset (e vale para todas as cópias), que é o que o Aseprite faz.
+ * Applies `fn` to the cels in scope (each image once, links preserved). In tilemap layers, the adjustment goes to the
+ * tileset's tiles (and applies to all copies), which is what Aseprite does.
  */
 export function mapScope(doc: SpriteDoc, scope: Scope, layer: number, frame: number, fn: MapFn): SpriteDoc {
   const done = new Map<CelImage, CelImage>()
@@ -32,7 +32,7 @@ export function mapScope(doc: SpriteDoc, scope: Scope, layer: number, frame: num
     }
     cels[k] = done.get(c)!
   }
-  // um cel ligado fora do escopo continua apontando para a imagem antiga (como no Aseprite, ligação se desfaz)
+  // a linked cel outside the scope keeps pointing to the old image (as in Aseprite, the link is broken)
   let d: SpriteDoc = { ...doc, cels }
   for (const id of tilesetsHit) {
     const ts = d.tilesets.find((t) => t.id === id)
@@ -42,12 +42,12 @@ export function mapScope(doc: SpriteDoc, scope: Scope, layer: number, frame: num
 }
 
 export function applyAdjust(doc: SpriteDoc, a: Adjust, scope: Scope, layer: number, frame: number, mask: Uint8Array | null): SpriteDoc {
-  // a máscara de seleção só se aplica a imagens do tamanho do sprite (nos tiles, o ajuste vale para o tile todo)
+  // the selection mask only applies to images the size of the sprite (in tiles, the adjustment applies to the whole tile)
   const d = mapScope(doc, scope, layer, frame, (data, w, h) => adjust(data, w, h, a, w === doc.w && h === doc.h ? mask : null))
   return enforceMode(d, scope, layer, frame)
 }
 
-/** Garante as regras do modo de cor nos cels do escopo (indexado: só cores da paleta; cinza: só tons de cinza). */
+/** Enforces the color mode rules on the cels in scope (indexed: palette colors only; grayscale: gray tones only). */
 export function enforceMode(doc: SpriteDoc, scope: Scope = 'sprite', layer = 0, frame = 0): SpriteDoc {
   if (doc.colorMode === 'indexed' && doc.palette.some((c) => c[3] > 0))
     return mapScope(doc, scope, layer, frame, (d, w) => quantize(d, w, doc.palette))
@@ -55,7 +55,7 @@ export function enforceMode(doc: SpriteDoc, scope: Scope = 'sprite', layer = 0, 
   return doc
 }
 
-/** Uma imagem de cel segue o modo do documento (usado ao gravar uma pintura). */
+/** A cel image follows the document's mode (used when writing a painting). */
 export function enforceData(doc: SpriteDoc, data: Uint8ClampedArray): Uint8ClampedArray {
   if (doc.colorMode === 'indexed' && doc.palette.some((c) => c[3] > 0)) return quantize(data, doc.w, doc.palette)
   if (doc.colorMode === 'gray') return toGray(data)
@@ -81,7 +81,7 @@ export function setColorMode(doc: SpriteDoc, mode: ColorMode, opts: { dither?: b
   return { ...doc, colorMode: 'rgb' }
 }
 
-/** Troca a entrada `index` da paleta; no modo indexado, os pixels daquela cor acompanham. */
+/** Replaces palette entry `index`; in indexed mode, the pixels of that color follow. */
 export function setPaletteColor(doc: SpriteDoc, index: number, color: RGBA): SpriteDoc {
   const old = doc.palette[index]
   if (!old) return doc
@@ -91,7 +91,7 @@ export function setPaletteColor(doc: SpriteDoc, index: number, color: RGBA): Spr
   return d
 }
 
-/** Remove entradas; no modo indexado, os pixels delas vão para a cor mais próxima que sobrou. */
+/** Removes entries; in indexed mode, their pixels go to the nearest remaining color. */
 export function removePaletteColors(doc: SpriteDoc, indices: number[]): SpriteDoc {
   const gone = new Set(indices)
   const palette = doc.palette.filter((_, i) => !gone.has(i))
@@ -100,14 +100,14 @@ export function removePaletteColors(doc: SpriteDoc, indices: number[]): SpriteDo
   return mapScope(d, 'sprite', 0, 0, (data, w) => quantize(data, w, palette))
 }
 
-/** Substitui a paleta inteira (importar/preset). No indexado, reencaixa os pixels na nova paleta. */
+/** Replaces the whole palette (import/preset). In indexed mode, refits the pixels to the new palette. */
 export function replacePalette(doc: SpriteDoc, palette: RGBA[], remap = true): SpriteDoc {
   const d: SpriteDoc = { ...doc, palette: palette.slice(0, 256) }
   if (!remap || doc.colorMode !== 'indexed' || !palette.some((c) => c[3] > 0)) return d
   return mapScope(d, 'sprite', 0, 0, (data, w) => quantize(data, w, d.palette))
 }
 
-/** Índice da cor na paleta (exato), ou -1. */
+/** Index of the color in the palette (exact), or -1. */
 export function paletteIndexOf(doc: SpriteDoc, c: RGBA): number {
   return doc.palette.findIndex((p) => p[0] === c[0] && p[1] === c[1] && p[2] === c[2] && p[3] === c[3])
 }

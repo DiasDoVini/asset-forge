@@ -1,4 +1,4 @@
-"""Autotile (aceite §B): máscaras, geração das 16 variantes, atlas, validadores de tile e o pipeline."""
+"""Autotile (acceptance §B): masks, generation of the 16 variants, atlas, tile validators and the pipeline."""
 import json
 from pathlib import Path
 
@@ -22,7 +22,7 @@ PAL = PaletteSet.from_dict({"core": ["#0b0a12", "#1a1830"],
 
 
 def dirt_base(seed: int = 3) -> Image.Image:
-    """Base tileável: ruído por pixel (periódico por construção) nas cores da terra."""
+    """Tileable base: per-pixel noise (periodic by construction) in earth colors."""
     rng = np.random.default_rng(seed)
     cols = np.array([[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in DIRT[2:6]], np.uint8)
     idx = rng.integers(0, len(cols), (16, 16))
@@ -45,7 +45,7 @@ def reg():
     set_registry(None)
 
 
-# ---------------------------------------------------------------- máscaras
+# ---------------------------------------------------------------- masks
 
 def test_mask_convention():
     assert (at.UP, at.RIGHT, at.DOWN, at.LEFT) == (1, 2, 4, 8)
@@ -67,7 +67,7 @@ def test_default_test_grid_covers_all_16_masks():
     assert set(m.ravel()) - {-1} == set(range(16))
 
 
-# ---------------------------------------------------------------- geração
+# ---------------------------------------------------------------- generation
 
 def test_make_autotile_set_16_variants_edges_only(full):
     base = np.asarray(dirt_base())
@@ -79,17 +79,17 @@ def test_make_autotile_set_16_variants_edges_only(full):
         assert set(np.unique(a[..., 3])) <= {0, 255}
         ex = at.exposed(m)
         diff = (a != base).any(axis=2)
-        # o miolo (longe de qualquer lado exposto) fica igual ao base
+        # the core (far from any exposed side) stays equal to the base
         assert not diff[7:9, 7:9].any()
         if not ex["up"]:
-            assert not diff[0, 4:12].any(), m          # lado de cima sólido: linha 0 igual ao base
+            assert not diff[0, 4:12].any(), m          # top side solid: row 0 equal to the base
         else:
-            assert diff[0, 4:12].all(), m              # topo exposto: crosta de grama
+            assert diff[0, 4:12].all(), m              # exposed top: grass crust
         if not ex["left"]:
             assert not diff[6:10, 0].any(), m
         else:
-            assert diff[6:10, 0].any(), m              # aro escurecido
-    # a crosta usa as cores da grama
+            assert diff[6:10, 0].any(), m              # darkened rim
+    # the crust uses the grass colors
     top = np.asarray(full[14])
     greens = {tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in GREENS}
     assert all(tuple(px[:3]) in greens for px in top[0])
@@ -109,8 +109,8 @@ def test_corner_modes():
     a = np.asarray(cut)
     assert a[0, 0, 3] == 0 and a[15, 15, 3] == 0 and a[0, 1, 3] == 255
     rnd = np.asarray(at.make_variant(base, 0, "grass"))
-    assert (rnd[..., 3] == 255).all()                      # "round" é opaco
-    assert tuple(rnd[0, 0, :3]) == (0x4d, 0x5b, 0x2f)       # canto de cima = corner_color
+    assert (rnd[..., 3] == 255).all()                      # "round" is opaque
+    assert tuple(rnd[0, 0, :3]) == (0x4d, 0x5b, 0x2f)       # top corner = corner_color
     none = np.asarray(at.make_variant(base, 6, {"preset": "grass", "corner": "none"}))
     assert tuple(none[0, 0, :3]) != (0x4d, 0x5b, 0x2f)
 
@@ -121,7 +121,7 @@ def test_minimal_set_names_and_variant_b(full):
     assert mini["dirt_top"] is full[14] and mini["dirt_top_l"] is full[6] and mini["dirt_top_r"] is full[12]
     b = np.asarray(mini["dirt_top_b"])
     assert not np.array_equal(b, np.asarray(full[14]))
-    assert np.array_equal(b[8:], np.asarray(full[14])[8:])       # só o topo muda
+    assert np.array_equal(b[8:], np.asarray(full[14])[8:])       # only the top changes
 
 
 def test_edge_style_presets_and_errors():
@@ -135,7 +135,7 @@ def test_edge_style_presets_and_errors():
 
 def test_shade_toward_picks_darker_palette_color():
     assert at.shade_toward("#563a2a", DIRT, 0.8) == "#47301f"
-    assert at.shade_toward("#2e1e14", DIRT, 0.8) == "#2e1e14"       # nada mais escuro: mantém
+    assert at.shade_toward("#2e1e14", DIRT, 0.8) == "#2e1e14"       # nothing darker: keeps
     assert at.shade_toward("#563a2a", DIRT, 1.2) in {"#5e4030", "#664633"}
 
 
@@ -143,7 +143,7 @@ def test_render_test_map(full):
     img = at.render_test_map(full)
     assert img.size == (12 * 16, 8 * 16)
     a = np.asarray(img)
-    assert a[0:16, 16:32, 3].max() == 0                        # célula de ar
+    assert a[0:16, 16:32, 3].max() == 0                        # air cell
     assert np.array_equal(a[16 * 7:16 * 8, 16 * 5:16 * 6], np.asarray(full[11]))
     bg = np.asarray(at.render_test_map(full, background="#1a1830"))
     assert (bg[..., 3] == 255).all()
@@ -174,7 +174,7 @@ def test_atlas_metadata_and_json(tmp_path, full):
         at.atlas({"x": Image.new("RGBA", (8, 8))})
 
 
-# ---------------------------------------------------------------- validadores
+# ---------------------------------------------------------------- validators
 
 def test_check_autotile_passes_on_generated_set(full):
     checks = {c.id: c for c in V.check_autotile(full)}
@@ -197,7 +197,7 @@ def test_check_autotile_missing_and_minimal_list(full):
 def test_check_autotile_fails_on_seam_and_alpha(full):
     bad = dict(full)
     a = np.asarray(full[11]).copy()
-    a[:, 0, :3] = [0xb6, 0xc9, 0x7a]                  # coluna clara na junção esquerda (lado sólido)
+    a[:, 0, :3] = [0xb6, 0xc9, 0x7a]                  # light column at the left join (solid side)
     bad[11] = Image.fromarray(a, "RGBA")
     c = {c.id: c for c in V.check_autotile(bad)}
     assert not c["autotile_seams"].ok and "|11" in c["autotile_seams"].detail
@@ -212,15 +212,15 @@ def test_check_autotile_fails_on_seam_and_alpha(full):
 
 
 def test_check_autotile_map_detects_step_and_orphan(full):
-    # degrau: a crosta da máscara 6 (topo e esquerda expostos) desce até a linha 10 na coluna da junção com o 14
+    # step: the crust of mask 6 (top and left exposed) drops to row 10 at the column of the join with 14
     step = dict(full)
     a = np.asarray(full[6]).copy()
     a[0:11, 15, :3] = [0x9a, 0xae, 0x63]
     step[6] = Image.fromarray(a, "RGBA")
     c = {c.id: c for c in V.check_autotile(step)}["autotile_map"]
-    assert not c.ok and "degrau" in c.detail
-    # órfão: base liso com um par de pixels X que só se encontra atravessando a emenda (col 15 | col 0);
-    # se a máscara 13 perde o seu X da col 0, o X da col 15 da vizinha 7 fica sozinho no mapa
+    assert not c.ok and "step" in c.detail
+    # orphan: plain base with a pair of X pixels that only meet across the seam (col 15 | col 0);
+    # if mask 13 loses its X at col 0, the X at col 15 of neighbor 7 is left alone on the map
     flat = np.full((16, 16, 4), 255, np.uint8)
     flat[..., :3] = [0x56, 0x3a, 0x2a]
     flat[8, 0, :3] = flat[8, 15, :3] = [0x7b, 0x5c, 0x45]
@@ -230,14 +230,14 @@ def test_check_autotile_map_detects_step_and_orphan(full):
     o[8, 0, :3] = [0x56, 0x3a, 0x2a]
     good[13] = Image.fromarray(o, "RGBA")
     c = {c.id: c for c in V.check_autotile(good)}["autotile_map"]
-    assert not c.ok and "órfão" in c.detail and c.data["orphan_px"]
-    # ilha: canto cortado deixando um pixel opaco solto
+    assert not c.ok and "orphan" in c.detail and c.data["orphan_px"]
+    # island: cut corner leaving a loose opaque pixel
     island = dict(full)
     i = np.asarray(full[0]).copy()
     i[0:3, 0:3, 3] = 0
     i[0, 0, 3] = 255
     island[0] = Image.fromarray(i, "RGBA")
-    assert "isolado" in {c.id: c for c in V.check_autotile(island)}["autotile_map"].detail
+    assert "isolated" in {c.id: c for c in V.check_autotile(island)}["autotile_map"].detail
 
 
 def _solid(colors, seed=0):
@@ -253,26 +253,26 @@ def test_check_wall_contrast_pass_and_fail():
     wall = _solid(["#33241b", "#35261d", "#392920"])
     c = V.check_wall_contrast(solid, wall)
     assert c.ok and c.elim and c.data["wall"]["luminance"] < c.data["solid"]["luminance"]
-    bright = V.check_wall_contrast(wall, solid)               # invertido: parede mais clara
-    assert not bright.ok and "luminância" in bright.detail
-    # escura mas com o mesmo contraste interno que o sólido: reprova no contraste
+    bright = V.check_wall_contrast(wall, solid)               # inverted: lighter wall
+    assert not bright.ok and "luminance" in bright.detail
+    # dark but with the same internal contrast as the solid: fails on contrast
     flat_solid = _solid(["#563a2a"])
     harsh_wall = _solid(["#0b0a12", "#392920"])
     hc = V.check_wall_contrast(flat_solid, harsh_wall)
-    assert not hc.ok and "contraste" in hc.detail
+    assert not hc.ok and "contrast" in hc.detail
 
 
 def test_check_ore_on_base_pass_and_fail():
     base = _solid(["#3a3b4d", "#45475c", "#313243"])
     ore = np.asarray(base).copy()
-    ore[2:6, 2:6, :3] = [0xc8, 0x70, 0x2f]                       # 16 px de cobre = 94% igual
+    ore[2:6, 2:6, :3] = [0xc8, 0x70, 0x2f]                       # 16 px of copper = 94% identical
     c = V.check_ore_on_base(Image.fromarray(ore, "RGBA"), base)
     assert c.ok and c.data["shared"] == pytest.approx(240 / 256, abs=1e-3)
     floating = ore.copy()
     floating[10:12, 10:12, 3] = 0
     f = V.check_ore_on_base(Image.fromarray(floating, "RGBA"), base)
-    assert not f.ok and "transparentes" in f.detail
-    other = _solid(["#3a3b4d", "#45475c", "#313243"], seed=9)     # outra pedra: < 60% igual
+    assert not f.ok and "transparent" in f.detail
+    other = _solid(["#3a3b4d", "#45475c", "#313243"], seed=9)     # another stone: < 60% identical
     assert not V.check_ore_on_base(other, base).ok
     assert not V.check_ore_on_base(Image.new("RGBA", (8, 8)), base).ok
 

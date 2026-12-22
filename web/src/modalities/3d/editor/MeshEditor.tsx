@@ -32,6 +32,7 @@ import {
 import { MirrorPreview, ToolPreview, type GizmoMode } from "./Previews"
 import { Sculptor, type BrushMode } from "./sculpt"
 import { StudioEnvironment } from "../environment"
+import { tr } from '@/core/i18n'
 
 type Mode = "edit" | "sculpt"
 
@@ -124,10 +125,10 @@ export function MeshEditor({ asset, project }: PanelProps) {
   }
 
   const apply = async () => {
-    setBusy("Aplicando edições…")
+    setBusy(tr('Applying edits…'))
     try {
       const ref = await runJob(project.slug, "3d.edit", { input_asset: asset.ref, ops: toEditOps(model, tools) })
-      toast.success(`Salvo como ${ref}`)
+      toast.success(tr('Saved as {ref}', { ref }))
       setTools([])
       setModel(new THREE.Matrix4())
       await openVersion(ref)
@@ -138,7 +139,7 @@ export function MeshEditor({ asset, project }: PanelProps) {
     }
   }
 
-  if (!file) return <p className="p-4 text-sm text-muted-foreground">Este asset não tem malha 3D para editar.</p>
+  if (!file) return <p className="p-4 text-sm text-muted-foreground">{tr('This asset has no 3D mesh to edit.')}</p>
 
   return (
     <div className="flex h-full min-h-[520px] w-full gap-3">
@@ -172,9 +173,9 @@ export function MeshEditor({ asset, project }: PanelProps) {
         </Canvas>
         {mode === "edit" && (
           <div className="absolute top-2 left-2 flex gap-1 rounded-md bg-background/80 p-1 backdrop-blur">
-            <IconToggle on={gizmo === "translate"} onClick={() => setGizmo("translate")} label="Mover (W)"><Move3d /></IconToggle>
-            <IconToggle on={gizmo === "rotate"} onClick={() => setGizmo("rotate")} label="Girar (E)"><Rotate3d /></IconToggle>
-            <IconToggle on={gizmo === "scale"} onClick={() => setGizmo("scale")} label="Escalar (R)"><Scale3d /></IconToggle>
+            <IconToggle on={gizmo === "translate"} onClick={() => setGizmo("translate")} label={tr('Move (W)')}><Move3d /></IconToggle>
+            <IconToggle on={gizmo === "rotate"} onClick={() => setGizmo("rotate")} label={tr('Rotate (E)')}><Rotate3d /></IconToggle>
+            <IconToggle on={gizmo === "scale"} onClick={() => setGizmo("scale")} label={tr('Scale (R)')}><Scale3d /></IconToggle>
           </div>
         )}
         {mode === "sculpt" && sculptor && (
@@ -185,7 +186,7 @@ export function MeshEditor({ asset, project }: PanelProps) {
               setSaving(true)
               try {
                 const ref = await saveSculpt(sculptor, asset, project.slug, extOf(file.path))
-                toast.success(`Escultura salva como ${ref}`)
+                toast.success(tr('Sculpt saved as {ref}', { ref }))
                 setMode("edit")
                 setStrokes(0)
                 await openVersion(ref)
@@ -205,37 +206,37 @@ export function MeshEditor({ asset, project }: PanelProps) {
 
       <aside className="w-72 shrink-0 space-y-4 overflow-y-auto pr-1 text-sm">
         {mode === "sculpt" ? (
-          <p className="text-xs text-muted-foreground">Arraste sobre a malha para esculpir. Botão direito/scroll movem a câmera.</p>
+          <p className="text-xs text-muted-foreground">{tr('Drag over the mesh to sculpt. Right button/scroll move the camera.')}</p>
         ) : (
           <>
-            <Section title="Ferramentas">
+            <Section title={tr('Tools')}>
               <div className="grid grid-cols-3 gap-1">
-                <ToolButton icon={<Move3d />} label="Modelo" active={selected === "model"} onClick={() => setSelected("model")} />
-                <ToolButton icon={<Scissors />} label="Cortar" onClick={() => add(defaultTool("cut", center, size))} />
-                <ToolButton icon={<Cylinder />} label="Forma" onClick={() => add(defaultTool("primitive", center, size))} />
-                <ToolButton icon={<Type />} label="Texto" onClick={() => add(defaultTool("text", center.clone().setZ(stats ? stats.min.z + stats.size.z : 0), size))} />
-                <ToolButton icon={<FlipHorizontal2 />} label="Espelhar" onClick={() => add(defaultTool("mirror", center, size))} />
-                <ToolButton icon={<Brush />} label="Esculpir" disabled={dirty}
-                  title={dirty ? "Aplique ou descarte as edições antes de esculpir" : undefined}
+                <ToolButton icon={<Move3d />} label={tr('Model')} active={selected === "model"} onClick={() => setSelected("model")} />
+                <ToolButton icon={<Scissors />} label={tr('Plane cut')} onClick={() => add(defaultTool("cut", center, size))} />
+                <ToolButton icon={<Cylinder />} label={tr('Shape')} onClick={() => add(defaultTool("primitive", center, size))} />
+                <ToolButton icon={<Type />} label={tr('Text')} onClick={() => add(defaultTool("text", center.clone().setZ(stats ? stats.min.z + stats.size.z : 0), size))} />
+                <ToolButton icon={<FlipHorizontal2 />} label={tr('Mirror')} onClick={() => add(defaultTool("mirror", center, size))} />
+                <ToolButton icon={<Brush />} label={tr('Sculpt')} disabled={dirty}
+                  title={dirty ? tr('Apply or discard the edits before sculpting') : undefined}
                   onClick={() => { setSelected(null); setMode("sculpt") }} />
               </div>
             </Section>
 
             {selected === "model" && (
-              <Section title="Modelo">
-                <p className="text-xs text-muted-foreground">Use o gizmo (W/E/R) para mover, girar ou escalar o modelo inteiro.</p>
-                <Button size="sm" variant="outline" onClick={() => setModel(new THREE.Matrix4())}>Resetar transformação</Button>
+              <Section title={tr('Model')}>
+                <p className="text-xs text-muted-foreground">{tr('Use the gizmo (W/E/R) to move, rotate or scale the whole model.')}</p>
+                <Button size="sm" variant="outline" onClick={() => setModel(new THREE.Matrix4())}>{tr('Reset transform')}</Button>
               </Section>
             )}
             {current && <ToolSettings tool={current} unit={unit} size={size} onChange={(p) => update(current.id, p)} />}
 
             {tools.length > 0 && (
-              <Section title={`Edições (${tools.length})`}>
+              <Section title={tr('Edits ({count})', { count: tools.length })}>
                 <ul className="space-y-1">
                   {tools.map((t, i) => (
                     <li key={t.id} className={cn("flex items-center gap-2 rounded px-2 py-1", selected === t.id ? "bg-accent" : "hover:bg-accent/50")}>
                       <button className="flex-1 truncate text-left" onClick={() => setSelected(t.id)}>{i + 1}. {describe(t)}</button>
-                      <Button size="icon-xs" variant="ghost" aria-label="Remover" onClick={() => remove(t.id)}><Trash2 /></Button>
+                      <Button size="icon-xs" variant="ghost" aria-label={tr('Remove')} onClick={() => remove(t.id)}><Trash2 /></Button>
                     </li>
                   ))}
                 </ul>
@@ -243,10 +244,10 @@ export function MeshEditor({ asset, project }: PanelProps) {
             )}
 
             <div className="flex gap-2">
-              <Button className="flex-1" disabled={!dirty || !!busy} onClick={apply}><Check />Aplicar</Button>
-              <Button variant="outline" disabled={!dirty || !!busy} onClick={() => { setTools([]); setModel(new THREE.Matrix4()); setSelected(null) }}><X />Descartar</Button>
+              <Button className="flex-1" disabled={!dirty || !!busy} onClick={apply}><Check />{tr('Apply')}</Button>
+              <Button variant="outline" disabled={!dirty || !!busy} onClick={() => { setTools([]); setModel(new THREE.Matrix4()); setSelected(null) }}><X />{tr('Discard')}</Button>
             </div>
-            <p className="text-xs text-muted-foreground">Aplicar cria uma nova versão; a atual fica no histórico.</p>
+            <p className="text-xs text-muted-foreground">{tr('Applying creates a new version; the current one stays in the history.')}</p>
 
             <AISection asset={asset} projectSlug={project.slug} size={size} center={center} busy={!!busy} setBusy={setBusy}
               onPart={(t) => add(t)} onEdited={openVersion} />
@@ -283,21 +284,21 @@ function ModelNode({ obj, matrix, hidden, selected, gizmo, onSelect, onChange }:
 // ---- tool settings ----------------------------------------------------------------------
 
 function describe(t: Tool): string {
-  const modeName: Record<BoolMode, string> = { add: "somar", subtract: "subtrair", intersect: "interseção" }
+  const modeName: Record<BoolMode, string> = { add: tr('add'), subtract: tr('subtract'), intersect: tr('intersect') }
   switch (t.kind) {
-    case "cut": return `Corte (manter ${t.keep === "back" ? "abaixo" : "acima"})`
+    case "cut": return tr('Cut (keep {keep})', { keep: t.keep === "back" ? tr('below') : tr('above') })
     case "primitive": return `${SHAPES.find((s) => s.id === t.shape)?.label} · ${modeName[t.mode]}`
-    case "text": return `Texto “${t.text}” · ${t.mode === "subtract" ? "gravado" : "relevo"}`
-    case "mirror": return t.mode === "mirror" ? `Espelhar ${t.axis.toUpperCase()}` : `Simetrizar ${t.axis.toUpperCase()}`
-    case "mesh": return `Parte ${t.asset} · ${modeName[t.mode]}`
+    case "text": return tr('Text “{text}” · {mode}', { text: t.text, mode: t.mode === "subtract" ? tr('engraved') : tr('raised') })
+    case "mirror": return t.mode === "mirror" ? tr('Mirror {axis}', { axis: t.axis.toUpperCase() }) : `Simetrizar ${t.axis.toUpperCase()}`
+    case "mesh": return tr('Part {asset} · {modeName}', { asset: t.asset, modeName: modeName[t.mode] })
   }
 }
 
 const SHAPES: { id: Shape; label: string; icon: ReactNode }[] = [
-  { id: "box", label: "Cubo", icon: <Box /> },
-  { id: "cylinder", label: "Cilindro", icon: <Cylinder /> },
-  { id: "sphere", label: "Esfera", icon: <Circle /> },
-  { id: "cone", label: "Cone", icon: <Cone /> },
+  { id: "box", label: tr('Cube'), icon: <Box /> },
+  { id: "cylinder", label: tr('Cylinder'), icon: <Cylinder /> },
+  { id: "sphere", label: tr('Sphere'), icon: <Circle /> },
+  { id: "cone", label: tr('Cone'), icon: <Cone /> },
 ]
 
 function ToolSettings({ tool, unit, size, onChange }: { tool: Tool; unit: string; size: number; onChange: (p: Partial<Tool>) => void }) {
@@ -305,48 +306,48 @@ function ToolSettings({ tool, unit, size, onChange }: { tool: Tool; unit: string
   switch (tool.kind) {
     case "cut":
       return (
-        <Section title="Corte">
-          <Segmented value={tool.keep} onChange={(keep) => onChange({ keep })} options={[["back", "Manter abaixo"], ["front", "Manter acima"]]} />
-          <p className="text-xs text-muted-foreground">Mova/gire o plano (W/E). A seta indica o lado mantido; a face cortada é fechada.</p>
+        <Section title={tr('Plane cut')}>
+          <Segmented value={tool.keep} onChange={(keep) => onChange({ keep })} options={[["back", tr('Keep below')], ["front", tr('Keep above')]]} />
+          <p className="text-xs text-muted-foreground">{tr('Move/rotate the plane (W/E). The arrow shows the side that is kept; the cut face is closed.')}</p>
         </Section>
       )
     case "primitive":
       return (
-        <Section title="Forma">
+        <Section title={tr('Shape')}>
           <div className="grid grid-cols-4 gap-1">
             {SHAPES.map((s) => (
               <IconToggle key={s.id} on={tool.shape === s.id} onClick={() => onChange({ shape: s.id })} label={s.label}>{s.icon}</IconToggle>
             ))}
           </div>
           <ModeToggle value={tool.mode} onChange={(mode) => onChange({ mode })} />
-          <VecInput label={`Tamanho${unit ? ` (${unit})` : ""}`} value={tool.scale} step={step} onChange={(scale) => onChange({ scale })} />
+          <VecInput label={tr('Size{value}', { value: unit ? ` (${unit})` : "" })} value={tool.scale} step={step} onChange={(scale) => onChange({ scale })} />
         </Section>
       )
     case "text":
       return (
-        <Section title="Texto">
+        <Section title={tr('Text')}>
           <Textarea rows={2} value={tool.text} onChange={(e) => onChange({ text: e.target.value })} />
-          <Segmented value={tool.mode === "subtract" ? "subtract" : "add"} onChange={(mode) => onChange({ mode })} options={[["add", "Relevo"], ["subtract", "Gravado"]]} />
-          <NumInput label={`Altura${unit ? ` (${unit})` : ""}`} value={tool.height} step={step} onChange={(height) => onChange({ height })} />
-          <NumInput label={`Profundidade${unit ? ` (${unit})` : ""}`} value={tool.depth} step={step / 10} onChange={(depth) => onChange({ depth })} />
-          <p className="text-xs text-muted-foreground">O texto sai da face do retângulo na direção da seta azul do gizmo (Z local). Para gravar, afunde-o na superfície.</p>
+          <Segmented value={tool.mode === "subtract" ? "subtract" : "add"} onChange={(mode) => onChange({ mode })} options={[["add", tr('Raised')], ["subtract", tr('Engraved')]]} />
+          <NumInput label={tr('Height{value}', { value: unit ? ` (${unit})` : "" })} value={tool.height} step={step} onChange={(height) => onChange({ height })} />
+          <NumInput label={tr('Depth{value}', { value: unit ? ` (${unit})` : "" })} value={tool.depth} step={step / 10} onChange={(depth) => onChange({ depth })} />
+          <p className="text-xs text-muted-foreground">{tr('The text extends from the rectangle\'s face in the direction of the gizmo\'s blue arrow (local Z). To engrave, sink it into the surface.')}</p>
         </Section>
       )
     case "mirror":
       return (
-        <Section title="Espelhar">
+        <Section title={tr('Mirror')}>
           <Segmented value={tool.axis} onChange={(axis) => onChange({ axis })} options={[["x", "X"], ["y", "Y"], ["z", "Z"]]} />
           <Segmented value={tool.mode} onChange={(mode) => onChange({ mode })}
-            options={[["symmetrize_positive", "Simetrizar +"], ["symmetrize_negative", "Simetrizar −"], ["mirror", "Espelhar"]]} />
-          <NumInput label="Posição do plano" value={tool.origin} step={step} onChange={(origin) => onChange({ origin })} />
+            options={[["symmetrize_positive", tr('Symmetrize +')], ["symmetrize_negative", tr('Symmetrize −')], ["mirror", tr('Mirror')]]} />
+          <NumInput label={tr('Plane position')} value={tool.origin} step={step} onChange={(origin) => onChange({ origin })} />
         </Section>
       )
     case "mesh":
       return (
-        <Section title="Parte">
+        <Section title={tr('Part')}>
           <p className="truncate font-mono text-xs">{tool.asset}</p>
           <ModeToggle value={tool.mode} onChange={(mode) => onChange({ mode })} />
-          <p className="text-xs text-muted-foreground">Posicione com o gizmo (W/E/R). Ao aplicar, a parte é unida à malha.</p>
+          <p className="text-xs text-muted-foreground">{tr('Position with the gizmo (W/E/R). On apply, the part is merged into the mesh.')}</p>
         </Section>
       )
   }
@@ -363,10 +364,10 @@ function AISection({ asset, projectSlug, size, center, busy, setBusy, onPart, on
   const [existing, setExisting] = useState<string | undefined>()
 
   const aiEdit = async () => {
-    setBusy("Editando com IA (imagem → 3D)… pode levar ~2 min")
+    setBusy(tr('Editing with AI (image → 3D)… may take ~2 min'))
     try {
       const ref = await runJob(projectSlug, "3d.ai_edit", { input_asset: asset.ref, instruction })
-      toast.success(`Edição com IA salva como ${ref}`)
+      toast.success(tr('AI edit saved as {ref}', { ref }))
       setInstruction("")
       onEdited(ref)
     } catch (e) {
@@ -381,7 +382,7 @@ function AISection({ asset, projectSlug, size, center, busy, setBusy, onPart, on
     const versions = await api.versions(projectSlug, slug)
     const v = (version ? versions.find((x) => x.version === version) : undefined) ?? versions[0]
     const file = v && (primaryFile(v) ?? v.files.find(isMeshFile))
-    if (!v || !file || !isMeshFile(file)) throw new Error(`${ref} não tem malha 3D`)
+    if (!v || !file || !isMeshFile(file)) throw new Error(tr('{ref} has no 3D mesh', { ref }))
     const part = await loadMesh(file.url, extOf(file.path))
     const s = meshStats(part)
     const k = (size * 0.3) / Math.max(s.size.x, s.size.y, s.size.z, 1e-9) // start at ~30% of the model
@@ -390,11 +391,11 @@ function AISection({ asset, projectSlug, size, center, busy, setBusy, onPart, on
   }
 
   const generatePart = async () => {
-    setBusy("Gerando parte com IA… ~2 min")
+    setBusy(tr('Generating part with AI… ~2 min'))
     try {
       const ref = await runJob(projectSlug, "3d.text_to_3d", { prompt: partPrompt, asset_type: "object" })
       await addPart(ref)
-      toast.success(`Parte ${ref} gerada: posicione e aplique`)
+      toast.success(tr('Part {ref} generated: position it and apply', { ref }))
       setPartPrompt("")
     } catch (e) {
       toast.error(String(e))
@@ -404,23 +405,23 @@ function AISection({ asset, projectSlug, size, center, busy, setBusy, onPart, on
   }
 
   return (
-    <Section title="Inteligência artificial">
+    <Section title={tr('Artificial intelligence')}>
       <div className="space-y-1.5">
-        <Label className="text-xs">Editar com IA</Label>
-        <Textarea rows={2} placeholder="ex.: abra a tampa · adicione dois chifres · deixe mais alto" value={instruction} onChange={(e) => setInstruction(e.target.value)} />
-        <Button size="sm" className="w-full" disabled={busy || !instruction.trim()} onClick={aiEdit}><Wand2 />Editar e regenerar</Button>
-        <p className="text-xs text-muted-foreground">Edita a imagem de origem (Qwen-Image-Edit) e gera o 3D de novo com a mesma seed.</p>
+        <Label className="text-xs">{tr('Edit with AI')}</Label>
+        <Textarea rows={2} placeholder={tr('e.g. open the lid · add two horns · make it taller')} value={instruction} onChange={(e) => setInstruction(e.target.value)} />
+        <Button size="sm" className="w-full" disabled={busy || !instruction.trim()} onClick={aiEdit}><Wand2 />{tr('Edit and regenerate')}</Button>
+        <p className="text-xs text-muted-foreground">{tr('Edits the source image (Qwen-Image-Edit) and regenerates the 3D with the same seed.')}</p>
       </div>
       <div className="space-y-1.5 pt-2">
-        <Label className="text-xs">Gerar parte e encaixar</Label>
-        <Input placeholder="ex.: alça de ferro curva" value={partPrompt} onChange={(e) => setPartPrompt(e.target.value)} />
-        <Button size="sm" variant="secondary" className="w-full" disabled={busy || !partPrompt.trim()} onClick={generatePart}><Sparkles />Gerar parte</Button>
+        <Label className="text-xs">{tr('Generate part and fit it')}</Label>
+        <Input placeholder={tr('e.g. curved iron handle')} value={partPrompt} onChange={(e) => setPartPrompt(e.target.value)} />
+        <Button size="sm" variant="secondary" className="w-full" disabled={busy || !partPrompt.trim()} onClick={generatePart}><Sparkles />{tr('Generate part')}</Button>
       </div>
       <div className="space-y-1.5 pt-2">
-        <Label className="text-xs">Usar outro asset como parte</Label>
-        <AssetPicker project={projectSlug} value={existing} modality="3d" placeholder="Escolher malha" onChange={setExisting} />
+        <Label className="text-xs">{tr('Use another asset as a part')}</Label>
+        <AssetPicker project={projectSlug} value={existing} modality="3d" placeholder={tr('Choose mesh')} onChange={setExisting} />
         <Button size="sm" variant="outline" className="w-full" disabled={busy || !existing}
-          onClick={() => existing && addPart(existing).catch((e) => toast.error(String(e)))}>Adicionar</Button>
+          onClick={() => existing && addPart(existing).catch((e) => toast.error(String(e)))}>{tr('Add')}</Button>
       </div>
     </Section>
   )
@@ -429,10 +430,10 @@ function AISection({ asset, projectSlug, size, center, busy, setBusy, onPart, on
 // ---- sculpt ----------------------------------------------------------------------------------
 
 const BRUSHES: { id: BrushMode; label: string }[] = [
-  { id: "inflate", label: "Inflar" },
-  { id: "deflate", label: "Afundar" },
-  { id: "smooth", label: "Suavizar" },
-  { id: "flatten", label: "Achatar" },
+  { id: "inflate", label: tr('Inflate') },
+  { id: "deflate", label: tr('Deflate') },
+  { id: "smooth", label: tr('Smooth') },
+  { id: "flatten", label: tr('Flatten') },
 ]
 
 interface SculptBrush {
@@ -513,15 +514,15 @@ function SculptControls({ brush, setBrush, canUndo, canSave, saving, onUndo, onS
         ))}
       </div>
       <div className="flex items-center gap-3 text-xs">
-        <span>Raio</span>
+        <span>{tr('Radius')}</span>
         <Slider className="w-28" min={1} max={40} value={[Math.round(brush.radius * 100)]} onValueChange={(v) => setBrush({ ...brush, radius: val(v) / 100 })} />
-        <span>Força</span>
+        <span>{tr('Strength')}</span>
         <Slider className="w-28" min={5} max={100} value={[Math.round(brush.strength * 100)]} onValueChange={(v) => setBrush({ ...brush, strength: val(v) / 100 })} />
       </div>
       <div className="flex gap-1">
-        <Button size="sm" variant="ghost" disabled={!canUndo || saving} onClick={onUndo}><Undo2 />Desfazer</Button>
-        <Button size="sm" disabled={!canSave || saving} onClick={onSave}>{saving ? <Loader2 className="animate-spin" /> : <Check />}Salvar escultura</Button>
-        <Button size="sm" variant="outline" disabled={saving} onClick={onExit}><X />Sair</Button>
+        <Button size="sm" variant="ghost" disabled={!canUndo || saving} onClick={onUndo}><Undo2 />{tr('Undo')}</Button>
+        <Button size="sm" disabled={!canSave || saving} onClick={onSave}>{saving ? <Loader2 className="animate-spin" /> : <Check />}{tr('Save sculpt')}</Button>
+        <Button size="sm" variant="outline" disabled={saving} onClick={onExit}><X />{tr('Exit')}</Button>
       </div>
     </div>
   )
@@ -586,7 +587,7 @@ function Segmented<T extends string>({ value, onChange, options }: { value: T; o
 }
 
 function ModeToggle({ value, onChange }: { value: BoolMode; onChange: (m: BoolMode) => void }) {
-  return <Segmented value={value} onChange={onChange} options={[["add", "Somar"], ["subtract", "Subtrair"], ["intersect", "Interseção"]]} />
+  return <Segmented value={value} onChange={onChange} options={[["add", tr('Add shape')], ["subtract", tr('Subtract')], ["intersect", tr('Intersect')]]} />
 }
 
 function NumInput({ label, value, step, onChange }: { label: string; value: number; step: number; onChange: (v: number) => void }) {

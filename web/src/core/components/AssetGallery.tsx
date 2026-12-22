@@ -18,6 +18,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import { EmptyState, LoadingState } from './PageState'
+import { tr } from '@/core/i18n'
 
 export function AssetGallery({ project }: { project: Project }) {
   const [search, setSearch] = useSearchParams()
@@ -38,12 +39,12 @@ export function AssetGallery({ project }: { project: Project }) {
   const [recursive, setRecursive] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [drag, setDrag] = useState(false)
-  const [pending, setPending] = useState<{ files: File[]; importer?: string } | null>(null) // aguardando o diálogo de importação
+  const [pending, setPending] = useState<{ files: File[]; importer?: string } | null>(null) // waiting for the import dialog
   const qc = useQueryClient()
   const nav = useNavigate()
   const organize = useOrganize(project.slug)
   const folders = useFolders(project.slug)
-  // em "Todos" mostra tudo; numa pasta mostra só ela (ou com subpastas, se marcado)
+  // in "All" shows everything; in a folder shows only it (or with subfolders, if checked)
   const assets = useQuery({
     queryKey: ['assets', project.slug, q, modality, kind, category, folder ?? '*', recursive],
     queryFn: () => api.assets(project.slug, { q, modality, kind, category, folder, recursive: folder ? recursive : undefined }),
@@ -60,7 +61,7 @@ export function AssetGallery({ project }: { project: Project }) {
       const out = []
       const { layeredUpload } = await import('@/modalities/2d/sprite/formats/layered')
       for (const f of files) {
-        const { file, note } = await layeredUpload(f) // .pxo/.psd/.kra: camadas preservadas via .aseprite
+        const { file, note } = await layeredUpload(f) // .pxo/.psd/.kra: layers preserved via .aseprite
         if (note) toast.warning(note)
         out.push(await api.uploadAsset(project.slug, file, { folder: folder || undefined }))
       }
@@ -70,7 +71,7 @@ export function AssetGallery({ project }: { project: Project }) {
       qc.invalidateQueries({ queryKey: ['assets', project.slug] })
       qc.invalidateQueries({ queryKey: ['folders', project.slug] })
       const conv = avs.filter((a) => a.extra?.import).map((a) => `${a.slug} (${a.kind})`)
-      toast.success(`Importado: ${avs.length} arquivo(s)`, { description: conv.length ? `Convertidos: ${conv.join(', ')}` : undefined })
+      toast.success(tr('Imported: {count} file(s)', { count: avs.length }), { description: conv.length ? tr('Converted: {conv}', { conv: conv.join(', ') }) : undefined })
     },
     onError: (e) => toast.error(String(e)),
   })
@@ -103,7 +104,7 @@ export function AssetGallery({ project }: { project: Project }) {
     const slugs = [...selected]
     const r = await organize(slugs, body)
     if (r) {
-      toast.success(`${r.updated.length} asset(s) organizados`)
+      toast.success(tr('{count} asset(s) organized', { count: r.updated.length }))
       setSelected(new Set())
     }
   }
@@ -129,94 +130,94 @@ export function AssetGallery({ project }: { project: Project }) {
           setDrag(false)
           if (!e.dataTransfer.files.length) return
           e.preventDefault()
-          // Shift ao soltar: abre o diálogo com as opções de cada formato
+          // Shift on drop: opens the dialog with each format's options
           if (e.shiftKey) setPending({ files: [...e.dataTransfer.files] })
           else upload.mutate([...e.dataTransfer.files])
         }}
       >
         {pending && <ImportDialog project={project} folder={folder || undefined} files={pending.files} initialImporter={pending.importer} onClose={() => setPending(null)} />}
-        {/* busca, modalidade, filtros e ações */}
+        {/* search, modality, filters and actions */}
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
           <div className="relative w-full sm:w-60">
             <Search className="absolute top-2 left-2 size-4 text-muted-foreground" aria-hidden />
-            <Input className="pl-8" placeholder="Buscar nome, prompt, tag, pasta…" aria-label="Buscar assets" value={q} onChange={(e) => setQ(e.target.value)} />
+            <Input className="pl-8" placeholder={tr('Search name, prompt, tag, folder…')} aria-label={tr('Search assets')} value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <Tabs value={modality} onValueChange={(v) => setModality(String(v))}>
             <TabsList className="max-w-full overflow-x-auto">
-              {[{ name: '', title: 'Todos' }, ...(modalities.data ?? [])].map((m) => (
+              {[{ name: '', title: tr('All') }, ...(modalities.data ?? [])].map((m) => (
                 <TabsTrigger key={m.name || 'all'} value={m.name}>{m.title}</TabsTrigger>
               ))}
             </TabsList>
           </Tabs>
           <Button size="sm" variant={showFilters || activeFilters > 0 ? 'secondary' : 'ghost'} aria-expanded={showFilters || activeFilters > 0}
             onClick={() => setShowFilters(!showFilters)}>
-            <SlidersHorizontal /> Filtros{activeFilters > 0 && <Badge className="ml-0.5 h-4 min-w-4 px-1">{activeFilters}</Badge>}
+            <SlidersHorizontal />{' '}{tr('Filters')}{activeFilters > 0 && <Badge className="ml-0.5 h-4 min-w-4 px-1">{activeFilters}</Badge>}
           </Button>
-          {/* pastas no mobile */}
+          {/* folders on mobile */}
           <div className="md:hidden">
-            <FolderSelect project={project} value={folder} onChange={(v) => setFolder(v)} allowKeep="Todas as pastas" className="h-7" />
+            <FolderSelect project={project} value={folder} onChange={(v) => setFolder(v)} allowKeep={tr('All folders')} className="h-7" />
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
             <NewSpriteButton project={project} folder={folder || undefined} />
             <NewPixelButton project={project.slug} folder={folder || undefined} />
-            <Button size="sm" variant="ghost" onClick={pickSheet} title="Escolha um PNG com vários sprites em grade: ele é importado e abre no editor de recorte">
-              <Scissors /> Recortar folha…
+            <Button size="sm" variant="ghost" onClick={pickSheet} title={tr('Choose a PNG with several sprites in a grid: it is imported and opens in the slice editor')}>
+              <Scissors />{' '}{tr('Slice sheet…')}
             </Button>
-            <Button size="sm" onClick={pick} disabled={upload.isPending} title="Importar arquivos (ou arraste para cá; Shift ao soltar abre as opções)">
-              <Upload /> Importar{folder ? ' aqui' : ''}…
+            <Button size="sm" onClick={pick} disabled={upload.isPending} title={tr('Import files (or drag them here; Shift on drop opens the options)')}>
+              <Upload />{' '}{tr('Import{folder}…', { folder: folder ? tr(' here') : '' })}
             </Button>
           </div>
         </div>
         {(showFilters || activeFilters > 0) && (
           <div className="flex flex-wrap items-center gap-1.5 border-b px-4 py-1.5 text-xs">
-            <NativeSelect size="sm" aria-label="Tipo" value={kind} onChange={(e) => setKind(e.target.value)}>
-              <option value="">Todos os tipos</option>
-              <option value="image">Imagens</option>
-              <option value="sprite">Sprites (pixel)</option>
-              <option value="animation">Animações</option>
-              <option value="mesh">Malhas 3D</option>
-              <option value="print">Impressão 3D</option>
+            <NativeSelect size="sm" aria-label={tr('Type')} value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="">{tr('All types')}</option>
+              <option value="image">{tr('Images')}</option>
+              <option value="sprite">{tr('Sprites (pixel)')}</option>
+              <option value="animation">{tr('Animations')}</option>
+              <option value="mesh">{tr('3D meshes')}</option>
+              <option value="print">{tr('3D printing')}</option>
             </NativeSelect>
             <span className="mx-1 h-4 border-l" aria-hidden />
             <button aria-pressed={!category} onClick={() => setCategory('')} className={cn('rounded-full border px-2 py-0.5', !category ? 'border-primary bg-primary/10' : 'hover:bg-muted')}>
-              Todas as categorias
+              {tr('All categories')}
             </button>
             {(project.categories ?? []).map((c) => (
               <button key={c.id} aria-pressed={category === c.id} onClick={() => setCategory(category === c.id ? '' : c.id)}
                 className={cn('flex items-center gap-1.5 rounded-full border px-2 py-0.5', category === c.id ? 'border-primary bg-primary/10' : 'hover:bg-muted')}>
-                <CategoryDot category={c} /> {c.name}
+                <CategoryDot category={c} /> {tr(c.name)}
               </button>
             ))}
             <button aria-pressed={category === '__none__'} onClick={() => setCategory(category === '__none__' ? '' : '__none__')}
               className={cn('rounded-full border px-2 py-0.5 text-muted-foreground', category === '__none__' ? 'border-primary bg-primary/10' : 'hover:bg-muted')}>
-              Sem categoria
+              {tr('No category')}
             </button>
             {activeFilters > 0 && (
-              <Button size="xs" variant="ghost" className="ml-auto" onClick={() => { setKind(''); setCategory('') }}>Limpar filtros</Button>
+              <Button size="xs" variant="ghost" className="ml-auto" onClick={() => { setKind(''); setCategory('') }}>{tr('Clear filters')}</Button>
             )}
           </div>
         )}
 
-        {/* breadcrumb + seleção */}
+        {/* breadcrumb + selection */}
         <div className="flex min-h-11 flex-wrap items-center gap-2 px-4 py-2 text-sm">
           {selected.size > 0 ? (
             <div className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-primary/5 px-2 py-1">
-              <span className="font-medium">{selected.size} selecionado(s)</span>
-              <span className="text-muted-foreground">Mover para</span>
-              <FolderSelect project={project} value={undefined} allowKeep="escolher pasta…" className="h-7"
+              <span className="font-medium">{tr('{size} selected', { size: selected.size })}</span>
+              <span className="text-muted-foreground">{tr('Move to')}</span>
+              <FolderSelect project={project} value={undefined} allowKeep={tr('choose folder…')} className="h-7"
                 onChange={(v) => v !== undefined && bulk({ folder: v })} />
-              <span className="text-muted-foreground">Categoria</span>
-              <CategorySelect project={project} value={undefined} allowKeep="escolher…" className="h-7"
+              <span className="text-muted-foreground">{tr('Category')}</span>
+              <CategorySelect project={project} value={undefined} allowKeep={tr('choose…')} className="h-7"
                 onChange={(v) => v !== undefined && bulk(v === null ? { clear_category: true } : { category: v })} />
-              <Button size="xs" variant="ghost" onClick={() => setSelected(new Set((assets.data ?? []).map((a) => a.slug)))}>Selecionar todos</Button>
-              <Button size="icon-xs" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())} title="Limpar seleção" aria-label="Limpar seleção"><X /></Button>
+              <Button size="xs" variant="ghost" onClick={() => setSelected(new Set((assets.data ?? []).map((a) => a.slug)))}>{tr('Select all')}</Button>
+              <Button size="icon-xs" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())} title={tr('Clear selection')} aria-label={tr('Clear selection')}><X /></Button>
             </div>
           ) : (
             <>
               <button className="text-muted-foreground hover:text-foreground" onClick={() => setFolder(undefined)}>
-                {folder === undefined ? <b className="text-foreground">Todos os assets</b> : 'Todos'}
+                {folder === undefined ? <b className="text-foreground">{tr('All assets')}</b> : tr('All')}
               </button>
-              {folder === '' && (<><ChevronRight className="size-3.5 text-muted-foreground" /><b>Sem pasta</b></>)}
+              {folder === '' && (<><ChevronRight className="size-3.5 text-muted-foreground" /><b>{tr('No folder')}</b></>)}
               {crumbs.map((c, i) => (
                 <span key={c.path} className="flex items-center gap-2">
                   <ChevronRight className="size-3.5 text-muted-foreground" />
@@ -227,7 +228,7 @@ export function AssetGallery({ project }: { project: Project }) {
               ))}
               {folder && (
                 <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-                  <Switch checked={recursive} onCheckedChange={setRecursive} /> incluir subpastas
+                  <Switch checked={recursive} onCheckedChange={setRecursive} />{' '}{tr('include subfolders')}
                 </label>
               )}
             </>
@@ -240,9 +241,8 @@ export function AssetGallery({ project }: { project: Project }) {
             <EmptyState
               className="mt-6"
               icon={<FolderOpen />}
-              title={activeFilters > 0 || q ? 'Nada com esses filtros' : folder !== undefined ? 'Pasta vazia' : 'Nenhum asset ainda'}
-              description={activeFilters > 0 || q ? 'Tente outra busca ou limpe os filtros.' : <>Gere na aba <Link className="underline" to={`/p/${project.slug}/gerar`}>Gerar</Link>,
-                converse na aba <Link className="underline" to={`/p/${project.slug}/chat`}>Chat</Link>, arraste arquivos aqui ou mova assets para esta pasta.</>}
+              title={activeFilters > 0 || q ? tr('Nothing matches these filters') : folder !== undefined ? tr('Empty folder') : tr('No assets yet')}
+              description={activeFilters > 0 || q ? tr('Try another search or clear the filters.') : <>{tr('Use the')}{' '}<Link className="underline" to={`/p/${project.slug}/generate`}>{tr('Generate')}</Link>{tr(' tab, chat in the')}{' '}<Link className="underline" to={`/p/${project.slug}/chat`}>{tr('Chat')}</Link>{tr(' tab, drag files here or move assets into this folder.')}</>}
             />
           )}
           <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
@@ -309,8 +309,8 @@ function AssetCard({ a, project, selected, selecting, showFolder, onToggle, onOp
         }}
         className={cn('absolute top-2 left-2 z-10 flex size-5 items-center justify-center rounded border bg-background/80',
           selected ? 'border-primary bg-primary text-primary-foreground' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100', selecting && 'opacity-100')}
-        title="Selecionar (Ctrl+clique ou Espaço)"
-        aria-label={selected ? 'Desmarcar' : 'Selecionar'}
+        title={tr('Select (Ctrl+click or Space)')}
+        aria-label={selected ? tr('Deselect') : tr('Select')}
         aria-pressed={selected}
       >
         {selected && <Check className="size-3.5" />}

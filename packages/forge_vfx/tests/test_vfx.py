@@ -13,7 +13,7 @@ from forge_vfx import library, modality, particle_presets, particles, render, sh
 from forge_vfx.shaders import ShaderDef
 
 gl_ok, _ = render.available()
-needs_gl = pytest.mark.skipif(not gl_ok, reason="sem OpenGL")
+needs_gl = pytest.mark.skipif(not gl_ok, reason="no OpenGL")
 
 
 @pytest.fixture(autouse=True)

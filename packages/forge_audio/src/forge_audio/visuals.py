@@ -1,4 +1,4 @@
-"""Imagens de prévia: forma de onda (thumbnail da galeria) e espectrograma (para o crítico e o inspetor)."""
+"""Preview images: waveform (gallery thumbnail) and spectrogram (for the critic and the inspector)."""
 from __future__ import annotations
 
 import numpy as np
@@ -10,7 +10,7 @@ BG = (20, 22, 30, 255)
 WAVE = (110, 190, 255)
 WAVE_RMS = (180, 225, 255)
 
-# mapa "inferno" simplificado (posição, rgb)
+# simplified "inferno" map (position, rgb)
 _STOPS = [(0.0, (0, 0, 4)), (0.15, (31, 12, 72)), (0.35, (102, 19, 110)), (0.55, (176, 50, 90)),
           (0.75, (237, 105, 37)), (0.9, (251, 180, 26)), (1.0, (252, 255, 164))]
 
@@ -40,7 +40,7 @@ def waveform(a: Audio, width: int = 768, height: int = 256, color=WAVE, bg=BG) -
 
 
 def spectrogram(a: Audio, width: int = 768, height: int = 256, n_fft: int = 2048, fmin: float = 30.0) -> Image.Image:
-    """Espectrograma em escala log de frequência (dB, faixa de 80 dB)."""
+    """Spectrogram on a log frequency scale (dB, 80 dB range)."""
     x = to_mono(a).data[:, 0]
     if len(x) < n_fft:
         x = np.pad(x, (0, n_fft - len(x)))
@@ -56,12 +56,12 @@ def spectrogram(a: Audio, width: int = 768, height: int = 256, n_fft: int = 2048
     rows = np.stack([np.interp(target, freqs, S[:, c]) for c in range(S.shape[1])], axis=1)
     dbs = 20 * np.log10(rows + 1e-9)
     dbs = np.clip((dbs - (dbs.max() - 80)) / 80, 0, 1)
-    rgb = _colormap(dbs[::-1])  # agudos no topo
+    rgb = _colormap(dbs[::-1])  # highs at the top
     return Image.fromarray(rgb, "RGB").convert("RGBA")
 
 
 def overview(a: Audio, width: int = 768) -> Image.Image:
-    """Forma de onda em cima, espectrograma embaixo (prévia para o crítico)."""
+    """Waveform on top, spectrogram below (preview for the critic)."""
     w = waveform(a, width, 160)
     s = spectrogram(a, width, 256)
     out = Image.new("RGBA", (width, 160 + 256 + 4), BG)

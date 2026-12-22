@@ -1,4 +1,4 @@
-// Opções › Assistente de IA: credencial do Claude e provedor/modelo padrão do AI Assistant (jobs) e do chat.
+// Options › AI assistant: Claude credential and default provider/model of the AI Assistant (jobs) and of the chat.
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, KeyRound, MessagesSquare, Trash2 } from 'lucide-react'
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ModelPicker } from '../components/ModelPicker'
 import { LoadingState } from '../components/PageState'
+import { tr } from '@/core/i18n'
 
 export function AITab() {
   const qc = useQueryClient()
@@ -17,7 +18,7 @@ export function AITab() {
   const save = async (role: 'assistant' | 'chat', v: { provider: string; model: string; effort: string }) => {
     try {
       qc.setQueryData(['ai'], await api.aiSetRole(role, v))
-      toast.success('Salvo')
+      toast.success(tr('Saved'))
     } catch (e) {
       toast.error(String(e instanceof Error ? e.message : e))
     }
@@ -27,16 +28,16 @@ export function AITab() {
       <ClaudeKey d={d} />
       <RoleCard
         icon={<Bot className="size-4" />}
-        title="AI Assistant (jobs com falha)"
-        description="Lê o erro, o log, o workflow rejeitado pelo ComfyUI e o estado das instâncias, explica a causa e propõe uma correção que você aplica com um clique (botão “Diagnosticar com IA” nos jobs que falharam)."
+        title={tr('AI Assistant (failed jobs)')}
+        description={tr('Reads the error, the log, the workflow rejected by ComfyUI and the instance state, explains the cause and proposes a fix you apply with one click (“Diagnose with AI” button on failed jobs).')}
         role={d.assistant}
         info={d}
         onSave={(v) => save('assistant', v)}
       />
       <RoleCard
         icon={<MessagesSquare className="size-4" />}
-        title="Chat do projeto (padrão)"
-        description="Modelo usado nas conversas novas da aba Chat de cada projeto; dá para trocar por conversa. O Claude usa as ferramentas melhor; modelos locais funcionam offline (prefira um com ferramentas, como o Qwen3.8)."
+        title={tr('Project chat (default)')}
+        description={tr('Model used in new conversations in each project\'s Chat tab; can be changed per conversation. Claude uses the tools better; local models work offline (prefer one with tools, like Qwen3.8).')}
         role={d.chat}
         info={d}
         onSave={(v) => save('chat', v)}
@@ -64,7 +65,7 @@ function RoleCard({ icon, title, description, role, info, onSave }: {
         onChange={(v) => onSave(v)}
       />
       {role.configured === 'auto' && (
-        <p className="mt-2 text-xs text-muted-foreground">Automático: usa o Claude quando há credencial, senão o modelo local (agora: {role.provider === 'claude' ? 'Claude' : 'local'}).</p>
+        <p className="mt-2 text-xs text-muted-foreground">{tr('Automatic: uses Claude when there is a credential, otherwise the local model (now: {provider}).', { provider: role.provider === 'claude' ? 'Claude' : 'local' })}</p>
       )}
     </section>
   )
@@ -76,10 +77,9 @@ function ClaudeKey({ d }: { d: AIInfo }) {
   const [busy, setBusy] = useState(false)
   return (
     <section className="rounded-lg border bg-card p-4">
-      <h2 className="mb-1 flex items-center gap-2 text-sm font-medium"><KeyRound className="size-4" /> Claude (API da Anthropic)</h2>
+      <h2 className="mb-1 flex items-center gap-2 text-sm font-medium"><KeyRound className="size-4" />{' '}{tr('Claude (Anthropic API)')}</h2>
       <p className="mb-3 text-xs text-muted-foreground">
-        {d.claude.available ? `Disponível (${d.claude.detail}).` : 'Sem credencial.'} A chave fica em <code>settings.json</code> ao lado da pasta de
-        projetos, só nesta máquina. Também funcionam <code>ANTHROPIC_API_KEY</code> e <code>ant auth login</code>.
+        {tr('{value} The key is stored in', { value: d.claude.available ? tr('Available ({detail}).', { detail: d.claude.detail }) : tr('No credential.') })}{' '}<code>settings.json</code>{' '}{tr('next to the projects folder, on this machine only. Also supported:')}{' '}<code>{tr('ANTHROPIC_API_KEY')}</code> e <code>{tr('ant auth login')}</code>.
       </p>
       <form
         className="flex max-w-xl items-center gap-2"
@@ -89,7 +89,7 @@ function ClaudeKey({ d }: { d: AIInfo }) {
           try {
             qc.setQueryData(['ai'], await api.aiSetKey(key))
             setKey('')
-            toast.success('Chave conferida e salva')
+            toast.success(tr('Key verified and saved'))
           } catch (err) {
             toast.error(String(err instanceof Error ? err.message : err))
           } finally {
@@ -97,11 +97,11 @@ function ClaudeKey({ d }: { d: AIInfo }) {
           }
         }}
       >
-        <Input type="password" autoComplete="off" placeholder={d.claude.key_saved ? 'chave salva — cole outra para trocar' : 'sk-ant-…'} value={key} onChange={(e) => setKey(e.target.value)} className="h-8" />
-        <Button size="sm" type="submit" disabled={busy || key.trim().length < 10}>Salvar</Button>
+        <Input type="password" autoComplete="off" placeholder={d.claude.key_saved ? tr('key saved — paste another to replace it') : 'sk-ant-…'} value={key} onChange={(e) => setKey(e.target.value)} className="h-8" />
+        <Button size="sm" type="submit" disabled={busy || key.trim().length < 10}>{tr('Save')}</Button>
         {d.claude.key_saved && (
-          <Button size="sm" type="button" variant="ghost" aria-label="Remover a chave salva" title="Remover a chave salva"
-            onClick={async () => { qc.setQueryData(['ai'], await api.aiDeleteKey()); toast.success('Chave removida') }}>
+          <Button size="sm" type="button" variant="ghost" aria-label={tr('Remove the saved key')} title={tr('Remove the saved key')}
+            onClick={async () => { qc.setQueryData(['ai'], await api.aiDeleteKey()); toast.success(tr('Key removed')) }}>
             <Trash2 />
           </Button>
         )}

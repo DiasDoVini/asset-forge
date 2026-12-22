@@ -19,12 +19,12 @@ class DrawParams(PipelineParams):
 
 class Draw(Pipeline):
     id = "fake.draw"
-    title = "Desenha um quadrado"
+    title = "Draws a square"
     resources = {"cpu"}
     Params = DrawParams
 
     def run(self, ctx, params):
-        ctx.progress(0.5, "desenhando")
+        ctx.progress(0.5, "drawing")
         ctx.log(f"style={ctx.style()['prompt']}")
         out = ctx.version_dir / "image.png"
         Image.new("RGBA", (8, 8), params.color).save(out)
@@ -52,7 +52,7 @@ class Boom(Pipeline):
 
     def run(self, ctx, params):
         (ctx.version_dir / "partial.txt").write_text("x")
-        raise RuntimeError("falhou")
+        raise RuntimeError("failed")
 
 
 @pytest.fixture(autouse=True)
@@ -66,7 +66,7 @@ def registry():
 
 @pytest.fixture
 def project(tmp_path):
-    p = Project.create(tmp_path / "meu-jogo", name="Meu Jogo")
+    p = Project.create(tmp_path / "my-game", name="My Game")
     p.set_value("style.prompt", "pixel art 16-bit")
     p.set_value("fake.size", 32)
     return p
@@ -81,20 +81,20 @@ def test_project_roundtrip(project):
 
 
 def test_run_and_versions(project):
-    av = run_pipeline(project, "fake.draw", {"prompt": "Espada de Gelo"})
-    assert av.ref == "espada-de-gelo@v001"
-    assert av.seed == 42 and av.modality == "fake" and av.prompt == "Espada de Gelo"
-    # derivação cria nova versão do mesmo asset, com parent
-    av2 = run_pipeline(project, "fake.invert", {"input_asset": "espada-de-gelo"})
-    assert av2.ref == "espada-de-gelo@v002" and av2.parent == "espada-de-gelo@v001"
+    av = run_pipeline(project, "fake.draw", {"prompt": "Ice Sword"})
+    assert av.ref == "ice-sword@v001"
+    assert av.seed == 42 and av.modality == "fake" and av.prompt == "Ice Sword"
+    # derivation creates a new version of the same asset, with parent
+    av2 = run_pipeline(project, "fake.invert", {"input_asset": "ice-sword"})
+    assert av2.ref == "ice-sword@v002" and av2.parent == "ice-sword@v001"
     px = Image.open(project.store.files_of(av2)[0]).getpixel((0, 0))
     assert px == (0, 255, 255)
-    # novo asset com mesmo prompt ganha slug único
-    av3 = run_pipeline(project, "fake.draw", {"prompt": "Espada de Gelo"})
-    assert av3.slug == "espada-de-gelo-2"
+    # new asset with the same prompt gets a unique slug
+    av3 = run_pipeline(project, "fake.draw", {"prompt": "Ice Sword"})
+    assert av3.slug == "ice-sword-2"
     rows = project.store.search()
-    assert {r["ref"] for r in rows} == {"espada-de-gelo@v002", "espada-de-gelo-2@v001"}
-    assert len(project.store.index.search(q="gelo", all_versions=True)) == 3
+    assert {r["ref"] for r in rows} == {"ice-sword@v002", "ice-sword-2@v001"}
+    assert len(project.store.index.search(q="ice", all_versions=True)) == 3
 
 
 def test_failure_cleans_up(project):
@@ -150,7 +150,7 @@ def test_server_jobs(tmp_path):
         assert c.post("/api/projects", json={"slug": "demo", "style": {"prompt": "x"}}).status_code == 201
         assert c.get("/api/modalities").json()[0]["pipelines"][0]["id"] == "fake.draw"
         with c.websocket_connect("/api/events") as ws:
-            job = c.post("/api/jobs", json={"project": "demo", "pipeline": "fake.draw", "params": {"prompt": "caixa"}}).json()
+            job = c.post("/api/jobs", json={"project": "demo", "pipeline": "fake.draw", "params": {"prompt": "box"}}).json()
             seen = None
             for _ in range(20):
                 ev = ws.receive_json()
@@ -159,11 +159,11 @@ def test_server_jobs(tmp_path):
                     break
         assert seen and seen["status"] == "done", seen
         assets = c.get("/api/projects/demo/assets").json()
-        assert assets[0]["ref"] == "caixa@v001"
+        assert assets[0]["ref"] == "box@v001"
         f = c.get(assets[0]["primary_url"])
         assert f.status_code == 200 and f.headers["content-type"] == "image/png"
         assert c.get("/files/demo/../../etc").status_code in (400, 404)
-        bad = c.post("/api/jobs", json={"project": "demo", "pipeline": "nao.existe"})
+        bad = c.post("/api/jobs", json={"project": "demo", "pipeline": "does.not.exist"})
         assert bad.status_code == 400
 
 
@@ -175,7 +175,7 @@ def _wait_job(c, job_id, tries=600):
         if j["status"] in ("done", "error", "cancelled"):
             return j
         time.sleep(0.05)
-    raise AssertionError("job não terminou")
+    raise AssertionError("job did not finish")
 
 
 def test_job_history_survives_restart_and_retry(tmp_path, monkeypatch):
@@ -188,24 +188,24 @@ def test_job_history_survives_restart_and_retry(tmp_path, monkeypatch):
     settings = Settings(projects_dir=tmp_path, comfy_url="http://127.0.0.1:1", host="127.0.0.1", port=0, web_dist=None)
     with TestClient(create_app(settings, isolate_jobs=False)) as c:
         c.post("/api/projects", json={"slug": "demo"})
-        ok = c.post("/api/jobs", json={"project": "demo", "pipeline": "fake.draw", "params": {"prompt": "caixa"}}).json()
+        ok = c.post("/api/jobs", json={"project": "demo", "pipeline": "fake.draw", "params": {"prompt": "box"}}).json()
         bad = c.post("/api/jobs", json={"project": "demo", "pipeline": "fake.boom", "params": {}}).json()
         assert _wait_job(c, ok["id"])["status"] == "done"
         assert _wait_job(c, bad["id"])["status"] == "error"
 
-    # "reinício": novo app, mesmo disco
+    # "restart": new app, same disk
     with TestClient(create_app(settings, isolate_jobs=False)) as c:
         failed = c.get("/api/jobs", params={"status": "error,cancelled"}).json()
-        assert [j["id"] for j in failed] == [bad["id"]] and "falhou" in failed[0]["error"]
+        assert [j["id"] for j in failed] == [bad["id"]] and "failed" in failed[0]["error"]
         assert len(c.get("/api/jobs", params={"project": "demo"}).json()) == 2
         r = c.post(f"/api/jobs/{ok['id']}/retry", json={"params": {"color": "#00ff00"}, "new_seed": True}).json()
         assert r["retry_of"] == ok["id"] and r["request"]["params"]["color"] == "#00ff00"
-        assert _wait_job(c, r["id"])["result"] == "caixa-2@v001"  # sem asset de destino: asset novo
+        assert _wait_job(c, r["id"])["result"] == "box-2@v001"  # no target asset: new asset
         assert c.delete(f"/api/jobs/{bad['id']}").status_code == 200
         assert c.delete("/api/jobs", params={"status": "done"}).json()["deleted"] == 2
         assert c.get("/api/jobs").json() == []
 
-    # CLI também registra no histórico
+    # the CLI also records in the history
     from forge_core.cli import app as cli
 
     res = CliRunner().invoke(cli, ["run", "fake.boom", "-p", "demo", "--json"])
@@ -217,18 +217,18 @@ def test_job_history_survives_restart_and_retry(tmp_path, monkeypatch):
 
 
 def test_import_slug_from_folder_and_derived_edit(project, tmp_path):
-    d = tmp_path / "Saint Germain"
+    d = tmp_path / "Royal Knight"
     d.mkdir()
     src = d / "image.png"
     Image.new("RGB", (4, 4)).save(src)
-    assert project.store.import_file(src).slug == "saint-germain"
+    assert project.store.import_file(src).slug == "royal-knight"
     assert project.store.import_file(src, name="Concept").name == "Concept"
-    # edição (same_asset) com `asset` novo: asset derivado separado, com base = entrada
+    # edit (same_asset) with a new `asset`: separate derived asset, with base = input
     run_pipeline(project, "fake.draw", {"prompt": "concept"})
     av = run_pipeline(project, "fake.invert", {"input_asset": "concept"}, asset="concept-pose-2")
     assert av.ref == "concept-pose-2@v001" and av.parent == "concept@v001" and av.extra["base"] == "concept@v001"
     assert project.store.version_numbers("concept") == [1]
-    # sem `asset`: continua sendo nova versão do mesmo asset
+    # without `asset`: still a new version of the same asset
     assert run_pipeline(project, "fake.invert", {"input_asset": "concept"}).ref == "concept@v002"
 
 
@@ -248,19 +248,19 @@ class Slow(Pipeline):
 def test_admin_reload_guards(tmp_path, monkeypatch, registry):
     from forge_core.server import create_app
 
-    registry.add(Modality(name="fake2", pipelines=[]))  # registro extra não interfere
+    registry.add(Modality(name="fake2", pipelines=[]))  # extra registration does not interfere
     registry.pipelines["fake.slow"] = Slow()
     settings = Settings(projects_dir=tmp_path, comfy_url="http://127.0.0.1:1", host="127.0.0.1", port=0, web_dist=None)
     monkeypatch.delenv("FORGE_SUPERVISED", raising=False)
     exits = []
-    monkeypatch.setattr("os._exit", lambda code: exits.append(code))  # nunca derrubar o pytest
+    monkeypatch.setattr("os._exit", lambda code: exits.append(code))  # never take pytest down
     with TestClient(create_app(settings, isolate_jobs=False)) as c:
-        assert c.post("/api/admin/reload", json={}).status_code == 400  # sem supervisor
+        assert c.post("/api/admin/reload", json={}).status_code == 400  # no supervisor
         h = c.get("/api/health").json()
         assert h["boot_id"] and h["supervised"] is False
         monkeypatch.setenv("FORGE_SUPERVISED", "1")
         c.post("/api/projects", json={"slug": "demo"})
         c.post("/api/jobs", json={"project": "demo", "pipeline": "fake.slow", "params": {}})
-        r = c.post("/api/admin/reload", json={"timeout": 0.2})  # job ativo: recusa em vez de derrubar
+        r = c.post("/api/admin/reload", json={"timeout": 0.2})  # active job: refuses instead of taking it down
         assert r.status_code == 409 and "busy" in r.json()["detail"]
-        assert exits == []  # recusou: não agendou reinício
+        assert exits == []  # refused: did not schedule a restart

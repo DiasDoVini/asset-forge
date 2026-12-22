@@ -1,7 +1,8 @@
-// Abrir um asset no editor de sprite e salvar o documento como nova versão (via .aseprite).
+// Open an asset in the sprite editor and save the document as a new version (via .aseprite).
 import { api, type AssetVersion, type Project } from '@/core/api'
 import { readAseprite, writeAseprite } from './aseprite'
 import { docFromFrames, type SpriteDoc, type Tag } from './doc'
+import { tr } from '@/core/i18n'
 
 async function decode(url: string): Promise<{ w: number; h: number; data: Uint8ClampedArray }> {
   const img = new Image()
@@ -18,7 +19,7 @@ async function decode(url: string): Promise<{ w: number; h: number; data: Uint8C
 
 export type Loaded = { doc: SpriteDoc; from: 'aseprite' | 'animation' | 'image'; skipped: string[] }
 
-/** Prioridade: o .aseprite guardado na versão (camadas preservadas) > animation.json > imagem primária. */
+/** Priority: the .aseprite stored in the version (layers preserved) > animation.json > primary image. */
 export async function loadDoc(asset: AssetVersion): Promise<Loaded> {
   const ase = asset.files.find((f) => f.path.toLowerCase().endsWith('.aseprite') || f.path.toLowerCase().endsWith('.ase'))
   if (ase) {
@@ -43,7 +44,7 @@ export async function loadDoc(asset: AssetVersion): Promise<Loaded> {
     return { doc: docFromFrames(w, h, frames.map((f) => f.data), data.frames.map((f) => f.duration), tags), from: 'animation', skipped: [] }
   }
   const prim = asset.files.find((f) => f.role === 'primary' && f.mime.startsWith('image/')) ?? asset.files.find((f) => f.mime.startsWith('image/'))
-  if (!prim) throw new Error('este asset não tem imagem para editar')
+  if (!prim) throw new Error(tr('this asset has no image to edit'))
   const img = await decode(prim.url)
   return { doc: docFromFrames(img.w, img.h, [img.data], [100]), from: 'image', skipped: [] }
 }
@@ -52,12 +53,12 @@ export async function docBlob(doc: SpriteDoc): Promise<Blob> {
   return new Blob([(await writeAseprite(doc)) as BlobPart], { type: 'application/octet-stream' })
 }
 
-/** Salva como nova versão do asset: o servidor importa o .aseprite (animação ou imagem + o arquivo como fonte). */
+/** Saves as a new asset version: the server imports the .aseprite (animation or image + the file as source). */
 export async function saveAsVersion(project: Project, asset: AssetVersion, doc: SpriteDoc): Promise<AssetVersion> {
   return api.uploadAsset(project.slug, await docBlob(doc), { asset: asset.slug, parent: asset.ref, name: asset.name, filename: `${asset.slug}.aseprite` })
 }
 
-/** Cria um asset novo a partir do documento (ex.: "Novo sprite"). */
+/** Creates a new asset from the document (e.g. "New sprite"). */
 export async function saveAsNew(project: Project, doc: SpriteDoc, name: string, folder?: string): Promise<AssetVersion> {
   return api.uploadAsset(project.slug, await docBlob(doc), { name, folder, filename: `${name || 'sprite'}.aseprite` })
 }

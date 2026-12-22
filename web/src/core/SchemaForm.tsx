@@ -1,5 +1,5 @@
-// Formulário genérico a partir do JSON schema (pydantic) dos params de um pipeline.
-// Só envia campos que o usuário alterou; o resto usa o default do servidor.
+// Generic form built from the JSON schema (pydantic) of a pipeline's params.
+// Only sends fields the user changed; the rest uses the server default.
 import type { ReactNode } from 'react'
 import type { JsonSchema } from './api'
 import { Input } from '@/components/ui/input'
@@ -10,6 +10,7 @@ import { Slider } from '@/components/ui/slider'
 import { cn } from '@/lib/utils'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { tr } from '@/core/i18n'
 
 export type Values = Record<string, unknown>
 
@@ -20,7 +21,7 @@ export type SchemaFormProps = {
   value: Values
   onChange: (v: Values) => void
   hidden?: string[]
-  // sobrescreve a renderização de campos específicos (ex.: seletor de asset)
+  // overrides rendering of specific fields (e.g. asset picker)
   custom?: Record<string, (ctx: FieldCtx) => ReactNode>
   className?: string
 }
@@ -62,7 +63,7 @@ export function SchemaForm({ schema, value, onChange, hidden = [], custom = {}, 
   const props = schema.properties ?? {}
   const required = new Set(schema.required ?? [])
   const names = Object.keys(props).filter((n) => !hidden.includes(n))
-  // campos obrigatórios e textos longos primeiro
+  // required fields and long texts first
   names.sort((a, b) => Number(required.has(b)) - Number(required.has(a)) || Number(LONG_TEXT.has(b)) - Number(LONG_TEXT.has(a)))
 
   const setField = (name: string, v: unknown) => {
@@ -87,7 +88,7 @@ function FieldLabel({ name, schema, required, htmlFor }: { name: string; schema:
     <div className="mb-1.5">
       <Label htmlFor={htmlFor}>
         {humanize(name)}
-        {required && <span className="text-destructive" aria-label="obrigatório">*</span>}
+        {required && <span className="text-destructive" aria-label={tr('required')}>*</span>}
       </Label>
       {schema.description && <p className="mt-0.5 text-xs text-muted-foreground">{schema.description}</p>}
     </div>
@@ -110,7 +111,7 @@ function Field({ name, schema: raw, value, set, required, root }: FieldCtx & { r
           <Tabs value={cur} onValueChange={(k) => set(k === 'auto' ? undefined : k === 'on')}>
             <TabsList aria-label={humanize(name)}>
               {(['auto', 'on', 'off'] as const).map((k) => (
-                <TabsTrigger key={k} value={k} className="px-3">{k === 'auto' ? 'auto' : k === 'on' ? 'sim' : 'não'}</TabsTrigger>
+                <TabsTrigger key={k} value={k} className="px-3">{k === 'auto' ? 'auto' : k === 'on' ? tr('yes') : tr('no')}</TabsTrigger>
               ))}
             </TabsList>
           </Tabs>
@@ -137,7 +138,7 @@ function Field({ name, schema: raw, value, set, required, root }: FieldCtx & { r
           value={value === undefined ? '' : String(value)}
           onChange={(e) => set(e.target.value === '' ? undefined : e.target.value)}
         >
-          <option value="">{def !== undefined && def !== null ? `${def} (padrão)` : 'auto'}</option>
+          <option value="">{def !== undefined && def !== null ? tr('{def} (default)', { def }) : 'auto'}</option>
           {opts.map((o) => (
             <option key={o} value={o}>{o}</option>
           ))}
@@ -190,7 +191,7 @@ function Field({ name, schema: raw, value, set, required, root }: FieldCtx & { r
         <FieldLabel name={name} schema={base} required={required} htmlFor={id} />
         <Input
           id={id}
-          placeholder={isColor ? '#1a1c2c, #5d275d, ...' : 'separados por vírgula'}
+          placeholder={isColor ? '#1a1c2c, #5d275d, ...' : tr('comma-separated')}
           defaultValue={arr.join(', ')}
           onBlur={(e) => {
             const items = e.target.value.split(',').map((s) => s.trim()).filter(Boolean)

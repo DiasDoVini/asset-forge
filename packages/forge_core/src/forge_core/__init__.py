@@ -1,4 +1,4 @@
-"""Asset Forge core. API pública para pacotes de modalidade:"""
+"""Asset Forge core. Public API for modality packages:"""
 from .assets import AssetFile, AssetVersion, parse_ref
 from .comfy import ComfyClient, ComfyError, fill, find_nodes, load_workflow
 from .pipeline import (Cancelled, Context, ExportContext, Exporter, ExportParams, ImportContext, Importer, Modality,

@@ -1,9 +1,9 @@
-"""Texturas e luz 2D, sem modelos novos (numpy/scipy):
+"""2D textures and lighting, without new models (numpy/scipy):
 
-- `2d.seamless`: deixa uma imagem repetível sem emenda (ou gera do texto e já deixa repetível);
-- `2d.material`: conjunto PBR a partir de uma textura (altura, normal, AO, rugosidade) com prévia em mosaico;
-- `2d.normalmap`: normal map de sprite para a luz 2D do Godot/Unity (chanfro pela transparência + detalhe da
-  luminância), quadro a quadro em animações.
+- `2d.seamless`: makes an image tileable without a seam (or generates from text and makes it tileable);
+- `2d.material`: PBR set from a texture (height, normal, AO, roughness) with a tiled preview;
+- `2d.normalmap`: sprite normal map for Godot/Unity 2D lighting (bevel from the transparency + luminance
+  detail), frame by frame in animations.
 """
 from __future__ import annotations
 
@@ -17,15 +17,16 @@ from PIL import Image
 from pydantic import Field
 from scipy import ndimage
 
+from forge_core.i18n import tr
 from forge_core import OutputFile, Pipeline, PipelineParams
 from forge_core.pipeline import Context
 
-# ---------------------------------------------------------------- núcleo (testável sem ComfyUI)
+# ---------------------------------------------------------------- core (testable without ComfyUI)
 
 
 def make_seamless(img: Image.Image, blend: float = 0.25, axes: str = "both") -> Image.Image:
-    """Mistura a imagem com ela mesma deslocada meio quadro, com peso que zera nas bordas: as bordas do resultado
-    vêm do miolo da original, então ladrilhar não mostra emenda. `blend` = fração do lado usada na transição."""
+    """Blends the image with itself shifted half a frame, with a weight that goes to zero at the edges: the result's edges
+    come from the original's core, so tiling shows no seam. `blend` = fraction of the side used in the transition."""
     a = np.asarray(img.convert("RGBA")).astype(np.float32)
     h, w = a.shape[:2]
     shifted = a
@@ -39,7 +40,7 @@ def make_seamless(img: Image.Image, blend: float = 0.25, axes: str = "both") -> 
             return np.ones(n, np.float32)
         t = np.minimum(np.arange(n), np.arange(n)[::-1]).astype(np.float32) / max(1.0, n * max(0.02, min(0.5, blend)))
         t = np.clip(t, 0, 1)
-        return 0.5 - 0.5 * np.cos(np.pi * t)        # 0 na borda, 1 no miolo, suave
+        return 0.5 - 0.5 * np.cos(np.pi * t)        # 0 at the edge, 1 in the core, smooth
 
     wgt = ramp(h, axes in ("both", "y"))[:, None] * ramp(w, axes in ("both", "x"))[None, :]
     out = a * wgt[..., None] + shifted * (1 - wgt[..., None])
@@ -47,7 +48,7 @@ def make_seamless(img: Image.Image, blend: float = 0.25, axes: str = "both") -> 
 
 
 def seam_score(img: Image.Image) -> float:
-    """Diferença média entre bordas opostas (0 = sem emenda), em níveis de 0–255."""
+    """Mean difference between opposite edges (0 = no seam), in 0–255 levels."""
     a = np.asarray(img.convert("RGB")).astype(np.float32)
     return float((np.abs(a[0] - a[-1]).mean() + np.abs(a[:, 0] - a[:, -1]).mean()) / 2)
 
@@ -72,7 +73,7 @@ def _norm01(x: np.ndarray) -> np.ndarray:
 
 
 def height_from_albedo(img: Image.Image, detail: float = 1.0, blur: float = 1.0, wrap: bool = True) -> np.ndarray:
-    """Altura 0..1 a partir da luminância: passa-alta (tira a iluminação geral) + suavização leve."""
+    """Height 0..1 from luminance: high-pass (removes overall lighting) + light smoothing."""
     g = _gray(np.asarray(img.convert("RGBA")))
     mode = "wrap" if wrap else "reflect"
     low = ndimage.gaussian_filter(g, sigma=max(2.0, min(g.shape) / 16), mode=mode)
@@ -83,7 +84,7 @@ def height_from_albedo(img: Image.Image, detail: float = 1.0, blur: float = 1.0,
 
 
 def normal_from_height(h: np.ndarray, strength: float = 4.0, wrap: bool = True, directx: bool = False) -> np.ndarray:
-    """Normal (RGB 0..255) a partir da altura, com Sobel; OpenGL (Y para cima, Godot/Blender) ou DirectX (Unity/Unreal)."""
+    """Normal (RGB 0..255) from the height, with Sobel; OpenGL (Y up, Godot/Blender) or DirectX (Unity/Unreal)."""
     mode = "wrap" if wrap else "nearest"
     dx = ndimage.sobel(h, axis=1, mode=mode) / 8.0
     dy = ndimage.sobel(h, axis=0, mode=mode) / 8.0
@@ -96,13 +97,13 @@ def normal_from_height(h: np.ndarray, strength: float = 4.0, wrap: bool = True, 
 
 
 def ao_from_height(h: np.ndarray, radius: float = 6.0, strength: float = 1.5, wrap: bool = True) -> np.ndarray:
-    """Oclusão aproximada: o quanto cada ponto está abaixo da vizinhança (cavidades escurecem)."""
+    """Approximate occlusion: how far each point is below its neighborhood (cavities darken)."""
     around = ndimage.gaussian_filter(h, sigma=radius, mode="wrap" if wrap else "reflect")
     return np.clip(1.0 - np.maximum(0.0, around - h) * strength * 3, 0, 1)
 
 
 def roughness_from_albedo(img: Image.Image, base: float = 0.65, wrap: bool = True) -> np.ndarray:
-    """Rugosidade: mais áspero onde há variação local e escuro; superfícies lisas e claras ficam mais polidas."""
+    """Roughness: rougher where there is local variation and darkness; smooth, light surfaces come out more polished."""
     g = _gray(np.asarray(img.convert("RGBA")))
     mode = "wrap" if wrap else "reflect"
     mean = ndimage.uniform_filter(g, 5, mode=mode)
@@ -112,25 +113,25 @@ def roughness_from_albedo(img: Image.Image, base: float = 0.65, wrap: bool = Tru
 
 
 def sprite_height(img: Image.Image, bevel: float = 6.0, detail: float = 0.35) -> np.ndarray:
-    """Altura de um sprite: chanfro a partir da borda da transparência (forma arredondada) + detalhe da luminância."""
+    """Height of a sprite: bevel from the transparency edge (rounded shape) + luminance detail."""
     a = np.asarray(img.convert("RGBA"))
     inside = a[..., 3] > 16
     dist = ndimage.distance_transform_edt(inside)
     t = np.clip(dist / max(1.0, bevel), 0, 1)
-    shape = np.sin(t * np.pi / 2)                      # sobe rápido na borda e achata no miolo
+    shape = np.sin(t * np.pi / 2)                      # rises fast at the edge and flattens in the core
     g = _gray(a)
     det = g - ndimage.gaussian_filter(g, sigma=2)
-    # altura em escala de pixels: a inclinação da borda fica igual com chanfro de 4 ou de 60 px
+    # height on a pixel scale: the edge slope is the same with a 4 or 60 px bevel
     return (shape * (bevel / 6.0) + detail * det * inside) * inside
 
 
 def sprite_normal(img: Image.Image, bevel: float = 6.0, detail: float = 0.35, strength: float = 3.0,
                   directx: bool = False, quantize: int = 0) -> Image.Image:
-    """Normal map RGBA do sprite (fora do sprite: normal reta e alpha 0, como o Godot espera)."""
+    """RGBA normal map of the sprite (outside the sprite: flat normal and alpha 0, as Godot expects)."""
     a = np.asarray(img.convert("RGBA"))
     h = sprite_height(img, bevel, detail)
     n = normal_from_height(h, strength, wrap=False, directx=directx).astype(np.float32)
-    if quantize:   # pixel art: poucas direções, sem gradiente borrado
+    if quantize:   # pixel art: few directions, no blurry gradient
         v = n / 127.5 - 1
         ang = np.round(np.arctan2(v[..., 1], v[..., 0]) / (2 * np.pi / quantize)) * (2 * np.pi / quantize)
         tilt = np.round(np.sqrt(v[..., 0] ** 2 + v[..., 1] ** 2) * 2) / 2
@@ -143,7 +144,7 @@ def sprite_normal(img: Image.Image, bevel: float = 6.0, detail: float = 0.35, st
 
 
 def lit_preview(albedo: Image.Image, normal: Image.Image, light=(-0.6, -0.6, 0.55)) -> Image.Image:
-    """Sombreamento simples (lambert) para conferir o normal map."""
+    """Simple shading (lambert) to check the normal map."""
     al = np.asarray(albedo.convert("RGBA")).astype(np.float32) / 255
     nm = np.asarray(normal.convert("RGB")).astype(np.float32) / 127.5 - 1
     nm[..., 1] = -nm[..., 1]
@@ -159,26 +160,26 @@ def lit_preview(albedo: Image.Image, normal: Image.Image, light=(-0.6, -0.6, 0.5
 def _input(ctx: Context) -> Image.Image:
     files = ctx.input_files("primary") or ctx.input_files()
     if not files:
-        raise ValueError("asset de entrada sem arquivo")
+        raise ValueError(tr("input asset has no file"))
     im = Image.open(files[0])
     im.load()
     return im.convert("RGBA")
 
 
 class SeamlessParams(PipelineParams):
-    input_asset: str | None = Field(None, description="imagem a deixar repetível (ou use prompt para gerar)")
-    prompt: str | None = Field(None, description="sem input_asset: descreve a textura a gerar (ex.: mossy stone bricks)")
-    blend: float = Field(0.25, ge=0.05, le=0.5, description="largura da transição, em fração do lado")
-    axes: Literal["both", "x", "y"] = Field("both", description="repetir nos dois eixos ou só em um")
-    size: int = Field(1024, ge=256, le=2048, description="lado da textura gerada (com prompt)")
+    input_asset: str | None = Field(None, description="image to make tileable (or use prompt to generate)")
+    prompt: str | None = Field(None, description="without input_asset: describes the texture to generate (e.g. mossy stone bricks)")
+    blend: float = Field(0.25, ge=0.05, le=0.5, description="width of the transition, as a fraction of the side")
+    axes: Literal["both", "x", "y"] = Field("both", description="repeat on both axes or just one")
+    size: int = Field(1024, ge=256, le=2048, description="side of the generated texture (with prompt)")
     seed: int | None = None
 
 
 class Seamless(Pipeline):
     id = "2d.seamless"
-    title = "Textura sem emenda"
-    description = ("Deixa uma textura repetível sem emenda (chão, parede, terreno) ou gera do texto e já deixa repetível; "
-                   "grava a prévia em mosaico 3×3 e a medida da emenda.")
+    title = "Seamless texture"
+    description = ("Makes a texture tileable without a seam (floor, wall, terrain) or generates from text and makes "
+                   "it tileable; saves a 3×3 tiled preview and the seam measurement.")
     resources = {"cpu"}
     kind = "image"
     accepts_input = True
@@ -203,11 +204,11 @@ class Seamless(Pipeline):
             _ensure_comfy(ctx, {"diffusion_models": models["zimage_unet"], "text_encoders": models["zimage_clip"], "vae": models["zimage_vae"]})
             seed = _seed(p.seed)
             g, img_id, _ = graphs.text2img_zimage(full, p.size, p.size, seed, 8, models=models, remove_bg=False)
-            img = _run(ctx, g, [img_id], label="gerando a textura")[img_id].convert("RGBA")
+            img = _run(ctx, g, [img_id], label=tr("generating the texture"))[img_id].convert("RGBA")
             ctx.meta.update(seed=seed, prompt=p.prompt)
         else:
-            raise ValueError("informe input_asset (imagem) ou prompt (gerar a textura)")
-        ctx.progress(0.9, "tirando a emenda")
+            raise ValueError(tr("provide input_asset (image) or prompt (to generate the texture)"))
+        ctx.progress(0.9, tr("removing the seam"))
         before = seam_score(img)
         out = make_seamless(img, p.blend, p.axes)
         d = ctx.version_dir
@@ -222,19 +223,19 @@ class Seamless(Pipeline):
 
 
 class MaterialParams(PipelineParams):
-    input_asset: str = Field(..., description="textura (de preferência sem emenda: rode 2d.seamless antes)")
-    strength: float = Field(4.0, ge=0.5, le=20, description="intensidade do relevo no normal map")
-    detail: float = Field(1.0, ge=0.25, le=3, description="detalhe da altura (mais = relevo mais fino)")
-    roughness: float = Field(0.65, ge=0, le=1, description="rugosidade de base")
+    input_asset: str = Field(..., description="texture (preferably seamless: run 2d.seamless first)")
+    strength: float = Field(4.0, ge=0.5, le=20, description="relief intensity in the normal map")
+    detail: float = Field(1.0, ge=0.25, le=3, description="height detail (more = finer relief)")
+    roughness: float = Field(0.65, ge=0, le=1, description="base roughness")
     normal_format: Literal["opengl", "directx"] = Field("opengl", description="opengl: Godot/Blender; directx: Unity/Unreal")
-    seamless: bool = Field(True, description="calcular como textura repetível (bordas dão a volta)")
+    seamless: bool = Field(True, description="compute as a tileable texture (edges wrap around)")
 
 
 class Material(Pipeline):
     id = "2d.material"
-    title = "Material PBR da textura"
-    description = ("Gera altura, normal, oclusão (AO) e rugosidade a partir de uma textura, prontos para Godot/Unity/"
-                   "Blender, com prévia iluminada em mosaico. Roda em CPU.")
+    title = "PBR material from texture"
+    description = ("Generates height, normal, occlusion (AO) and roughness from a texture, ready for "
+                   "Godot/Unity/Blender, with a lit tiled preview. Runs on CPU.")
     resources = {"cpu"}
     kind = "image"
     requires_input = True
@@ -246,9 +247,9 @@ class Material(Pipeline):
     def run(self, ctx: Context, p: MaterialParams) -> list[OutputFile]:
         img = _input(ctx).convert("RGB").convert("RGBA")
         d = ctx.version_dir
-        ctx.progress(0.2, "altura")
+        ctx.progress(0.2, tr("height"))
         h = height_from_albedo(img, p.detail, wrap=p.seamless)
-        ctx.progress(0.5, "normal, AO e rugosidade")
+        ctx.progress(0.5, tr("normal, AO and roughness"))
         normal = Image.fromarray(normal_from_height(h, p.strength, wrap=p.seamless, directx=p.normal_format == "directx"), "RGB")
         ao = ao_from_height(h, wrap=p.seamless)
         rough = roughness_from_albedo(img, p.roughness, wrap=p.seamless)
@@ -278,20 +279,20 @@ class Material(Pipeline):
 
 
 class NormalMapParams(PipelineParams):
-    input_asset: str = Field(..., description="sprite, imagem com transparência ou animação")
-    bevel: float | None = Field(None, ge=1, le=256, description="largura do chanfro a partir da borda, em pixels "
-                                "(vazio = 6% do menor lado do sprite, no mínimo 3)")
-    detail: float = Field(0.35, ge=0, le=2, description="quanto da luminância vira relevo")
+    input_asset: str = Field(..., description="sprite, image with transparency or animation")
+    bevel: float | None = Field(None, ge=1, le=256, description="bevel width from the edge, in pixels (empty = 6% of the "
+                                                                "sprite's shorter side, minimum 3)")
+    detail: float = Field(0.35, ge=0, le=2, description="how much of the luminance becomes relief")
     strength: float = Field(3.0, ge=0.5, le=12)
     normal_format: Literal["opengl", "directx"] = Field("opengl", description="opengl: Godot; directx: Unity")
-    pixel_art: bool | None = Field(None, description="normais em poucas direções, sem borrar (vazio = automático para sprites)")
+    pixel_art: bool | None = Field(None, description="normals in few directions, no blur (empty = automatic for sprites)")
 
 
 class NormalMap(Pipeline):
     id = "2d.normalmap"
-    title = "Normal map de sprite (luz 2D)"
-    description = ("Gera o normal map de um sprite ou de cada quadro de uma animação para a luz 2D do Godot "
-                   "(CanvasTexture) e do Unity (Sprite Lit), com prévia iluminada. Roda em CPU.")
+    title = "Sprite normal map (2D light)"
+    description = ("Generates the normal map of a sprite or of each frame of an animation for Godot (CanvasTexture) "
+                   "and Unity (Sprite Lit) 2D lighting, with a lit preview. Runs on CPU.")
     resources = {"cpu"}
     kind = "image"
     requires_input = True
@@ -320,7 +321,7 @@ class NormalMap(Pipeline):
             anim = Animation.load(src_dir)
             normals = []
             for i, fr in enumerate(anim.frames):
-                ctx.progress(0.1 + 0.8 * i / max(1, len(anim.frames)), f"quadro {i + 1}/{len(anim.frames)}")
+                ctx.progress(0.1 + 0.8 * i / max(1, len(anim.frames)), tr("frame {i}/{count}", i=i + 1, count=len(anim.frames)))
                 normals.append(sprite_normal(fr, bevel_for(fr), p.detail, p.strength, dx, q))
             (d / "frames").mkdir(exist_ok=True)
             files = []

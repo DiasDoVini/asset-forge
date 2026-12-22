@@ -1,4 +1,4 @@
-// Aba "Editar pixels" (carrega pixelmap.json do asset) e painel "Validadores" do inspector.
+// "Edit pixels" tab (loads the asset's pixelmap.json) and the inspector's "Validators" panel.
 import { useQuery } from '@tanstack/react-query'
 import type { PixelMap, PixelReport } from '@/core/api'
 import type { PanelProps } from '@/core/registry'
@@ -8,12 +8,13 @@ import { imageToGrid, loadImage } from './importImage'
 import { PixelEditor, type PixelSide } from './PixelEditor'
 import { assetPaletteGroup, assetSpec, usePixelConfig } from './shared'
 import { ValidationPanel } from './ValidationPanel'
+import { tr } from '@/core/i18n'
 
 export function PixelEditorTab({ asset, project }: PanelProps) {
   const cfg = usePixelConfig(project.slug)
   const src = asset.files.find((f) => f.role === 'source' && f.path.endsWith('.json')) ?? asset.files.find((f) => f.path === 'pixelmap.json')
   const sprite = asset.files.find((f) => f.role === 'primary' && f.mime.startsWith('image/'))
-  const { submit, busy } = useJobNav(project, 'Salvando pixel art…')
+  const { submit, busy } = useJobNav(project, tr('Saving pixel art…'))
 
   const mapQ = useQuery({
     queryKey: ['pixelmap', project.slug, asset.ref, cfg.data ? 1 : 0],
@@ -24,23 +25,23 @@ export function PixelEditorTab({ asset, project }: PanelProps) {
         if (!r.ok) throw new Error(`pixelmap.json: HTTP ${r.status}`)
         return { map: normalizeMap(await r.json()), note: null }
       }
-      // sem mapa: converte o sprite.png (tamanho exato) encaixando na paleta
+      // no map: converts sprite.png (exact size) by snapping to the palette
       const { spec } = assetSpec(asset, cfg.data)
-      if (!sprite) return { map: blankMap(spec.canvas[0], spec.canvas[1], spec.outline_color), note: 'Asset sem pixelmap nem sprite: começando em branco.' }
+      if (!sprite) return { map: blankMap(spec.canvas[0], spec.canvas[1], spec.outline_color), note: tr('Asset has no pixelmap or sprite: starting blank.') }
       const img = await loadImage(sprite.url)
       const group = assetPaletteGroup(asset, spec)
       const g = imageToGrid(img, img.naturalWidth, img.naturalHeight, allowedColors(cfg.data!.palette, group), spec.anchor)
       const legend = buildLegend(cfg.data!.palette, undefined, spec.outline_color)
       return {
         map: gridToMap(g, legend, { outline: { auto: false, color: normHex(spec.outline_color) }, side: null, shade_L: 0.78 }),
-        note: 'Asset sem pixelmap.json: o sprite foi convertido para a paleta (contorno automático desligado).',
+        note: tr('Asset has no pixelmap.json: the sprite was converted to the palette (automatic outline off).'),
       }
     },
   })
 
-  if (cfg.isError) return <p className="p-4 text-sm text-destructive">Config de pixel indisponível: {String(cfg.error)}</p>
+  if (cfg.isError) return <p className="p-4 text-sm text-destructive">{tr('Pixel config unavailable: {error}', { error: String(cfg.error) })}</p>
   if (mapQ.isError) return <p className="p-4 text-sm text-destructive">{String(mapQ.error)}</p>
-  if (!cfg.data || !mapQ.data) return <p className="p-4 text-sm text-muted-foreground">carregando…</p>
+  if (!cfg.data || !mapQ.data) return <p className="p-4 text-sm text-muted-foreground">{tr('loading…')}</p>
 
   const { map, note } = mapQ.data
   const { spec, ref } = assetSpec(asset, cfg.data, [map.width, map.height])
@@ -76,10 +77,10 @@ export function ReportPanel({ asset }: PanelProps) {
     <div className="space-y-2">
       {spec?.canvas && (
         <p className="text-xs text-muted-foreground">
-          spec <span className="font-mono text-foreground">{spec.name}</span> · {spec.kind} · {spec.canvas[0]}×{spec.canvas[1]} px
+          spec <span className="font-mono text-foreground">{spec.name}</span> · {spec.kind}{' '}{tr('· {canvas}×{canvas2} px', { canvas: spec.canvas[0], canvas2: spec.canvas[1] })}
         </p>
       )}
-      {rep && Array.isArray(rep.checks) ? <ValidationPanel report={rep} /> : <p className="text-xs text-muted-foreground">Sem relatório de validação.</p>}
+      {rep && Array.isArray(rep.checks) ? <ValidationPanel report={rep} /> : <p className="text-xs text-muted-foreground">{tr('No validation report.')}</p>}
     </div>
   )
 }

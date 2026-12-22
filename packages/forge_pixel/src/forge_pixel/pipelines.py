@@ -1,23 +1,23 @@
-"""Pipelines da modalidade Pixel art (CPU, sem ComfyUI, determinísticos).
+"""Pipelines of the Pixel art modality (CPU, no ComfyUI, deterministic).
 
-- pixel.map  "Pixel map → sprite": desenha um pixel map (JSON) no canvas exato da spec.
-- pixel.fit  "Encaixar imagem na spec": encaixa qualquer imagem (render de IA, rascunho) na spec.
-- pixel.autotile "Autotile do tile base": as 16 variantes de borda (máscara cardinal, ver autotile.py)
-  e/ou a lista mínima do jogo, atlas + JSON, mapa de teste e relatório (ver AutotileTiles).
-- pixel.poses "Poses de inimigo (folha)": N pixel maps -> quadros, silhuetas de dano (_hit), folha + JSON
-  e relatório de coerência por classe de pose (ver PoseSet).
-- pixel.slice "Fatiar imagem em peças": recorta peças de uma imagem inteira (ex.: personagem gerado por IA)
-  com um JSON de fatiamento e encaixa cada uma no canvas da spec (ver slice.py e SliceParts).
-- pixel.parallax "Camada de parallax": publica uma camada de fundo 640x360 (pixel map ou PNG) com a
-  paleta emprestada, a emenda horizontal e a pilha contra os tiles sólidos (ver parallax.py e ParallaxLayer).
+- pixel.map  "Pixel map → sprite": draws a pixel map (JSON) on the spec's exact canvas.
+- pixel.fit  "Fit image to spec": fits any image (AI render, sketch) to the spec.
+- pixel.autotile "Autotile from base tile": the 16 edge variants (cardinal mask, see autotile.py)
+  and/or the game's minimal set, atlas + JSON, test map and report (see AutotileTiles).
+- pixel.poses "Enemy poses (sheet)": N pixel maps -> frames, damage silhouettes (_hit), sheet + JSON
+  and coherence report per pose class (see PoseSet).
+- pixel.slice "Slice image into parts": cuts parts out of a whole image (e.g. an AI-generated character)
+  with a slicing JSON and fits each one to the spec's canvas (see slice.py and SliceParts).
+- pixel.parallax "Parallax layer": publishes a 640x360 background layer (pixel map or PNG) with the
+  borrowed palette, the horizontal seam and the stack against the solid tiles (see parallax.py and ParallaxLayer).
 
-Cada versão grava:
-    sprite.png        primary  — canvas exato, NÃO ampliado (16 PPU no Unity)
-    sprite_L.png      part     — lado de trás quando side="both" (mesma forma, 22% mais escura)
-    pixelmap.json     source   — o mapa editável (no fit, gerado a partir do PNG encaixado)
-    preview.png       preview  — ampliação com grade, área segura e pivô
-    report.json/.md   report   — resultado dos validadores (aceite-assetforge.md)
-extra.validation = resumo do relatório; extra.spec = a spec usada; extra.pixel = lado, grupo, material, tags, cores.
+Each version writes:
+    sprite.png        primary  — exact canvas, NOT enlarged (16 PPU in Unity)
+    sprite_L.png      part     — back side when side="both" (same shape, 22% darker)
+    pixelmap.json     source   — the editable map (in fit, generated from the fitted PNG)
+    preview.png       preview  — enlargement with grid, safe area and pivot
+    report.json/.md   report   — result of the validators (aceite-assetforge.md)
+extra.validation = report summary; extra.spec = the spec used; extra.pixel = side, group, material, tags, colors.
 """
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ from typing import Any, Literal
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
+from forge_core.i18n import tr
 from forge_core import OutputFile, Pipeline, PipelineParams
 from forge_core.pipeline import Context
 
@@ -48,7 +49,7 @@ def _preview_scale(spec: AssetSpec) -> int:
 
 
 def _side_name(file_name: str | None, side: str) -> str | None:
-    """part_x_arm_up_R_v01.png -> part_x_arm_up_L_v01.png (ou acrescenta o lado antes da versão)."""
+    """part_x_arm_up_R_v01.png -> part_x_arm_up_L_v01.png (or appends the side before the version)."""
     if not file_name:
         return None
     cur = side_of_file(file_name)
@@ -76,8 +77,8 @@ def write_outputs(ctx: Context, spec: AssetSpec, palette: PaletteSet, primary: I
                   side: Side, group: str | None, file_name: str | None, right: Image.Image | None = None,
                   left: Image.Image | None = None, extra: dict[str, Any] | None = None, material: str | None = None,
                   tags: list[str] | None = None) -> list[OutputFile]:
-    """Grava sprite(s), mapa, prévia e relatórios; preenche ctx.meta. `right`/`left` só quando side='both'.
-    material/tags: cor por material e tags de cor (validadores do §7), gravados em extra.pixel."""
+    """Writes sprite(s), map, preview and reports; fills ctx.meta. `right`/`left` only when side='both'.
+    material/tags: color by material and color tags (§7 validators), saved in extra.pixel."""
     d = ctx.version_dir
     files: list[OutputFile] = []
     prim_side = "L" if side == "L" else ("R" if side == "both" else (side_of_file(file_name or "") or None))
@@ -107,7 +108,7 @@ def write_outputs(ctx: Context, spec: AssetSpec, palette: PaletteSet, primary: I
     files.append(OutputFile(d / "preview.png", "preview", "image/png"))
     rep_json = {"ok": all(r.ok for r in reports.values()), **{k: r.model_dump(mode="json") for k, r in reports.items()}}
     (d / "report.json").write_text(json.dumps(rep_json, ensure_ascii=False, indent=1), encoding="utf-8")
-    md = "# Relatório de validação (Asset Forge Pixel)\n\n" + "\n".join(r.to_markdown() for r in reports.values())
+    md = tr("# Validation report (Asset Forge Pixel)\n\n") + "\n".join(r.to_markdown() for r in reports.values())
     (d / "report.md").write_text(md, encoding="utf-8")
     files += [OutputFile(d / "report.json", "report", "application/json"),
               OutputFile(d / "report.md", "report", "text/markdown")]
@@ -121,22 +122,22 @@ def write_outputs(ctx: Context, spec: AssetSpec, palette: PaletteSet, primary: I
     ex["pixel"] = {"side": side, "palette_group": group, "file_name": file_name, "material": material, "tags": tags,
                    "palette": "fallback" if palette.fallback else "project", **(extra or {})}
     for r in reports.values():
-        ctx.log(("validadores OK" if r.ok else "validadores REPROVARAM: " + ", ".join(c.id for c in r.failed if c.elim))
+        ctx.log((tr("validators OK") if r.ok else tr("validators FAILED: ") + ", ".join(c.id for c in r.failed if c.elim))
                 + (f" ({r.side})" if r.side else ""))
     return files
 
 
 def quantize_map(pm: pmod.PixelMap, palette: PaletteSet, group: str | None,
                  outline_color: str) -> tuple[pmod.PixelMap, dict[str, str]]:
-    """Troca as cores da legenda fora da paleta (núcleo + grupo) pela permitida mais próxima (OKLab).
-    Devolve o mapa (o mesmo, se nada mudou) e {cor_antiga: cor_nova}. Paleta de fallback: não mexe."""
+    """Replaces the legend colors outside the palette (core + group) with the closest allowed one (OKLab).
+    Returns the map (the same one, if nothing changed) and {old_color: new_color}. Fallback palette: leaves it alone."""
     if palette.fallback:
         return pm, {}
     allowed = palette.allowed(group)
     interior = sorted(allowed - {outline_color}) or sorted(allowed)
     legend, changes = {}, {}
     for ch, col in pm.legend.items():
-        rgb, a = pmod.color_alpha(col)            # "#rrggbbaa": a paleta vale para o RGB, o alfa fica
+        rgb, a = pmod.color_alpha(col)            # "#rrggbbaa": the palette applies to the RGB, the alpha stays
         if rgb in allowed:
             legend[ch] = col
         else:
@@ -148,26 +149,28 @@ def quantize_map(pm: pmod.PixelMap, palette: PaletteSet, group: str | None,
 # ---------------------------------------------------------------- pixel.map
 
 class MapParams(PipelineParams):
-    map: dict[str, Any] | None = Field(None, description='pixel map JSON ({"format": "asset-forge-pixelmap/1", "width", '
-                                                         '"height", "legend", "rows", "outline", ...}); vazio = usa o '
-                                                         'pixelmap.json do input_asset')
-    spec: str | dict[str, Any] | None = Field(None, description="preset (head, torso, limb, icon, tile...) ou spec inline; "
-                                                                "vazio = spec do input_asset ou genérica do tamanho do mapa")
-    palette_group: str | None = Field(None, description="grupo da paleta do projeto (personagem/chest, tile/stone, icons...)")
-    side: Side = Field("R", description='"R" frente; "L" lado de trás (22% mais escuro); "both" grava os dois')
-    quantize: bool = Field(True, description="trocar cores da legenda fora da paleta pela permitida mais próxima")
-    file_name: str | None = Field(None, description="nome final no jogo (ex.: part_body_arm_up_R_v01.png) para o validador de nome")
-    material: str | None = Field(None, description="material para a regra de cor (copper, iron, soul, wood, leather); "
-                                                   "vazio = o do input_asset/spec")
-    tags: list[str] | None = Field(None, description="tags de cor: danger/blood/castle/vania/life liberam carmim; "
-                                                     "soul/reward/noble/fire/light liberam ouro; vazio = as do input_asset")
+    map: dict[str, Any] | None = Field(None, description="pixel map JSON ({\"format\": \"asset-forge-pixelmap/1\", "
+                                                         "\"width\", \"height\", \"legend\", \"rows\", \"outline\", ...}); "
+                                                         "empty = uses the input_asset's pixelmap.json")
+    spec: str | dict[str, Any] | None = Field(None, description="preset (head, torso, limb, icon, tile...) or inline spec; "
+                                                                "empty = the input_asset's spec or a generic one with the "
+                                                                "map's size")
+    palette_group: str | None = Field(None, description="project palette group (personagem/chest, tile/stone, icons...)")
+    side: Side = Field("R", description="\"R\" front; \"L\" back side (22% darker); \"both\" writes both")
+    quantize: bool = Field(True, description="replace legend colors outside the palette with the closest allowed one")
+    file_name: str | None = Field(None, description="final name in the game (e.g. part_body_arm_up_R_v01.png) for the name validator")
+    material: str | None = Field(None, description="material for the color rule (copper, iron, soul, wood, leather); "
+                                                   "empty = the input_asset's/spec's")
+    tags: list[str] | None = Field(None, description="color tags: danger/blood/castle/vania/life allow crimson; "
+                                                     "soul/reward/noble/fire/light allow gold; empty = the "
+                                                     "input_asset's")
 
 
 class PixelMapToSprite(Pipeline):
     id = "pixel.map"
     title = "Pixel map → sprite"
-    description = ("Desenha um sprite a partir de um pixel map (texto + legenda): canvas, pivô e área segura exatos, "
-                   "paleta travada, contorno automático de 1 px e validadores. Determinístico, sem IA.")
+    description = ("Draws a sprite from a pixel map (text + legend): exact canvas, pivot and safe area, locked "
+                   "palette, automatic 1 px outline and validators. Deterministic, no AI.")
     resources = {"cpu"}
     kind = "sprite"
     Params = MapParams
@@ -191,15 +194,14 @@ class PixelMapToSprite(Pipeline):
         prim = ctx.input_files("primary")
         if prim:
             return pmod.from_image(Image.open(prim[0]))
-        raise ValueError("pixel.map precisa de `map` ou de um input_asset com pixelmap.json/PNG")
+        raise ValueError(tr("pixel.map needs `map` or an input_asset with pixelmap.json/PNG"))
 
     def run(self, ctx: Context, p: MapParams) -> list[OutputFile]:
         pm = self._load_map(ctx, p)
         spec, palette = _resolve(ctx, p.spec, (pm.width, pm.height))
         if (pm.width, pm.height) != tuple(spec.canvas):
-            raise ValueError(f"o mapa tem {pm.width}x{pm.height}, mas a spec {spec.name!r} exige "
-                             f"{spec.width}x{spec.height}")
-        prev = _input_meta(ctx).get("pixel") or {}     # edição: herda grupo e nome do asset de entrada
+            raise ValueError(tr("the map is {width}x{height}, but spec {name!r} requires {width2}x{height2}", width=pm.width, height=pm.height, name=spec.name, width2=spec.width, height2=spec.height))
+        prev = _input_meta(ctx).get("pixel") or {}     # edit: inherits group and name from the input asset
         group = p.palette_group or prev.get("palette_group") or spec.palette_group
         file_name = p.file_name or prev.get("file_name")
         material = p.material or prev.get("material")
@@ -208,12 +210,12 @@ class PixelMapToSprite(Pipeline):
         if p.quantize:
             pm, changes = quantize_map(pm, palette, group, spec.outline_color)
             if changes:
-                ctx.log("cores fora da paleta quantizadas: " + ", ".join(f"{a}->{b}" for a, b in changes.items()))
+                ctx.log(tr("colors outside the palette quantized: ") + ", ".join(f"{a}->{b}" for a, b in changes.items()))
         right = pmod.render(pm, side="R")
         left = pmod.render(pm, side="L") if p.side in ("L", "both") else None
         primary = left if p.side == "L" else right
         stored = pm.model_copy(update={"side": "L" if p.side == "L" else ("R" if p.side == "both" else pm.side)})
-        ctx.progress(0.6, "validando")
+        ctx.progress(0.6, tr("validating"))
         return write_outputs(ctx, spec, palette, primary, stored, side=p.side, group=group, file_name=file_name,
                              right=right, left=left, extra={"quantized": changes}, material=material, tags=tags)
 
@@ -221,23 +223,23 @@ class PixelMapToSprite(Pipeline):
 # ---------------------------------------------------------------- pixel.fit
 
 class FitParams(PipelineParams):
-    spec: str | dict[str, Any] = Field(..., description="preset (head, torso, limb, hand, boot, cape, back, icon, tile...) ou spec inline")
-    palette_group: str | None = Field(None, description="grupo da paleta do projeto (vazio = o da spec)")
-    side: Side = Field("R", description='"R", "L" (22% mais escuro) ou "both"')
-    upscale: bool = Field(False, description="ampliar (vizinho mais próximo, fator inteiro) imagens menores que a área segura")
-    key_background: bool = Field(True, description="sem alfa: remover o fundo de cor sólida ligado às bordas")
-    file_name: str | None = Field(None, description="nome final no jogo, para o validador de nome")
-    material: str | None = Field(None, description="material para a regra de cor (copper, iron, soul, wood, leather)")
-    tags: list[str] | None = Field(None, description="tags de cor: danger/blood/castle/vania/life liberam carmim; "
-                                                     "soul/reward/noble/fire/light liberam ouro")
+    spec: str | dict[str, Any] = Field(..., description="preset (head, torso, limb, hand, boot, cape, back, icon, tile...) or an inline spec")
+    palette_group: str | None = Field(None, description="project palette group (empty = the spec's)")
+    side: Side = Field("R", description="\"R\", \"L\" (22% darker) or \"both\"")
+    upscale: bool = Field(False, description="enlarge (nearest neighbor, integer factor) images smaller than the safe area")
+    key_background: bool = Field(True, description="no alpha: remove the solid-color background connected to the edges")
+    file_name: str | None = Field(None, description="final name in the game, for the name validator")
+    material: str | None = Field(None, description="material for the color rule (copper, iron, soul, wood, leather)")
+    tags: list[str] | None = Field(None, description="color tags: danger/blood/castle/vania/life allow crimson; "
+                                                     "soul/reward/noble/fire/light allow gold")
 
 
 class FitToSpec(Pipeline):
     id = "pixel.fit"
-    title = "Encaixar imagem na spec"
-    description = ("Encaixa qualquer imagem (render de IA sem fundo, rascunho) no canvas exato da spec: recorta, reduz "
-                   "para a área segura, ancora no pivô, alfa binário, quantiza na paleta, remove ilhas e redesenha o "
-                   "contorno de 1 px. Grava também o pixel map para edição.")
+    title = "Fit image to spec"
+    description = ("Fits any image (background-less AI render, sketch) to the spec's exact canvas: crops, reduces to "
+                   "the safe area, anchors to the pivot, binary alpha, quantizes to the palette, removes islands and "
+                   "redraws the 1 px outline. Also writes the pixel map for editing.")
     resources = {"cpu"}
     kind = "sprite"
     Params = FitParams
@@ -252,19 +254,19 @@ class FitToSpec(Pipeline):
         files = ctx.input_files("primary") or ctx.input_files()
         imgs = [f for f in files if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tga")]
         if not imgs:
-            raise ValueError("pixel.fit precisa de um input_asset de imagem")
+            raise ValueError(tr("pixel.fit needs an image input_asset"))
         spec, palette = _resolve(ctx, p.spec, None)
         group = p.palette_group or spec.palette_group
         with Image.open(imgs[0]) as src:
             src.load()
-            ctx.progress(0.2, "encaixando")
+            ctx.progress(0.2, tr("fitting"))
             right = fit_to_spec(src, spec, palette, palette_group=group, upscale=p.upscale, key_bg=p.key_background)
         left = pmod.shade_side(right, 0.78, keep=spec.outline_color) if p.side in ("L", "both") else None
         primary = left if p.side == "L" else right
         pm = pmod.from_image(primary, outline_color=spec.outline_color)
         if p.side == "L":
             pm = pm.model_copy(update={"side": None})
-        ctx.progress(0.7, "validando")
+        ctx.progress(0.7, tr("validating"))
         return write_outputs(ctx, spec, palette, primary, pm, side=p.side, group=group, file_name=p.file_name,
                              right=right, left=left, extra={"source": imgs[0].name}, material=p.material, tags=p.tags)
 
@@ -272,35 +274,35 @@ class FitToSpec(Pipeline):
 # ---------------------------------------------------------------- pixel.autotile
 
 class AutotileParams(PipelineParams):
-    edge_style: str | dict[str, Any] = Field("grass", description='preset ("grass", "stone", "brick") ou dict do '
-                                                                    'EdgeStyle (aceita {"preset": "grass", ...})')
-    material: str | None = Field(None, description="material dos nomes mínimos (dirt -> dirt_top...); vazio = "
-                                                   "o fim do prefixo")
-    palette_group: str | None = Field(None, description="grupo da paleta (tile/dirt...); vazio = o do input_asset")
-    set: Literal["full16", "minimal", "both"] = Field("both", description="full16 = as 16 máscaras; minimal = "
-                                                                         "top, top_l, top_r, top_b; both = as duas")
-    prefix: str | None = Field(None, description="prefixo dos arquivos (tile_catacumba_dirt); vazio = nome do "
-                                                 "arquivo do input_asset sem _vNN")
-    version: int = Field(1, ge=1, le=99, description="sufixo _vNN dos arquivos")
-    seed: int = Field(1, description="semente dos detalhes (pontas, tufos); mesma semente = mesmos PNGs")
-    columns: int = Field(4, ge=1, le=32, description="colunas do atlas")
+    edge_style: str | dict[str, Any] = Field("grass", description="preset (\"grass\", \"stone\", \"brick\") or EdgeStyle dict "
+                                                                  "(accepts {\"preset\": \"grass\", ...})")
+    material: str | None = Field(None, description="material of the minimal names (dirt -> dirt_top...); empty = the "
+                                                   "end of the prefix")
+    palette_group: str | None = Field(None, description="palette group (tile/dirt...); empty = the input_asset's")
+    set: Literal["full16", "minimal", "both"] = Field("both", description="full16 = the 16 masks; minimal = top, top_l, top_r, top_b; "
+                                                                          "both = both")
+    prefix: str | None = Field(None, description="file prefix (tile_catacumba_dirt); empty = the input_asset's file "
+                                                 "name without _vNN")
+    version: int = Field(1, ge=1, le=99, description="_vNN suffix of the files")
+    seed: int = Field(1, description="seed of the details (tips, tufts); same seed = same PNGs")
+    columns: int = Field(4, ge=1, le=32, description="atlas columns")
 
 
 class AutotileTiles(Pipeline):
-    """Grava, por versão:
-        <prefixo>_m00_vNN.png .. _m15_vNN.png   part    — as 16 máscaras (set full16/both)
-        <prefixo>_top[_l|_r|_b]_vNN.png         part    — lista mínima do jogo (set minimal/both)
-        atlas.png                               primary — todos os tiles exportados numa grade (16 PPU)
-        atlas.json                              source  — retângulos [x, y, l, a] (topo-esquerda), máscara, nome
-        test_map.png / test_map_4x.png          preview — mapa 12x8 com buracos (1x e ampliado 4x)
-        report.json / report.md                 report  — check_autotile + validação de cada arquivo
+    """Writes, per version:
+        <prefix>_m00_vNN.png .. _m15_vNN.png    part    — the 16 masks (set full16/both)
+        <prefix>_top[_l|_r|_b]_vNN.png          part    — the game's minimal set (set minimal/both)
+        atlas.png                               primary — all exported tiles in a grid (16 PPU)
+        atlas.json                              source  — rectangles [x, y, w, h] (top-left), mask, name
+        test_map.png / test_map_4x.png          preview — 12x8 map with holes (1x and enlarged 4x)
+        report.json / report.md                 report  — check_autotile + validation of each file
     """
 
     id = "pixel.autotile"
-    title = "Autotile do tile base"
-    description = ("A partir de um tile base aprovado (16x16 ou 11x11, tileável), desenha as 16 variantes de borda da máscara "
-                   "cardinal (cima=1, direita=2, baixo=4, esquerda=8; 15 = base) e/ou a lista mínima do jogo "
-                   "(_top, _top_l, _top_r, _top_b), com atlas + JSON, mapa de teste e validadores. Determinístico.")
+    title = "Autotile from the base tile"
+    description = ("From an approved base tile (16x16 or 11x11, tileable), draws the 16 edge variants of the "
+                   "cardinal mask (up=1, right=2, down=4, left=8; 15 = base) and/or the game's minimal set (_top, "
+                   "_top_l, _top_r, _top_b), with atlas + JSON, test map and validators. Deterministic.")
     resources = {"cpu"}
     kind = "tileset"
     Params = AutotileParams
@@ -318,11 +320,11 @@ class AutotileTiles(Pipeline):
         files_in = ctx.input_files("primary") or ctx.input_files()
         pngs = [f for f in files_in if f.suffix.lower() == ".png"]
         if not pngs:
-            raise ValueError("pixel.autotile precisa de um input_asset com o tile base (PNG 16x16 ou 11x11)")
+            raise ValueError(tr("pixel.autotile needs an input_asset with the base tile (16x16 or 11x11 PNG)"))
         with Image.open(pngs[0]) as im:
             base = im.convert("RGBA")
         if base.size not in ((at.TILE, at.TILE), (at.TILE11, at.TILE11)):
-            raise ValueError(f"o tile base deve ter 16x16 ou 11x11 (veio {base.size[0]}x{base.size[1]})")
+            raise ValueError(tr("the base tile must be 16x16 or 11x11 (got {size}x{size2})", size=base.size[0], size2=base.size[1]))
         size = base.size[0]
         prev = _input_meta(ctx).get("pixel") or {}
         palette = load_palette(ctx.project)
@@ -332,14 +334,14 @@ class AutotileTiles(Pipeline):
         material = p.material or prefix.rsplit("_", 1)[-1]
         allowed = sorted(palette.allowed(group)) if not palette.fallback else []
         edge_style = p.edge_style
-        if isinstance(edge_style, str):            # base de 11 px: "grass" vira "grass11" (crosta mais rasa)
+        if isinstance(edge_style, str):            # 11 px base: "grass" becomes "grass11" (shallower crust)
             edge_style = at.edge_preset_for_size(edge_style, size)
         elif isinstance(edge_style, dict) and isinstance(edge_style.get("preset"), str):
             edge_style = {**edge_style, "preset": at.edge_preset_for_size(edge_style["preset"], size)}
         style = at.EdgeStyle.coerce(edge_style)
         vs = f"_v{p.version:02d}"
         d = ctx.version_dir
-        ctx.progress(0.2, "desenhando as variantes")
+        ctx.progress(0.2, tr("drawing the variants"))
         full = at.make_autotile_set(base, style, allowed, seed=p.seed)
         exported: dict[str, Image.Image] = {}
         masks: dict[str, int] = {}
@@ -365,7 +367,7 @@ class AutotileTiles(Pipeline):
         at.write_atlas_json(meta, d / "atlas.json")
         files += [OutputFile(d / "atlas.png", "primary", "image/png"),
                   OutputFile(d / "atlas.json", "source", "application/json")]
-        ctx.progress(0.6, "validando")
+        ctx.progress(0.6, tr("validating"))
         save_png(at.render_test_map(full), d / "test_map.png")
         big = at.render_test_map(full, background="#1a1830")
         save_png(big.resize((big.width * 4, big.height * 4), Image.Resampling.NEAREST), d / "test_map_4x.png")
@@ -381,8 +383,8 @@ class AutotileTiles(Pipeline):
         rep_json = {"ok": ok, "autotile": set_rep.model_dump(mode="json"),
                     "files": {k: r.model_dump(mode="json") for k, r in per_file.items()}}
         (d / "report.json").write_text(json.dumps(rep_json, ensure_ascii=False, indent=1), encoding="utf-8")
-        md = ["# Relatório de validação — autotile (Asset Forge Pixel)", "",
-              "Máscara cardinal: cima=1, direita=2, baixo=4, esquerda=8 (bit = vizinho sólido); 15 = base.", "",
+        md = [tr("# Validation report — autotile (Asset Forge Pixel)"), "",
+              tr("Cardinal mask: up=1, right=2, down=4, left=8 (bit = solid neighbor); 15 = base."), "",
               set_rep.to_markdown(), *[r.to_markdown() for r in per_file.values()]]
         (d / "report.md").write_text("\n".join(md), encoding="utf-8")
         files += [OutputFile(d / "report.json", "report", "application/json"),
@@ -396,73 +398,72 @@ class AutotileTiles(Pipeline):
                        "tile_size": size, "edge_style": edge_style if isinstance(edge_style, str) else None}
         ex["atlas"] = {k: meta[k] for k in ("tile_size", "ppu", "columns", "rows", "width", "height")}
         bad = [k for k, r in per_file.items() if not r.ok]
-        ctx.log("autotile: " + ("validadores OK" if ok else "validadores REPROVARAM: "
+        ctx.log("autotile: " + (tr("validators OK") if ok else tr("validators FAILED: ")
                                 + ", ".join(c.id for c in set_rep.failed if c.elim)
-                                + (("; arquivos: " + ", ".join(bad)) if bad else "")))
+                                + ((tr("; files: ") + ", ".join(bad)) if bad else "")))
         return files
 
 
 # ---------------------------------------------------------------- pixel.poses
 
 class BodyParams(BaseModel):
-    """Coerência só do corpo (validators.check_body_coherence; voadores: asas e garras ficam fora)."""
+    """Body-only coherence (validators.check_body_coherence; flyers: wings and claws are left out)."""
 
     model_config = ConfigDict(extra="forbid")
-    box: tuple[int, int, int, int] = Field(..., description="(x0, y0, x1, y1) inclusivo, y de BAIXO para cima")
-    body_colors: list[str] | None = Field(None, description="cores que contam como corpo (vazio = todo pixel na caixa)")
-    wing_colors: list[str] = Field(default_factory=list, description="cores das asas (permitidas nas poses à parte)")
-    compare: list[int] | None = Field(None, description="poses comparadas entre si (vazio = todas)")
-    eye_color: str | None = Field(None, description="linha do olho = onde se mede a largura da cabeça")
-    head_poses: list[int] | None = Field(None, description="poses cuja cabeça varia ± 1 px (vazio = compare)")
-    head_offsets: dict[int, tuple[int, int]] | None = Field(None, description="{pose: (mín, máx)} relativos à menor "
-                                                                             "cabeça de head_poses (ex.: mergulho)")
-    boxes: dict[int, tuple[int, int, int, int]] | None = Field(None, description="caixa própria por pose")
-    max_mask_diff: float = Field(0.40, description="diferença máxima de máscara do corpo entre pares")
+    box: tuple[int, int, int, int] = Field(..., description="(x0, y0, x1, y1) inclusive, y from BOTTOM to top")
+    body_colors: list[str] | None = Field(None, description="colors that count as body (empty = every pixel in the box)")
+    wing_colors: list[str] = Field(default_factory=list, description="wing colors (allowed in the separate poses)")
+    compare: list[int] | None = Field(None, description="poses compared with each other (empty = all)")
+    eye_color: str | None = Field(None, description="eye line = where the head width is measured")
+    head_poses: list[int] | None = Field(None, description="poses whose head varies ± 1 px (empty = compare)")
+    head_offsets: dict[int, tuple[int, int]] | None = Field(None, description="{pose: (min, max)} relative to the smallest head of "
+                                                                              "head_poses (e.g. dive)")
+    boxes: dict[int, tuple[int, int, int, int]] | None = Field(None, description="own box per pose")
+    max_mask_diff: float = Field(0.40, description="maximum body mask difference between pairs")
 
 
 class PosesParams(PipelineParams):
-    maps: list[dict[str, Any]] = Field(..., min_length=1, description="pixel maps das poses, em ordem (mesmo canvas)")
-    cyclic: list[str] = Field(default_factory=list, description="classes em laço (ciclo de caminhada): o par "
-                                                                "última -> primeira também conta nos 8–60%")
-    body: BodyParams | None = Field(None, description="coerência do corpo (voadores): roda check_body_coherence")
-    classes: list[str] | None = Field(None, description='classe de cada pose (paralela a maps), ex.: ["locomocao", '
-                                                       '"locomocao", "ataque", "ataque"]; vazio = todas na mesma')
-    labels: list[str] | None = Field(None, description='nome de cada pose para as prévias (parado, passo...)')
-    spec: str | dict[str, Any] = Field("enemy", description="preset (enemy, enemy_skeleton, enemy_flyer) ou spec inline")
-    palette_group: str | None = Field(None, description="grupo da paleta (inimigo/esqueleto...); vazio = o da spec")
-    prefix: str = Field("enemy_catacumba_inimigo_v01", description="prefixo dos arquivos: <prefixo>_<n>.png "
-                                                                   "(e <prefixo>_<n>_hit.png)")
-    mode: Literal["ground", "flyer"] = Field("ground", description="ground = linha do chão estável; "
-                                                                 "flyer = centro de massa por classe")
-    columns: int | None = Field(None, ge=1, le=64, description="colunas da folha (vazio = uma linha, o strip)")
-    hit: bool = Field(True, description="gravar a silhueta branca de cada pose (flash de dano)")
-    hit_color: str = Field("#ffffff", description="cor da silhueta de dano")
-    quantize: bool = Field(True, description="trocar cores da legenda fora da paleta pela permitida mais próxima")
-    material: str | None = Field(None, description="material para a regra de cor (raro em inimigos)")
-    tags: list[str] | None = Field(None, description="tags de cor somadas às da spec (inimigos já têm danger)")
-    preview_scale: int = Field(6, ge=1, le=16, description="ampliação das prévias")
-    sheet_meta: dict[str, Any] | None = Field(None, description="metadados livres somados ao sheet.json (ex.: "
-                                                                "animações {nome: [quadros]}, ordem dos quadros)")
+    maps: list[dict[str, Any]] = Field(..., min_length=1, description="pose pixel maps, in order (same canvas)")
+    cyclic: list[str] = Field(default_factory=list, description="looping classes (walk cycle): the last -> first pair also "
+                                                                "counts in the 8–60%")
+    body: BodyParams | None = Field(None, description="body coherence (flyers): runs check_body_coherence")
+    classes: list[str] | None = Field(None, description="class of each pose (parallel to maps), e.g. [\"locomocao\", "
+                                                        "\"locomocao\", \"ataque\", \"ataque\"]; empty = all the same")
+    labels: list[str] | None = Field(None, description="name of each pose for the previews (idle, step...)")
+    spec: str | dict[str, Any] = Field("enemy", description="preset (enemy, enemy_skeleton, enemy_flyer) or inline spec")
+    palette_group: str | None = Field(None, description="palette group (inimigo/esqueleto...); empty = the spec's")
+    prefix: str = Field("enemy_catacumba_inimigo_v01", description="file prefix: <prefix>_<n>.png (and <prefix>_<n>_hit.png)")
+    mode: Literal["ground", "flyer"] = Field("ground", description="ground = stable ground line; flyer = center of mass per "
+                                                                   "class")
+    columns: int | None = Field(None, ge=1, le=64, description="sheet columns (empty = a single row, the strip)")
+    hit: bool = Field(True, description="write the white silhouette of each pose (damage flash)")
+    hit_color: str = Field("#ffffff", description="damage silhouette color")
+    quantize: bool = Field(True, description="replace legend colors outside the palette with the closest allowed one")
+    material: str | None = Field(None, description="material for the color rule (rare for enemies)")
+    tags: list[str] | None = Field(None, description="color tags added to the spec's (enemies already have danger)")
+    preview_scale: int = Field(6, ge=1, le=16, description="preview enlargement")
+    sheet_meta: dict[str, Any] | None = Field(None, description="free metadata added to sheet.json (e.g. animations {name: "
+                                                                "[frames]}, frame order)")
 
 
 class PoseSet(Pipeline):
-    """Grava, por versão:
-        <prefixo>_<n>.png       part    — cada pose no canvas exato da spec (16 PPU)
-        <prefixo>_<n>_hit.png   part    — silhueta chapada (#ffffff) da pose, para o flash de dano
-        sheet.png               primary — as poses lado a lado (ou em grade), 1:1
-        sheet.json              source  — retângulos, pivô (px e normalizado), classe e nome de cada quadro
-        pixelmaps.json          source  — os mapas editáveis (lista, na ordem)
-        preview.png             preview — tira ampliada com rótulos, chão e pivô + onion skin por classe
-        report.json / .md       report  — check_pose_set por classe (+ laço das classes `cyclic`), coerência do
-                                          corpo (`body`: check_body_coherence) e validação de cada pose
-    `sheet_meta` soma chaves livres ao sheet.json (animações, ordem dos quadros, remapeamento de versões).
+    """Writes, per version:
+        <prefix>_<n>.png        part    — each pose on the spec's exact canvas (16 PPU)
+        <prefix>_<n>_hit.png    part    — flat silhouette (#ffffff) of the pose, for the damage flash
+        sheet.png               primary — the poses side by side (or in a grid), 1:1
+        sheet.json              source  — rectangles, pivot (px and normalized), class and name of each frame
+        pixelmaps.json          source  — the editable maps (list, in order)
+        preview.png             preview — enlarged strip with labels, ground and pivot + onion skin per class
+        report.json / .md       report  — check_pose_set per class (+ loop of the `cyclic` classes), body
+                                          coherence (`body`: check_body_coherence) and validation of each pose
+    `sheet_meta` adds free keys to sheet.json (animations, frame order, version remapping).
     """
 
     id = "pixel.poses"
-    title = "Poses de inimigo (folha)"
-    description = ("Desenha N poses de um inimigo a partir de pixel maps (mesmo canvas/pivô/paleta), grava cada "
-                   "quadro, a silhueta branca de dano, a folha + JSON (retângulos, pivô, classes) e roda os "
-                   "validadores de cada pose e de coerência por classe de pose (chão estável, paleta, 8–60%).")
+    title = "Enemy poses (sheet)"
+    description = ("Draws N poses of an enemy from pixel maps (same canvas/pivot/palette), writes each frame, the "
+                   "white damage silhouette, the sheet + JSON (rectangles, pivot, classes) and runs the validators "
+                   "of each pose and of coherence per pose class (stable ground, palette, 8–60%).")
     resources = {"cpu"}
     kind = "spritesheet"
     Params = PosesParams
@@ -477,22 +478,22 @@ class PoseSet(Pipeline):
 
         n = len(p.maps)
         if p.classes is not None and len(p.classes) != n:
-            raise ValueError(f"classes tem {len(p.classes)} rótulos para {n} poses")
+            raise ValueError(tr("classes has {count} labels for {n} poses", count=len(p.classes), n=n))
         if p.labels is not None and len(p.labels) != n:
-            raise ValueError(f"labels tem {len(p.labels)} nomes para {n} poses")
+            raise ValueError(tr("labels has {count} names for {n} poses", count=len(p.labels), n=n))
         maps = [pmod.parse(m) for m in p.maps]
         spec, palette = _resolve(ctx, p.spec, (maps[0].width, maps[0].height))
         group = p.palette_group or spec.palette_group
         bad = [i for i, m in enumerate(maps) if (m.width, m.height) != tuple(spec.canvas)]
         if bad:
-            raise ValueError(f"poses {bad} não têm o canvas da spec {spec.name!r} ({spec.width}x{spec.height})")
+            raise ValueError(tr("poses {bad} don't have the canvas of spec {name!r} ({width}x{height})", bad=bad, name=spec.name, width=spec.width, height=spec.height))
         changes: dict[str, str] = {}
         if p.quantize:
             for i, m in enumerate(maps):
                 maps[i], ch = quantize_map(m, palette, group, spec.outline_color)
                 changes.update(ch)
             if changes:
-                ctx.log("cores fora da paleta quantizadas: " + ", ".join(f"{a}->{b}" for a, b in changes.items()))
+                ctx.log(tr("colors outside the palette quantized: ") + ", ".join(f"{a}->{b}" for a, b in changes.items()))
         imgs = [pmod.render(m, side="R") for m in maps]
         d = ctx.version_dir
         files: list[OutputFile] = []
@@ -500,7 +501,7 @@ class PoseSet(Pipeline):
         hit_color = norm_hex(p.hit_color)
         tags = list(p.tags or [])
         reports: dict[str, Report] = {}
-        ctx.progress(0.3, "validando as poses")
+        ctx.progress(0.3, tr("validating the poses"))
         for name, img in zip(names, imgs):
             save_png(img, d / name)
             files.append(OutputFile(d / name, "part", "image/png"))
@@ -517,7 +518,7 @@ class PoseSet(Pipeline):
                      "hit_suffix": "_hit" if p.hit else None, "cyclic": p.cyclic})
         for k, v in (p.sheet_meta or {}).items():
             if k in meta:
-                raise ValueError(f"sheet_meta: a chave {k!r} é reservada")
+                raise ValueError(tr("sheet_meta: the key {k!r} is reserved", k=k))
             meta[k] = v
         save_png(sheet, d / "sheet.png")
         write_sheet_json(meta, d / "sheet.json")
@@ -526,7 +527,7 @@ class PoseSet(Pipeline):
         files += [OutputFile(d / "sheet.png", "primary", "image/png"),
                   OutputFile(d / "sheet.json", "source", "application/json"),
                   OutputFile(d / "pixelmaps.json", "source", "application/json")]
-        ctx.progress(0.6, "coerência das poses")
+        ctx.progress(0.6, tr("pose coherence"))
         set_checks = check_pose_set(imgs, mode=p.mode, classes=p.classes, cyclic=p.cyclic)
         if p.body is not None:
             from .validators import check_body_coherence
@@ -534,7 +535,7 @@ class PoseSet(Pipeline):
             b = p.body
             for i in [*(b.compare or []), *(b.head_poses or []), *(b.head_offsets or {}), *(b.boxes or {})]:
                 if not 0 <= i < n:
-                    raise ValueError(f"body: pose {i} fora de 0..{n - 1}")
+                    raise ValueError(tr("body: pose {i} outside 0..{n}", i=i, n=n - 1))
             set_checks += check_body_coherence(
                 imgs, b.box, body_colors=b.body_colors, wing_colors=b.wing_colors, compare=b.compare,
                 eye_color=b.eye_color, boxes=b.boxes, max_mask_diff=b.max_mask_diff, head_poses=b.head_poses,
@@ -542,7 +543,7 @@ class PoseSet(Pipeline):
         set_ok = all(c.ok for c in set_checks)
         set_rep = Report.build(set_checks, spec=spec.name, kind="pose_set", file=f"{p.prefix}_*.png",
                                canvas=tuple(spec.canvas))
-        # prévia: tira com rótulos (nome · classe) + onion skin de cada classe com 2+ poses
+        # preview: strip with labels (name · class) + onion skin of each class with 2+ poses
         cls = p.classes or ["*"] * n
         strip = animation_strip(imgs, p.preview_scale, pivot=piv,
                                 labels=[f"{i} {labels[i]} · {cls[i]}" for i in range(n)])
@@ -566,7 +567,7 @@ class PoseSet(Pipeline):
         rep_json = {"ok": ok, "pose_set": set_rep.model_dump(mode="json"),
                     "frames": {k: r.model_dump(mode="json") for k, r in reports.items()}}
         (d / "report.json").write_text(json.dumps(rep_json, ensure_ascii=False, indent=1), encoding="utf-8")
-        md = ["# Relatório de validação — poses (Asset Forge Pixel)", "",
+        md = [tr("# Validation report — poses (Asset Forge Pixel)"), "",
               f"Classes: {json.dumps(groups, ensure_ascii=False)}", "", set_rep.to_markdown(),
               *[r.to_markdown() for r in reports.values()]]
         (d / "report.md").write_text("\n".join(md), encoding="utf-8")
@@ -583,9 +584,9 @@ class PoseSet(Pipeline):
                        "body": p.body.model_dump(mode="json") if p.body else None,
                        "palette": "fallback" if palette.fallback else "project"}
         ex["sheet"] = {k: meta[k] for k in ("frame_size", "count", "columns", "rows", "width", "height", "pivot")}
-        ctx.log("poses: " + ("validadores OK" if ok else "validadores REPROVARAM: "
+        ctx.log("poses: " + (tr("validators OK") if ok else tr("validators FAILED: ")
                              + ", ".join(c.id for c in set_checks if not c.ok)
-                             + (("; quadros: " + ", ".join(k for k, r in reports.items() if not r.ok))
+                             + ((tr("; frames: ") + ", ".join(k for k, r in reports.items() if not r.ok))
                                 if any(not r.ok for r in reports.values()) else "")))
         return files
 
@@ -593,30 +594,31 @@ class PoseSet(Pipeline):
 # ---------------------------------------------------------------- pixel.slice
 
 class SliceParams(PipelineParams):
-    slice: dict[str, Any] = Field(..., description='JSON de fatiamento {"format": "asset-forge-slice/1", "source_size", '
-                                                   '"background", "parts": [{"name", "file_name", "spec", "palette_group", '
-                                                   '"rect", "polygon", "erase", "target", "mask", "clear", "colors"}]} '
-                                                   '(ver forge_pixel.slice)')
-    preview_scale: int = Field(10, ge=1, le=16, description="ampliação da prévia das peças")
+    slice: dict[str, Any] = Field(..., description="slicing JSON {\"format\": \"asset-forge-slice/1\", \"source_size\", "
+                                                   "\"background\", \"parts\": [{\"name\", \"file_name\", \"spec\", "
+                                                   "\"palette_group\", \"rect\", \"polygon\", \"erase\", \"target\", \"mask\", "
+                                                   "\"clear\", \"colors\"}]} (see forge_pixel.slice)")
+    preview_scale: int = Field(10, ge=1, le=16, description="part preview enlargement")
 
 
 class SliceParts(Pipeline):
-    """Grava, por versão:
-        <file_name de cada peça>   part    — cada peça no canvas exato da sua spec (16 PPU)
-        sprite.png                 primary — a primeira peça (a que o asset representa)
-        source.<ext>               source  — a imagem de entrada sem alteração (ex.: a geração de IA bruta)
-        slice.json                 source  — o JSON de fatiamento usado
-        overlay.png                preview — a fonte sem fundo com retângulos, polígonos, áreas apagadas e grade
-        preview.png                preview — as peças ampliadas
-        report.json / .md          report  — validadores de cada peça
-    `mask` das peças aceita arquivo ou asset (slug@vNNN; usa o PNG primary)."""
+    """Writes, per version:
+        <file_name of each part>   part    — each part on the exact canvas of its spec (16 PPU)
+        sprite.png                 primary — the first part (the one the asset represents)
+        source.<ext>               source  — the input image unchanged (e.g. the raw AI generation)
+        slice.json                 source  — the slicing JSON used
+        overlay.png                preview — the background-less source with rectangles, polygons, erased areas and grid
+        preview.png                preview — the enlarged parts
+        report.json / .md          report  — validators of each part
+    The parts' `mask` accepts a file or an asset (slug@vNNN; uses the primary PNG)."""
 
     id = "pixel.slice"
-    title = "Fatiar imagem em peças"
-    description = ("Recorta peças de uma imagem inteira (ex.: o personagem todo gerado por IA) a partir de um JSON de "
-                   "fatiamento (retângulo/polígono na fonte, caixa no canvas, máscara de silhueta, áreas apagadas) e "
-                   "encaixa cada uma na spec: célula pela moda das cores já quantizadas na paleta travada, recorte à "
-                   "área segura, contorno de 1 px e validadores. Guarda a imagem de entrada como fonte. Determinístico.")
+    title = "Slice image into parts"
+    description = ("Cuts parts out of a whole image (e.g. the entire AI-generated character) from a slicing JSON "
+                   "(rectangle/polygon in the source, box on the canvas, silhouette mask, erased areas) and fits "
+                   "each one to the spec: cell by the mode of the colors already quantized to the locked palette, "
+                   "crop to the safe area, 1 px outline and validators. Keeps the input image as the source. "
+                   "Deterministic.")
     resources = {"cpu"}
     kind = "sprite"
     Params = SliceParams
@@ -637,7 +639,7 @@ class SliceParts(Pipeline):
         files_in = ctx.input_files("primary") or ctx.input_files()
         imgs = [f for f in files_in if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp")]
         if not imgs:
-            raise ValueError("pixel.slice precisa de um input_asset de imagem (a imagem inteira a fatiar)")
+            raise ValueError(tr("pixel.slice needs an image input_asset (the whole image to slice)"))
         sl = SliceSpec.model_validate(p.slice)
         specs = load_specs(ctx.project)
         palette = load_palette(ctx.project)
@@ -652,7 +654,7 @@ class SliceParts(Pipeline):
                     masks[part.mask] = im.convert("RGBA")
         with Image.open(imgs[0]) as src:
             src.load()
-            ctx.progress(0.2, "fatiando")
+            ctx.progress(0.2, tr("slicing"))
             results = slice_image(src, sl, palette, specs, masks)
             ov = overlay(src, sl, 1)
         d = ctx.version_dir
@@ -661,7 +663,7 @@ class SliceParts(Pipeline):
         shutil.copyfile(imgs[0], src_copy)
         (d / "slice.json").write_text(sl.model_dump_json(indent=1), encoding="utf-8")
         reports: dict[str, Report] = {}
-        ctx.progress(0.6, "validando")
+        ctx.progress(0.6, tr("validating"))
         for i, r in enumerate(results):
             name = r.part.file_name or f"{r.part.name}.png"
             save_png(r.image, d / name)
@@ -686,7 +688,7 @@ class SliceParts(Pipeline):
         ok = all(r.ok for r in reports.values())
         rep_json = {"ok": ok, **{k: r.model_dump(mode="json") for k, r in reports.items()}}
         (d / "report.json").write_text(json.dumps(rep_json, ensure_ascii=False, indent=1), encoding="utf-8")
-        (d / "report.md").write_text("# Relatório de validação — fatiador (Asset Forge Pixel)\n\n"
+        (d / "report.md").write_text(tr("# Validation report — slicer (Asset Forge Pixel)\n\n")
                                      + "\n".join(r.to_markdown() for r in reports.values()), encoding="utf-8")
         out += [OutputFile(d / "report.json", "report", "application/json"),
                 OutputFile(d / "report.md", "report", "text/markdown")]
@@ -702,42 +704,43 @@ class SliceParts(Pipeline):
                        "palette": "fallback" if palette.fallback else "project", "source": imgs[0].name,
                        "parts": [r.part.file_name or r.part.name for r in results]}
         for name, r in reports.items():
-            ctx.log(f"{name}: " + ("validadores OK" if r.ok else "REPROVOU: " + ", ".join(c.id for c in r.failed if c.elim)))
+            ctx.log(f"{name}: " + (tr("validators OK") if r.ok else "REPROVOU: " + ", ".join(c.id for c in r.failed if c.elim)))
         return out
 
 
 # ---------------------------------------------------------------- pixel.parallax
 
 class ParallaxParams(PipelineParams):
-    map: dict[str, Any] | None = Field(None, description="pixel map da camada (outline.auto=false); vazio = o PNG do input_asset")
-    spec: str | dict[str, Any] | None = Field(None, description='"parallax" (opaca) ou "parallax_open" (transparência '
-                                                                "binária); vazio = deduzida do nome (bg_*_far = opaca)")
-    borrow_groups: list[str] = Field(default_factory=list, description="grupos da paleta travada cujas cores a camada "
-                                                                       "pode usar além do núcleo (não há grupo de fundo)")
-    palette_group: str | None = Field(None, description="nome do grupo proposto (ex.: fundo/castelo); vazio = do nome")
-    file_name: str | None = Field(None, description="nome final no jogo, ex.: bg_castelo_far_v01.png")
-    tags: list[str] | None = Field(None, description="tags de cor (castle libera carmim; light/fire liberam ouro)")
-    solid_assets: list[str] = Field(default_factory=list, description="tiles sólidos do plano de jogo (refs) para o "
+    map: dict[str, Any] | None = Field(None, description="layer pixel map (outline.auto=false); empty = the input_asset's PNG")
+    spec: str | dict[str, Any] | None = Field(None, description="\"parallax\" (opaque) or \"parallax_open\" (binary "
+                                                                "transparency); empty = deduced from the name (bg_*_far = "
+                                                                "opaque)")
+    borrow_groups: list[str] = Field(default_factory=list, description="groups of the locked palette whose colors the layer may use "
+                                                                       "besides the core (there is no background group)")
+    palette_group: str | None = Field(None, description="name of the proposed group (e.g. fundo/castelo); empty = from the name")
+    file_name: str | None = Field(None, description="final name in the game, e.g. bg_castelo_far_v01.png")
+    tags: list[str] | None = Field(None, description="color tags (castle allows crimson; light/fire allow gold)")
+    solid_assets: list[str] = Field(default_factory=list, description="solid tiles of the gameplay plane (refs) for "
                                                                       "check_parallax_stack")
-    stack_assets: list[str] = Field(default_factory=list, description="camadas MAIS DISTANTES da mesma pilha (refs, da "
-                                                                      "mais distante para a mais próxima)")
-    wall_assets: list[str] = Field(default_factory=list, description="paredes de fundo (refs), só informativo")
+    stack_assets: list[str] = Field(default_factory=list, description="FARTHER layers of the same stack (refs, from the farthest "
+                                                                      "to the nearest)")
+    wall_assets: list[str] = Field(default_factory=list, description="background walls (refs), informational only")
 
 
 class ParallaxLayer(Pipeline):
-    """Grava, por versão:
-        sprite.png         primary — a camada 640x360 (não ampliada; 16 PPU)
-        pixelmap.json      source  — o mapa editável (quando veio de `map`)
-        preview.png        preview — a camada repetida 2x na horizontal (marcas na emenda) e, com
-                                     stack_assets, a pilha composta até esta camada
-        report.json / .md  report  — validadores da spec + check_tileable_x + check_parallax_stack
+    """Writes, per version:
+        sprite.png         primary — the 640x360 layer (not enlarged; 16 PPU)
+        pixelmap.json      source  — the editable map (when it came from `map`)
+        preview.png        preview — the layer repeated 2x horizontally (marks on the seam) and, with
+                                     stack_assets, the stack composed up to this layer
+        report.json / .md  report  — spec validators + check_tileable_x + check_parallax_stack
     """
 
     id = "pixel.parallax"
-    title = "Camada de parallax"
-    description = ("Publica uma camada de fundo de parallax (640x360, repete em x) desenhada à mão ou proceduralmente: "
-                   "paleta travada (núcleo + grupos emprestados), alfa binário, emenda horizontal e a pilha contra os "
-                   "tiles sólidos (cada camada mais escura e menos contrastada que o plano de jogo; distante < próxima).")
+    title = "Parallax layer"
+    description = ("Publishes a parallax background layer (640x360, repeats in x) drawn by hand or procedurally: "
+                   "locked palette (core + borrowed groups), binary alpha, horizontal seam and the stack against the "
+                   "solid tiles (each layer darker and lower in contrast than the gameplay plane; distant < nearer).")
     resources = {"cpu"}
     kind = "sprite"
     Params = ParallaxParams
@@ -768,7 +771,7 @@ class ParallaxLayer(Pipeline):
             prim = ctx.input_files("primary") or ctx.input_files()
             pngs = [f for f in prim if f.suffix.lower() == ".png"]
             if not pngs:
-                raise ValueError("pixel.parallax precisa de `map` ou de um input_asset com PNG")
+                raise ValueError(tr("pixel.parallax needs `map` or an input_asset with a PNG"))
             with Image.open(pngs[0]) as im:
                 img = im.convert("RGBA")
             pm = pmod.from_image(img)
@@ -779,10 +782,10 @@ class ParallaxLayer(Pipeline):
         if not palette.fallback:
             missing = [g for g in p.borrow_groups if g not in palette.groups]
             if missing:
-                raise ValueError(f"grupos de paleta desconhecidos: {missing}")
+                raise ValueError(tr("unknown palette groups: {missing}", missing=missing))
             cols = sorted({c for g in p.borrow_groups for c in palette.groups[g]})
             palette = palette.model_copy(update={"groups": {**palette.groups, group: cols}})
-        ctx.progress(0.4, "validando")
+        ctx.progress(0.4, tr("validating"))
         report = validate(img, spec, palette, name=p.file_name, palette_group=group if not palette.fallback else None,
                           tags=list(p.tags or []))
         checks = list(report.checks)
@@ -791,7 +794,7 @@ class ParallaxLayer(Pipeline):
         if p.solid_assets:
             solids = [self._png(ctx, r) for r in p.solid_assets]
             walls = [self._png(ctx, r) for r in p.wall_assets] or None
-            names = [f"camada {i}" for i in range(len(stack))] + [Path(p.file_name or "esta").stem]
+            names = [tr("layer {i}", i=i) for i in range(len(stack))] + [Path(p.file_name or tr("this")).stem]
             checks.append(check_parallax_stack(dict(zip(names, [*stack, img])), solids, walls))
         report = Report.build(checks, spec=spec.name, kind=spec.kind, file=p.file_name, canvas=img.size)
         d = ctx.version_dir
@@ -807,7 +810,7 @@ class ParallaxLayer(Pipeline):
         files.append(OutputFile(d / "preview.png", "preview", "image/png"))
         (d / "report.json").write_text(json.dumps({"ok": report.ok, "primary": report.model_dump(mode="json")},
                                                   ensure_ascii=False, indent=1), encoding="utf-8")
-        (d / "report.md").write_text("# Relatório de validação — parallax (Asset Forge Pixel)\n\n" + report.to_markdown(),
+        (d / "report.md").write_text(tr("# Validation report — parallax (Asset Forge Pixel)\n\n") + report.to_markdown(),
                                      encoding="utf-8")
         files += [OutputFile(d / "report.json", "report", "application/json"),
                   OutputFile(d / "report.md", "report", "text/markdown")]
@@ -820,7 +823,7 @@ class ParallaxLayer(Pipeline):
         ex["spec"] = spec.model_dump(mode="json")
         ex["pixel"] = {"palette_group": group, "borrow_groups": p.borrow_groups, "file_name": p.file_name,
                        "tags": list(p.tags or []), "palette": "fallback" if palette.fallback else "project"}
-        ctx.log("validadores OK" if report.ok else "validadores REPROVARAM: "
+        ctx.log(tr("validators OK") if report.ok else tr("validators FAILED: ")
                 + ", ".join(c.id for c in report.failed if c.elim))
         return files
 

@@ -1,4 +1,4 @@
-// Utilidades compartilhadas da modalidade pixel: config do projeto, spec do asset e envio de job com navegação.
+// Utilities shared by the pixel modality: project config, asset spec and job submission with navigation.
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { api, pixelApi, type AssetVersion, type PixelConfig, type PixelSpec, type Project } from '@/core/api'
 import { onForgeEvent } from '@/core/events'
 import { DEFAULT_OUTLINE } from './render'
+import { tr } from '@/core/i18n'
 
 export function usePixelConfig(slug: string) {
   return useQuery({ queryKey: ['pixel-config', slug], queryFn: () => pixelApi.config(slug), staleTime: 60_000 })
@@ -20,7 +21,7 @@ export function fallbackSpec(w: number, h: number, name = 'custom'): PixelSpec {
 
 const isSpec = (v: unknown): v is PixelSpec => !!v && typeof v === 'object' && Array.isArray((v as PixelSpec).canvas)
 
-/** Spec do asset (extra.spec) com fallbacks: params.spec no config, depois uma spec genérica. */
+/** Asset spec (extra.spec) with fallbacks: params.spec in the config, then a generic spec. */
 export function assetSpec(asset: AssetVersion, config: PixelConfig | undefined, size?: [number, number]): { spec: PixelSpec; ref: string | PixelSpec } {
   const ex = asset.extra?.spec
   if (isSpec(ex)) return { spec: ex, ref: ex }
@@ -35,7 +36,7 @@ export function assetPaletteGroup(asset: AssetVersion, spec: PixelSpec): string 
   return typeof p === 'string' && p ? p : spec.palette_group
 }
 
-/** Como useJobNav, mas aceita o corpo completo do job (nome, pasta...). */
+/** Like useJobNav, but accepts the full job body (name, folder...). */
 export function useSubmitNav(project: Project) {
   const nav = useNavigate()
   const [pending, setPending] = useState<string | null>(null)
@@ -47,19 +48,19 @@ export function useSubmitNav(project: Project) {
           setPending(null)
           const [slug, v] = e.job.result.split('@v')
           nav(`/p/${project.slug}/a/${slug}/${parseInt(v, 10)}`)
-          toast.success(`Pronto: ${e.job.result}`)
+          toast.success(tr('Done: {result}', { result: e.job.result }))
         } else if (e.job.status === 'error' || e.job.status === 'cancelled') {
           setPending(null)
-          toast.error(e.job.error ?? 'job cancelado')
+          toast.error(e.job.error ?? tr('job cancelled'))
         }
       }),
     [pending, nav, project.slug],
   )
-  const submit = async (body: Omit<Parameters<typeof api.submitJob>[0], 'project'>, msg = 'Salvando pixel art…') => {
+  const submit = async (body: Omit<Parameters<typeof api.submitJob>[0], 'project'>, msg = tr('Saving pixel art…')) => {
     try {
       const j = await api.submitJob({ project: project.slug, ...body })
       setPending(j.id)
-      toast.message(msg, { description: `job ${j.id}` })
+      toast.message(msg, { description: tr('job {id}', { id: j.id }) })
     } catch (e) {
       toast.error(String(e))
     }

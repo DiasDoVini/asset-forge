@@ -19,8 +19,8 @@ function px(data: Uint8ClampedArray, x = 0, y = 0) {
   return Array.from(data.slice(i, i + 4))
 }
 
-describe('documento', () => {
-  it('compõe camadas na ordem, com opacidade, visibilidade e modos', () => {
+describe('document', () => {
+  it('composites layers in order, with opacity, visibility and modes', () => {
     let d = blankDoc(W, H)
     d = writeCel(d, 1, 0, solid(255, 0, 0))
     const r = addLayer(d, 1)
@@ -36,7 +36,7 @@ describe('documento', () => {
     expect(px(renderFrame(d, 0))).toEqual([0, 0, 0, 255])
   })
 
-  it('grupos: visibilidade e opacidade valem para os filhos; ordem de exibição', () => {
+  it('groups: visibility and opacity apply to children; display order', () => {
     let d = blankDoc(W, H)
     const g = addLayer(d, 1, 'group')
     d = g.doc
@@ -49,10 +49,10 @@ describe('documento', () => {
     expect(px(renderFrame(d, 0))[3]).toBe(0)
     d = updateLayer(d, g.id, { visible: true, opacity: 0 })
     expect(px(renderFrame(d, 0))[3]).toBe(0)
-    expect(removeLayer(d, g.id).layers.map((l) => l.id)).toEqual([1]) // grupo leva os filhos
+    expect(removeLayer(d, g.id).layers.map((l) => l.id)).toEqual([1]) // a group takes its children along
   })
 
-  it('quadros: inserir, duplicar ligado, mover, apagar mantém cels e tags no lugar', () => {
+  it('frames: insert, duplicate linked, move, delete keeps cels and tags in place', () => {
     let d = blankDoc(W, H)
     d = writeCel(d, 1, 0, solid(10, 0, 0))
     d = insertFrame(d, 0, 'duplicate')
@@ -60,7 +60,7 @@ describe('documento', () => {
     d = insertFrame(d, 1, 'linked')
     expect(d.frames).toHaveLength(3)
     expect(isLinked(d, 1, 2)).toBe(true)
-    d = writeCel(d, 1, 2, solid(30, 0, 0)) // pintar num ligado altera os dois
+    d = writeCel(d, 1, 2, solid(30, 0, 0)) // painting on a linked one changes both
     expect(px(getCel(d, 1, 1)!.data)[0]).toBe(30)
     d = unlinkCel(d, 1, 2)
     expect(isLinked(d, 1, 2)).toBe(false)
@@ -74,7 +74,7 @@ describe('documento', () => {
     expect(getCel(d, 1, 0)).toBe(getCel(d, 1, 1))
   })
 
-  it('duplicar e mesclar camadas, mover na pilha', () => {
+  it('duplicate and merge layers, move in the stack', () => {
     let d = blankDoc(W, H)
     d = writeCel(d, 1, 0, solid(255, 0, 0))
     const dup = duplicateLayer(d, 1)
@@ -89,7 +89,7 @@ describe('documento', () => {
     expect(px(getCel(merged, 1, 0)!.data)).toEqual([255, 0, 0, 255])
   })
 
-  it('sequência de reprodução das tags', () => {
+  it('tag playback sequence', () => {
     let d = blankDoc(W, H, 4)
     d = addTag(d, 0, 3)
     expect(playSequence(d, d.tags[0])).toEqual([0, 1, 2, 3])
@@ -99,12 +99,12 @@ describe('documento', () => {
 })
 
 describe('.aseprite', () => {
-  it('ida e volta preserva camadas, grupos, ligações, durações e tags', async () => {
+  it('round trip preserves layers, groups, links, durations and tags', async () => {
     let d: SpriteDoc = blankDoc(W, H, 2)
     d.frames = [{ duration: 80 }, { duration: 120 }]
-    const g = addLayer(d, 1, 'group', 'Corpo')
+    const g = addLayer(d, 1, 'group', 'Body')
     d = g.doc
-    const c = addLayer(d, g.id, 'image', 'Braço')
+    const c = addLayer(d, g.id, 'image', 'Arm')
     d = setParent(c.doc, c.id, g.id)
     d = updateLayer(d, c.id, { opacity: 200, blend: 'screen' })
     d = updateLayer(d, g.id, { visible: false })
@@ -120,20 +120,20 @@ describe('.aseprite', () => {
     const { doc: back, skipped } = await readAseprite(bytes.buffer as ArrayBuffer)
     expect(skipped).toEqual([])
     expect(back.frames.map((f) => f.duration)).toEqual([80, 120])
-    expect(back.layers.map((l) => [l.name, l.kind])).toEqual([['Camada 1', 'image'], ['Corpo', 'group'], ['Braço', 'image']])
-    const corpo = back.layers[1]
-    const braco = back.layers[2]
-    expect(braco.parent).toBe(corpo.id)
-    expect(corpo.visible).toBe(false)
-    expect([braco.opacity, braco.blend]).toEqual([200, 'screen'])
+    expect(back.layers.map((l) => [l.name, l.kind])).toEqual([['Layer 1', 'image'], ['Body', 'group'], ['Arm', 'image']])
+    const body = back.layers[1]
+    const arm = back.layers[2]
+    expect(arm.parent).toBe(body.id)
+    expect(body.visible).toBe(false)
+    expect([arm.opacity, arm.blend]).toEqual([200, 'screen'])
     const base = back.layers[0].id
-    expect(back.cels[celKey(base, 0)]).toBe(back.cels[celKey(base, 1)]) // ligado
-    expect(px(back.cels[celKey(base, 0)].data, 2, 1)).toEqual([9, 8, 7, 255]) // cel recortado volta na posição certa
-    expect(back.cels[celKey(braco.id, 0)]).toBeUndefined()
+    expect(back.cels[celKey(base, 0)]).toBe(back.cels[celKey(base, 1)]) // linked
+    expect(px(back.cels[celKey(base, 0)].data, 2, 1)).toEqual([9, 8, 7, 255]) // clipped cel comes back in the right position
+    expect(back.cels[celKey(arm.id, 0)]).toBeUndefined()
     expect(back.tags[0]).toMatchObject({ name: 'idle', from: 0, to: 1, direction: 'pingpong', repeat: 2, color: '#ff8800' })
   })
 
-  it('recusa arquivo que não é Aseprite', async () => {
+  it('rejects a file that is not Aseprite', async () => {
     await expect(readAseprite(new Uint8Array(200).buffer)).rejects.toThrow()
   })
 })

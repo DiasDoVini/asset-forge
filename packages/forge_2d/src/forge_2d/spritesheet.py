@@ -1,7 +1,7 @@
-"""Folhas de sprites: grade, detecção automática e descritores JSON (Aseprite / TexturePacker).
+"""Sprite sheets: grid, automatic detection and JSON descriptors (Aseprite / TexturePacker).
 
-Usado pelo importador de folhas (`forge_2d.importers`), pelo pipeline `2d.slice` e pelo editor de recorte da UI.
-Retângulos são (x, y, w, h) em pixels da imagem, origem no topo-esquerdo.
+Used by the sheet importer (`forge_2d.importers`), the `2d.slice` pipeline and the UI's slice editor.
+Rectangles are (x, y, w, h) in image pixels, origin at the top-left.
 """
 from __future__ import annotations
 
@@ -13,12 +13,15 @@ import numpy as np
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from forge_core.i18n import tr
+
 Rect = tuple[int, int, int, int]
 
 
 class GridSpec(BaseModel):
-    """Grade regular. Informe `columns`/`rows` (o tamanho da célula sai da imagem) e/ou `cell_width`/`cell_height`
-    (as colunas/linhas saem da imagem). `margin_*` é a borda da imagem até a 1ª célula; `spacing_*` o vão entre células."""
+    """Regular grid. Give `columns`/`rows` (the cell size comes from the image) and/or `cell_width`/`cell_height`
+    (the columns/rows come from the image). `margin_*` is the border from the image edge to the 1st cell;
+    `spacing_*` the gap between cells."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -34,14 +37,14 @@ class GridSpec(BaseModel):
     @model_validator(mode="after")
     def _need_something(self) -> "GridSpec":
         if not (self.columns or self.cell_width):
-            raise ValueError("a grade precisa de `columns` ou `cell_width`")
+            raise ValueError(tr("the grid needs `columns` or `cell_width`"))
         if not (self.rows or self.cell_height):
-            raise ValueError("a grade precisa de `rows` ou `cell_height`")
+            raise ValueError(tr("the grid needs `rows` or `cell_height`"))
         return self
 
 
 def resolve_grid(size: tuple[int, int], g: GridSpec) -> tuple[int, int, int, int]:
-    """(colunas, linhas, largura da célula, altura da célula) para uma imagem do tamanho dado."""
+    """(columns, rows, cell width, cell height) for an image of the given size."""
     W, H = size
 
     def axis(total: int, count: int | None, cell: int | None, margin: int, spacing: int) -> tuple[int, int]:
@@ -59,7 +62,7 @@ def resolve_grid(size: tuple[int, int], g: GridSpec) -> tuple[int, int, int, int
 
 
 def grid_cells(size: tuple[int, int], g: GridSpec) -> list[Rect]:
-    """Células da grade, linha a linha. Células que passam da borda da imagem são descartadas."""
+    """Grid cells, row by row. Cells that go past the image edge are discarded."""
     W, H = size
     cols, rows, cw, ch = resolve_grid(size, g)
     out = []
@@ -72,10 +75,10 @@ def grid_cells(size: tuple[int, int], g: GridSpec) -> list[Rect]:
     return out
 
 
-# ---------------------------------------------------------------- conteúdo
+# ---------------------------------------------------------------- content
 
 def content_mask(img: Image.Image, tolerance: int = 8) -> np.ndarray:
-    """True onde há conteúdo: alfa > 0, ou, em imagens opacas, cor diferente da cor de fundo (a dos cantos)."""
+    """True where there is content: alpha > 0, or, in opaque images, a color other than the background's (corners')."""
     rgba = np.asarray(img.convert("RGBA"))
     a = rgba[..., 3]
     if (a < 255).any():
@@ -100,10 +103,10 @@ def content_bbox(mask: np.ndarray, rect: Rect) -> Rect | None:
     return x + int(xs.min()), y + int(ys.min()), int(xs.max() - xs.min()) + 1, int(ys.max() - ys.min()) + 1
 
 
-# ---------------------------------------------------------------- detecção
+# ---------------------------------------------------------------- detection
 
 def _runs(flags: np.ndarray) -> list[tuple[int, int]]:
-    """Trechos [início, fim) consecutivos onde flags é True."""
+    """Consecutive spans [start, end) where flags is True."""
     out, start = [], None
     for i, v in enumerate(flags):
         if v and start is None:
@@ -117,9 +120,9 @@ def _runs(flags: np.ndarray) -> list[tuple[int, int]]:
 
 
 def _boundary_ratio(arr: np.ndarray, period: int, axis: int) -> float:
-    """Contraste nas emendas de período `period` / contraste médio das outras emendas (>1 = a grade existe)."""
+    """Contrast at the seams of period `period` / average contrast of the other seams (>1 = the grid exists)."""
     a = arr.astype(np.float32)
-    d = np.abs(np.diff(a, axis=axis)).mean(axis=tuple(i for i in range(a.ndim) if i != axis))  # diferença entre linhas/colunas vizinhas
+    d = np.abs(np.diff(a, axis=axis)).mean(axis=tuple(i for i in range(a.ndim) if i != axis))  # difference between neighboring rows/columns
     idx = np.arange(len(d))
     cut = (idx + 1) % period == 0
     if not cut.any() or cut.all():
@@ -129,11 +132,11 @@ def _boundary_ratio(arr: np.ndarray, period: int, axis: int) -> float:
 
 
 def detect_grid(img: Image.Image) -> dict[str, Any]:
-    """Sugere uma grade para a folha. Retorna {"grid": GridSpec dict | None, "method", "confidence", "candidates"}.
+    """Suggests a grid for the sheet. Returns {"grid": GridSpec dict | None, "method", "confidence", "candidates"}.
 
-    1. Se os sprites estão separados por vãos vazios (linhas/colunas sem conteúdo), a grade sai dos trechos de conteúdo.
-    2. Senão (tilesets contínuos), testa os tamanhos de célula que dividem a imagem e escolhe o de maior contraste
-       nas emendas entre células."""
+    1. If sprites are separated by empty gaps (rows/columns with no content), the grid comes from the content spans.
+    2. Otherwise (continuous tilesets), tests the cell sizes that divide the image and picks the one with the highest
+       contrast at the seams between cells."""
     W, H = img.size
     mask = content_mask(img)
     if not mask.any():
@@ -142,7 +145,7 @@ def detect_grid(img: Image.Image) -> dict[str, Any]:
     row_runs = _runs(mask.any(axis=1))
 
     def period(runs: list[tuple[int, int]]) -> tuple[int, int, int]:
-        """(período, margem, vão) dos trechos."""
+        """(period, margin, gap) of the spans."""
         if len(runs) < 2:
             return 0, 0, 0
         starts = np.array([r[0] for r in runs])
@@ -160,14 +163,14 @@ def detect_grid(img: Image.Image) -> dict[str, Any]:
         rows = len(row_runs) if py else 1
         cw = (px - sx) if px else W
         ch = (py - sy) if py else H
-        # sem vãos entre sprites encostados: a célula é o período inteiro
+        # no gaps between touching sprites: the cell is the whole period
         if px and sx == 0:
             mx = 0
         if py and sy == 0:
             my = 0
         g = {"columns": cols, "rows": rows, "cell_width": cw, "cell_height": ch, "margin_x": mx if sx else 0,
              "margin_y": my if sy else 0, "spacing_x": sx, "spacing_y": sy}
-        # vãos só ao redor do conteúdo (sprites menores que a célula): usa o período como célula
+        # gaps only around the content (sprites smaller than the cell): uses the period as the cell
         if px and sx > 0 and mx < sx:
             g.update(cell_width=px, margin_x=0, spacing_x=0)
         if py and sy > 0 and my < sy:
@@ -186,7 +189,7 @@ def detect_grid(img: Image.Image) -> dict[str, Any]:
         if not good:
             return total
         top = max(good.values())
-        # entre os que chegam perto do melhor, o menor período que ainda é múltiplo dos demais
+        # among those close to the best, the smallest period that is still a multiple of the others
         close = sorted(d for d, v in good.items() if v >= 0.85 * top)
         return close[0]
 
@@ -203,8 +206,8 @@ def detect_grid(img: Image.Image) -> dict[str, Any]:
 
 
 def detect_sprites(img: Image.Image, min_area: int = 4, merge_gap: int = 0) -> list[Rect]:
-    """Retângulos das ilhas de conteúdo (componentes conexos de 8 vizinhos), em ordem de leitura.
-    `merge_gap` junta ilhas separadas por até N pixels (ex.: um olho solto no rosto)."""
+    """Rectangles of the content islands (8-connected components), in reading order.
+    `merge_gap` merges islands separated by up to N pixels (e.g. a loose eye on a face)."""
     from scipy import ndimage
 
     mask = content_mask(img)
@@ -216,7 +219,7 @@ def detect_sprites(img: Image.Image, min_area: int = 4, merge_gap: int = 0) -> l
             continue
         ys, xs = sl
         x, y, w, h = xs.start, ys.start, xs.stop - xs.start, ys.stop - ys.start
-        if merge_gap > 0:  # encolhe de volta ao conteúdo real
+        if merge_gap > 0:  # shrinks back to the real content
             bb = content_bbox(mask, (x, y, w, h))
             if bb is None:
                 continue
@@ -227,7 +230,7 @@ def detect_sprites(img: Image.Image, min_area: int = 4, merge_gap: int = 0) -> l
 
 
 def reading_order(rects: list[Rect]) -> list[Rect]:
-    """Ordena em linhas (retângulos que se sobrepõem na vertical formam uma linha), da esquerda para a direita."""
+    """Sorts into rows (rectangles that overlap vertically form a row), left to right."""
     rest = sorted(rects, key=lambda r: (r[1], r[0]))
     rows: list[list[Rect]] = []
     for r in rest:
@@ -242,13 +245,13 @@ def reading_order(rects: list[Rect]) -> list[Rect]:
     return [r for row in sorted(rows, key=lambda row: min(q[1] for q in row)) for r in sorted(row, key=lambda q: q[0])]
 
 
-# ---------------------------------------------------------------- descritores JSON
+# ---------------------------------------------------------------- JSON descriptors
 
 @dataclass
 class DescriptorFrame:
     name: str
-    rect: Rect                    # na imagem da folha
-    offset: tuple[int, int] = (0, 0)   # onde o recorte cai no quadro original (frames aparados)
+    rect: Rect                    # in the sheet image
+    offset: tuple[int, int] = (0, 0)   # where the slice falls in the original frame (trimmed frames)
     source_size: tuple[int, int] | None = None
     rotated: bool = False
     duration: int | None = None
@@ -267,11 +270,11 @@ def _rect(d: dict[str, Any]) -> Rect:
 
 
 def parse_descriptor(data: dict[str, Any]) -> Descriptor:
-    """Lê o JSON que acompanha uma folha: Aseprite (frames em lista ou hash + meta.frameTags) ou TexturePacker (hash/array).
-    Levanta ValueError se não parecer nenhum dos dois."""
+    """Reads a sheet's JSON: Aseprite (frames as list or hash + meta.frameTags) or TexturePacker (hash/array).
+    Raises ValueError if it looks like neither."""
     frames = data.get("frames")
     if frames is None:
-        raise ValueError("JSON sem 'frames': não é um descritor de folha de sprites")
+        raise ValueError(tr("JSON without 'frames': not a sprite sheet descriptor"))
     meta = data.get("meta") or {}
     items: list[tuple[str, dict[str, Any]]]
     if isinstance(frames, dict):
@@ -279,11 +282,11 @@ def parse_descriptor(data: dict[str, Any]) -> Descriptor:
     elif isinstance(frames, list):
         items = [(str(v.get("filename", f"frame {i}")), v) for i, v in enumerate(frames)]
     else:
-        raise ValueError("'frames' deve ser lista ou objeto")
+        raise ValueError(tr("'frames' must be a list or object"))
     out = Descriptor(image=meta.get("image"), app=str(meta.get("app", "")))
     for name, f in items:
         if "frame" not in f:
-            raise ValueError(f"frame sem retângulo: {name}")
+            raise ValueError(tr("frame without rectangle: {name}", name=name))
         src = f.get("sourceSize")
         sprite = f.get("spriteSourceSize") or {}
         out.frames.append(DescriptorFrame(
@@ -298,12 +301,12 @@ def parse_descriptor(data: dict[str, Any]) -> Descriptor:
 
 
 def descriptor_frames(sheet: Image.Image, desc: Descriptor) -> list[Image.Image]:
-    """Recorta os frames da folha e devolve cada um no tamanho original (desfaz o aparo e a rotação)."""
+    """Slices the sheet's frames and returns each at its original size (undoes trimming and rotation)."""
     sheet = sheet.convert("RGBA")
     imgs = []
     for f in desc.frames:
         x, y, w, h = f.rect
-        if f.rotated:   # TexturePacker grava girado 90° (sentido horário): w/h são os da folha
+        if f.rotated:   # TexturePacker writes it rotated 90° (clockwise): w/h are the sheet's
             crop = sheet.crop((x, y, x + h, y + w)).transpose(Image.Transpose.ROTATE_90)
         else:
             crop = sheet.crop((x, y, x + w, y + h))
@@ -325,7 +328,7 @@ def crop_frames(img: Image.Image, rects: list[Rect]) -> list[Image.Image]:
 
 
 def uniform_canvas(frames: list[Image.Image], anchor: str = "center") -> list[Image.Image]:
-    """Põe frames de tamanhos diferentes num canvas comum (centro, ou pés alinhados em 'bottom')."""
+    """Puts frames of different sizes on a common canvas (center, or feet aligned in 'bottom')."""
     w = max(f.width for f in frames)
     h = max(f.height for f in frames)
     out = []
@@ -339,7 +342,7 @@ def uniform_canvas(frames: list[Image.Image], anchor: str = "center") -> list[Im
 
 
 def overlay(img: Image.Image, rects: list[Rect], selected: set[int] | None = None, scale: int = 1) -> Image.Image:
-    """Imagem com os retângulos desenhados (prévia/depuração)."""
+    """Image with the rectangles drawn (preview/debugging)."""
     from PIL import ImageDraw
 
     base = img.convert("RGBA")

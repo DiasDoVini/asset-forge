@@ -6,6 +6,7 @@ import * as THREE from "three"
 
 import { StudioEnvironment } from "./environment"
 import type { MeshStats } from "./mesh"
+import { tr } from '@/core/i18n'
 
 /** "auto" keeps textures/vertex colors and gives plain white models a clay tone; "original" shows the file as is. */
 export type LookColor = "auto" | "original" | "normals" | `#${string}`
@@ -20,18 +21,18 @@ export interface Look {
 export const DEFAULT_LOOK: Look = { color: "auto", light: "studio", shadows: true, exposure: 1 }
 export const CLAY = "#9a9389"
 export const SWATCHES: { color: LookColor; label: string }[] = [
-  { color: "auto", label: "Automático (texturas; argila nos modelos sem cor)" },
-  { color: "original", label: "Original do arquivo" },
-  { color: CLAY, label: "Argila" },
-  { color: "#c9b48f", label: "Areia" },
-  { color: "#7d838c", label: "Cinza" },
-  { color: "#4a4f57", label: "Grafite" },
-  { color: "normals", label: "Normais (cores por direção)" },
+  { color: "auto", label: tr('Automatic (textures; clay on untextured models)') },
+  { color: "original", label: tr('Original from file') },
+  { color: CLAY, label: tr('Clay') },
+  { color: "#c9b48f", label: tr('Sand') },
+  { color: "#7d838c", label: tr('Gray') },
+  { color: "#4a4f57", label: tr('Graphite') },
+  { color: "normals", label: tr('Normals (colors by direction)') },
 ]
 export const LIGHTS: { id: LookLight; label: string }[] = [
-  { id: "studio", label: "Estúdio" },
-  { id: "dramatic", label: "Dramática" },
-  { id: "flat", label: "Plana" },
+  { id: "studio", label: tr('Studio') },
+  { id: "dramatic", label: tr('Dramatic') },
+  { id: "flat", label: tr('Flat') },
 ]
 
 const KEY = "forge3d.viewer.look"

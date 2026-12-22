@@ -1,4 +1,4 @@
-"""Execução de exportadores (sem criar versão)."""
+"""Running exporters (without creating a version)."""
 from __future__ import annotations
 
 import tempfile
@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from .i18n import tr
 from .pipeline import ExportContext, ExportParams, get_registry
 from .project import Project
 from .runner import PipelineError
@@ -18,16 +19,16 @@ def run_export(project: Project, ref: str, exporter_id: str, params: dict[str, A
     exporter = get_registry().exporter(exporter_id)
     asset = project.store.get(ref)
     if not exporter.accepts(asset):
-        raise PipelineError(f"{exporter_id} não se aplica a assets do tipo '{asset.kind}' (aceita {sorted(exporter.kinds or [])})")
+        raise PipelineError(tr("{exporter_id} does not apply to assets of type '{kind}' (accepts {kinds})", exporter_id=exporter_id, kind=asset.kind, kinds=sorted(exporter.kinds or [])))
     try:
         p: ExportParams = exporter.Params.model_validate(params or {})
     except ValidationError as e:
-        raise PipelineError(f"parâmetros inválidos para {exporter_id}:\n{e}") from None
+        raise PipelineError(tr("invalid parameters for {exporter_id}:\n{e}", exporter_id=exporter_id, e=e)) from None
     out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="forge-export-"))
     out.mkdir(parents=True, exist_ok=True)
     files = exporter.run(ExportContext(project=project, asset=asset, out_dir=out), p)
     if not files:
-        raise PipelineError(f"{exporter_id} não gerou arquivos")
+        raise PipelineError(tr("{exporter_id} produced no files", exporter_id=exporter_id))
     return files
 
 

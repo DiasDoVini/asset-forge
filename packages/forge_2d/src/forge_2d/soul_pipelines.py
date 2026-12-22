@@ -1,5 +1,5 @@
-"""Gerar com Creator Soul: RAG de imagens — busca as referências mais parecidas com o prompt na(s) Soul(s) do
-projeto e as usa como guia de estilo no Qwen-Image-Edit; depois pixeliza com o tamanho/paleta/contorno da Soul."""
+"""Generate with Creator Soul: image RAG — finds the references most similar to the prompt in the project's Soul(s)
+and uses them as a style guide in Qwen-Image-Edit; then pixelizes with the Soul's size/palette/outline."""
 from __future__ import annotations
 
 import re
@@ -9,13 +9,14 @@ from typing import Any, Literal
 from PIL import Image
 from pydantic import Field
 
+from forge_core.i18n import tr
 from forge_core import OutputFile, Pipeline, PipelineParams
 from forge_core.pipeline import Context
 
 from . import graphs, prompts
 from .pipelines import _ensure_comfy, _finish, _models, _palette, _pixel_cfg, _resolve_image, _run, _seed, _upload
 
-# tipo de asset → categorias favorecidas na busca (prefixos; ignorados se a Soul não tiver)
+# asset type → categories favored in the search (prefixes; ignored if the Soul does not have them)
 TYPE_CATEGORIES: dict[str, list[str]] = {
     "character": ["npc", "townnpcs", "player", "armor"], "creature": ["npc"], "object": ["item"], "icon": ["item", "buff"],
     "tile": ["tiles", "tile", "wall"], "ui": ["ui"], "background": ["background"], "effect": ["projectile"],
@@ -23,7 +24,7 @@ TYPE_CATEGORIES: dict[str, list[str]] = {
 
 
 def soul_refs(ctx: Context, query: str, k: int = 2, asset_type: str | None = None) -> list[dict[str, Any]]:
-    """Referências das Souls ativas do projeto para o texto (com a Soul de origem)."""
+    """References from the project's active Souls for the text (with the source Soul)."""
     from forge_core.souls import soul_context
 
     out: list[dict[str, Any]] = []
@@ -34,7 +35,7 @@ def soul_refs(ctx: Context, query: str, k: int = 2, asset_type: str | None = Non
             res = soul.retrieve(query, k, categories=cats)
         if len(res) < k:
             res += [r for r in soul.retrieve(query, k) if r["id"] not in {x["id"] for x in res}][: k - len(res)]
-        if res and len(res) < k:  # âncoras de estilo: fixadas, depois outras da mesma categoria da 1ª ref
+        if res and len(res) < k:  # style anchors: pinned ones, then others from the same category as the 1st ref
             have = {x["id"] for x in res}
             ents = soul.entries()
             pinned = [e for e in ents if e["id"] in soul.manifest.pinned and e["id"] not in have]
@@ -45,7 +46,7 @@ def soul_refs(ctx: Context, query: str, k: int = 2, asset_type: str | None = Non
 
 
 def ref_canvas(img: Image.Image, side: int = 512, bg=(200, 200, 200)) -> Image.Image:
-    """Referência legível para o modelo: ampliada em nearest (pixel art) sobre fundo neutro."""
+    """Reference legible to the model: upscaled with nearest (pixel art) on a neutral background."""
     img = img.convert("RGBA")
     k = max(1, side // max(img.size))
     img = img.resize((img.width * k, img.height * k), Image.Resampling.NEAREST)
@@ -55,7 +56,7 @@ def ref_canvas(img: Image.Image, side: int = 512, bg=(200, 200, 200)) -> Image.I
 
 
 def ref_orientation(img: Image.Image) -> str | None:
-    """Orientação de sprites alongados pelo eixo principal do alpha: 'diagonal ↗', 'vertical', 'horizontal' ou None."""
+    """Orientation of elongated sprites by the main axis of the alpha: 'diagonal ↗', 'vertical', 'horizontal' or None."""
     import math
 
     import numpy as np
@@ -64,9 +65,9 @@ def ref_orientation(img: Image.Image) -> str | None:
     ys, xs = np.nonzero(a)
     if len(xs) < 12:
         return None
-    pts = np.stack([xs - xs.mean(), -(ys - ys.mean())])  # y para cima
+    pts = np.stack([xs - xs.mean(), -(ys - ys.mean())])  # y up
     w, v = np.linalg.eigh(np.cov(pts))
-    if w[1] < 2.2 * max(w[0], 1e-6):  # pouco alongado: sem orientação definida
+    if w[1] < 2.2 * max(w[0], 1e-6):  # barely elongated: no defined orientation
         return None
     ang = math.degrees(math.atan2(v[1, 1], v[0, 1])) % 180
     if 25 <= ang <= 65:
@@ -94,9 +95,9 @@ DERIVE = ("Transform the sprite in image 1 into: {prompt}. Keep exactly the same
           "background, no text.")
 
 
-# ---------------------------------------------------------------- estratégia "lora" (formato de treino)
-# Formato das LoRAs do Pixel-LLM-Gen: sprite em resolução de arte num canvas de `cells` células de `cell_px` px,
-# ampliado nearest para 1024, fundo magenta; legenda "trrsprite, <tipo>, <descrição>, <tamanho> sprite".
+# ---------------------------------------------------------------- "lora" strategy (training format)
+# Format of the Pixel-LLM-Gen LoRAs: sprite at art resolution on a canvas of `cells` cells of `cell_px` px,
+# upscaled with nearest to 1024, magenta background; caption "trrsprite, <type>, <description>, <size> sprite".
 
 CHROMA = (255, 0, 255)
 
@@ -117,16 +118,16 @@ _PT_ADJ = {"azul", "azuis", "vermelho", "vermelha", "verde", "verdes", "amarelo"
 
 
 def _dict_translate(text: str) -> tuple[str, int]:
-    """Tradução por dicionário (só palavras portuguesas) com a ordem do inglês: "espada de fogo" → "fire sword",
-    "cristal azul" → "blue crystal". Devolve (texto, nº de palavras portuguesas desconhecidas)."""
+    """Dictionary translation (Portuguese words only) with English word order: "espada de fogo" → "fire sword",
+    "cristal azul" → "blue crystal". Returns (text, number of unknown Portuguese words)."""
     from forge_core.souls.index import PT_WORDS, SYNONYMS, norm
 
     words = re.findall(r"[a-z0-9]+", norm(text))
-    for i in range(len(words) - 1):  # adjetivo depois do substantivo → antes
+    for i in range(len(words) - 1):  # adjective after the noun → before
         if words[i + 1] in _PT_ADJ and words[i] not in _PT_STOP and words[i] not in _PT_ADJ:
             words[i], words[i + 1] = words[i + 1], words[i]
     i = 0
-    while i < len(words) - 2:  # "X de Y" → "Y X"
+    while i < len(words) - 2:  # "X de Y" (Portuguese "X of Y") → "Y X"
         if words[i + 1] == "de" and words[i] not in _PT_STOP and words[i + 2] not in _PT_STOP:
             words[i], words[i + 1], words[i + 2] = words[i + 2], words[i], ""
             i += 3
@@ -146,8 +147,8 @@ def _dict_translate(text: str) -> tuple[str, int]:
 
 
 def english(ctx: Context, text: str) -> str:
-    """Prompt em português → descrição curta em inglês. Dicionário primeiro; LLM local só se sobrar palavra
-    desconhecida, e a saída só é aceita se vier em inglês e mantiver os substantivos traduzidos."""
+    """Portuguese prompt → short English description. Dictionary first; local LLM only if an unknown word
+    remains, and the output is only accepted if it comes in English and keeps the translated nouns."""
     from forge_core.souls.index import norm
 
     from forge_core.souls.index import PT_WORDS
@@ -173,7 +174,7 @@ def english(ctx: Context, text: str) -> str:
 
 
 def guide_canvas(shape: Image.Image, color: tuple[int, int, int], cells: int, cell_px: int) -> Image.Image:
-    """Silhueta (resolução de arte) na cor média das refs, centralizada no canvas magenta, ampliada nearest."""
+    """Silhouette (art resolution) in the average color of the refs, centered on the magenta canvas, upscaled with nearest."""
     small = Image.new("RGB", (cells, cells), CHROMA)
     sh = shape.convert("RGBA")
     if sh.getbbox():
@@ -186,7 +187,7 @@ def guide_canvas(shape: Image.Image, color: tuple[int, int, int], cells: int, ce
 
 
 def _components(mask) -> list[list[tuple[int, int]]]:
-    """Componentes 8-conectados de uma máscara booleana pequena (resolução de arte)."""
+    """8-connected components of a small boolean mask (art resolution)."""
     h, w = mask.shape
     seen = [[False] * w for _ in range(h)]
     comps = []
@@ -210,10 +211,10 @@ def _components(mask) -> list[list[tuple[int, int]]]:
 
 
 def chroma_pixelize(raw: Image.Image, cell_px: int, colors: int | None = None, min_island: float = 0.04) -> Image.Image:
-    """Canvas treinado → sprite em resolução de arte com alpha binário.
-    1 cor por célula (mediana do miolo); fundo = mediana das células da borda (a LoRA nem sempre pinta magenta puro):
-    flood-fill a partir da borda (tolerância 110) + qualquer célula muito parecida com o fundo (48); despill de células
-    opacas perto do magenta; remove ilhas soltas menores que `min_island` do sprite."""
+    """Trained canvas → sprite at art resolution with binary alpha.
+    1 color per cell (median of the core); background = median of the border cells (the LoRA does not always paint
+    pure magenta): flood-fill from the border (tolerance 110) + any cell very similar to the background (48);
+    despill of opaque cells near magenta; removes loose islands smaller than `min_island` from the sprite."""
     import numpy as np
 
     a = np.asarray(raw.convert("RGB"), np.float32)
@@ -240,7 +241,7 @@ def chroma_pixelize(raw: Image.Image, cell_px: int, colors: int | None = None, m
                 stack.append((yy, xx))
     dm = np.sqrt(((art - np.array(CHROMA, np.float32)) ** 2).sum(-1))
     spill = (~bg) & ((dm < 100) | (dist < 60))
-    for y, x in zip(*np.nonzero(spill)):  # troca pela mediana dos vizinhos limpos
+    for y, x in zip(*np.nonzero(spill)):  # replaces with the median of the clean neighbors
         nb = [art[yy, xx] for yy in range(max(0, y - 1), min(n, y + 2)) for xx in range(max(0, x - 1), min(n, x + 2))
               if not bg[yy, xx] and not spill[yy, xx]]
         if nb:
@@ -265,31 +266,32 @@ def chroma_pixelize(raw: Image.Image, cell_px: int, colors: int | None = None, m
 
 
 class SoulParams(PipelineParams):
-    prompt: str = Field(..., description="o que criar; a Soul do projeto fornece estilo e referências")
-    asset_type: prompts.AssetType = Field("object", description="ajuda a escolher referências (character→NPCs, effect→projéteis...)")
+    prompt: str = Field(..., description="what to create; the project's Soul provides style and references")
+    asset_type: prompts.AssetType = Field("object", description="helps choose references (character→NPCs, effect→projectiles...)")
     strategy: Literal["auto", "lora", "restyle", "derive"] = Field(
-        "auto", description="auto: LoRA da Soul se houver uma para a categoria, senão restyle; lora: modelo treinado "
-                            "no estilo; restyle: redesenha no estilo das refs; derive: transforma a ref mais parecida")
-    references: list[str] = Field(default_factory=list, description="refs escolhidas (soul:<id>/<ref> ou assets); vazio = busca automática")
-    query: str = Field("", description="texto da busca de refs (vazio = o prompt)")
-    pixelize: bool | None = Field(None, description="vazio = sim se a Soul é pixel art")
-    pixel_size: int | None = Field(None, ge=8, le=256, description="maior lado em pixels de arte (vazio = tamanho das refs)")
-    texture_scale: int | None = Field(None, ge=1, le=8, description="texels por pixel de arte no PNG final (vazio = escala da Soul)")
-    lora_strength: float | None = Field(None, ge=0, le=2, description="estratégia lora: força da LoRA (vazio = da Soul)")
-    guide: bool | None = Field(None, description="estratégia lora: partir da silhueta da ref mais parecida (vazio = padrão da LoRA)")
+        "auto", description="auto: the Soul's LoRA if there is one for the category, otherwise restyle; lora: model "
+                            "trained on the style; restyle: redraws in the refs' style; derive: transforms the most "
+                            "similar ref")
+    references: list[str] = Field(default_factory=list, description="chosen refs (soul:<id>/<ref> or assets); empty = automatic search")
+    query: str = Field("", description="ref search text (empty = the prompt)")
+    pixelize: bool | None = Field(None, description="empty = yes if the Soul is pixel art")
+    pixel_size: int | None = Field(None, ge=8, le=256, description="longest side in art pixels (empty = size of the refs)")
+    texture_scale: int | None = Field(None, ge=1, le=8, description="texels per art pixel in the final PNG (empty = the Soul's scale)")
+    lora_strength: float | None = Field(None, ge=0, le=2, description="lora strategy: LoRA strength (empty = the Soul's)")
+    guide: bool | None = Field(None, description="lora strategy: start from the silhouette of the most similar ref (empty = LoRA default)")
     guide_denoise: float = Field(0.85, ge=0.3, le=1.0)
     npc_kind: Literal["enemy", "town npc"] = "enemy"
     transparent: bool = True
     seed: int | None = None
-    steps: int = Field(4, ge=1, le=50, description="restyle/derive (Qwen); a LoRA usa os passos da Soul")
+    steps: int = Field(4, ge=1, le=50, description="restyle/derive (Qwen); the LoRA uses the Soul's steps")
 
 
 class SoulGenerate(Pipeline):
     id = "2d.soul"
-    title = "Gerar com Soul"
-    description = ("Gera um asset no estilo da Creator Soul anexada ao projeto. Com LoRA treinada na Soul usa o modelo "
-                   "no formato do treino; senão busca as referências mais parecidas (RAG de imagens) e redesenha no "
-                   "estilo delas. Pixeliza com tamanho, escala e contorno da coleção.")
+    title = "Generate with Soul"
+    description = ("Generates an asset in the style of the Creator Soul attached to the project. With a LoRA trained "
+                   "on the Soul, uses the model in the training format; otherwise finds the most similar references "
+                   "(image RAG) and redraws in their style. Pixelizes with the collection's size, scale and outline.")
     resources = {"gpu"}
     kind = "image"
     Params = SoulParams
@@ -300,7 +302,7 @@ class SoulGenerate(Pipeline):
 
         souls = soul_context(ctx.project, "2d")
         if not souls and not p.references:
-            raise ValueError("nenhuma Creator Soul anexada ao projeto (aba Estilo) e nenhuma referência informada")
+            raise ValueError(tr("no Creator Soul attached to the project (Style tab) and no reference provided"))
         style = ctx.style()
         models = _models(style)
         k = 4 if not p.references else 2
@@ -309,27 +311,27 @@ class SoulGenerate(Pipeline):
         else:
             found = soul_refs(ctx, p.query or p.prompt, k, p.asset_type)
             if not found and p.strategy in ("restyle", "derive"):
-                raise ValueError("nenhuma referência parecida na Soul — descreva com outras palavras ou escolha refs")
+                raise ValueError(tr("no similar reference in the Soul — describe it in other words or choose refs"))
             refs = [{"ref": f"soul:{r['soul'].id}/{r['id']}", "img": Image.open(r["soul"].ref_path(r["id"])),
                      "name": r.get("name") or r["stem"], "entry": r} for r in found]
-        ctx.log("referências: " + (", ".join(r["name"] for r in refs) or "nenhuma"))
+        ctx.log(tr("references: ") + (", ".join(r["name"] for r in refs) or tr("none")))
         soul = souls[0][0] if souls else None
         sm = soul.manifest if soul else None
         lora = None
         if soul and p.strategy in ("auto", "lora"):
-            # tipo pedido explicitamente vence; senão a categoria da referência mais parecida
+            # explicitly requested type wins; otherwise the category of the most similar reference
             cat = {"character": "NPC", "creature": "NPC", "effect": "Projectile"}.get(p.asset_type) or                 next((r["entry"]["category"] for r in refs if r.get("entry")), None) or "Item"
             lora = lora_for(soul, cat)
             if p.strategy == "lora" and lora is None:
-                raise ValueError(f"a Soul não tem LoRA para a categoria {cat} (tem: {[x['name'] for x in sm.loras]})")
+                raise ValueError(tr("the Soul has no LoRA for category {cat} (it has: {loras})", cat=cat, loras=[x['name'] for x in sm.loras]))
         strategy = "lora" if lora else ("restyle" if p.strategy == "auto" else p.strategy)
         seed = _seed(p.seed)
         _ensure_comfy(ctx)
         orient = common_orientation([r["img"] for r in refs[:2]])
         if orient:
-            ctx.log(f"orientação das referências: {orient}")
+            ctx.log(tr("orientation of the references: {orient}", orient=orient))
 
-        # tamanho alvo em pixels de arte (mediana das refs), usado por todas as estratégias
+        # target size in art pixels (median of the refs), used by all strategies
         sizes = [max(r["entry"].get("fw") or 0, r["entry"].get("fh") or 0) / max(1, sm.pixel.scale)
                  for r in refs[:2] if r.get("entry") and sm]
         art = p.pixel_size or (int(statistics.median(sizes)) if sizes else (sm.pixel.art_size if sm else 32))
@@ -338,7 +340,7 @@ class SoulGenerate(Pipeline):
         if strategy == "lora":
             return self._lora(ctx, p, soul, lora, refs, art, scale, seed, comfy_name(soul, lora["file"]), style, orient)
         if not refs:
-            raise ValueError("nenhuma referência parecida na Soul — descreva com outras palavras ou escolha refs")
+            raise ValueError(tr("no similar reference in the Soul — describe it in other words or choose refs"))
 
         ref_imgs = [ref_canvas(r["img"]) for r in refs[:2]]
         pixel_on = p.pixelize if p.pixelize is not None else bool(sm and sm.pixel.is_pixel_art)
@@ -346,7 +348,7 @@ class SoulGenerate(Pipeline):
             content = f"{p.prompt}, {orient}" if orient else p.prompt
             full = prompts.compose(content, style, p.asset_type, False, True)
             g, img_id, _ = graphs.text2img_zimage(full, 1024, 1024, seed, 8, models=models)
-            draft = _run(ctx, g, [img_id], span=(0.05, 0.4), label="rascunho do conteúdo")[img_id]
+            draft = _run(ctx, g, [img_id], span=(0.05, 0.4), label=tr("content draft"))[img_id]
             names = [_upload(ctx, draft.convert("RGB"), "draft.png")]
             instruction = RESTYLE.replace("{and3}", " and image 3" if len(ref_imgs) > 1 else "").replace(
                 "{orient}", f", oriented {orient} like the references" if orient else "")
@@ -357,7 +359,7 @@ class SoulGenerate(Pipeline):
         names += [_upload(ctx, im, f"ref{i}.png") for i, im in enumerate(ref_imgs)]
         g, img_id, mask_id = graphs.qwen_edit(instruction, names[:3], seed, p.steps, models=models, remove_bg=p.transparent)
         out = _run(ctx, g, [img_id, mask_id], span=(0.45 if strategy == "restyle" else 0.05, 0.9),
-                   label="redesenhando no estilo da Soul")
+                   label=tr("redrawing in the Soul's style"))
         pixel = None
         if pixel_on:
             pixel = _pixel_cfg(style, size=max(8, min(256, art)), scale=scale,
@@ -379,7 +381,7 @@ class SoulGenerate(Pipeline):
         kind = lora_kind(lr)
         art = max(4, min(art, cells - 2))
         desc = english(ctx, p.prompt)
-        ctx.log(f"descrição: {desc}")
+        ctx.log(tr("description: {desc}", desc=desc))
         prompt = lr["template"].replace("{prompt}", "{X}")
         extra = []
         if kind == "npc":
@@ -394,7 +396,7 @@ class SoulGenerate(Pipeline):
         use_guide = p.guide if p.guide is not None else bool(lr.get("guide"))
         init = None
         if use_guide and refs and refs[0].get("entry"):
-            shape = refs[0]["img"].convert("RGBA")  # miniatura: ampliada nearest → volta à resolução de arte
+            shape = refs[0]["img"].convert("RGBA")  # thumbnail: upscaled with nearest → back to art resolution
             e = refs[0]["entry"]
             tw, th = max(1, round((e.get("fw") or shape.width) / max(1, soul.manifest.pixel.scale))), \
                 max(1, round((e.get("fh") or shape.height) / max(1, soul.manifest.pixel.scale)))
@@ -404,14 +406,14 @@ class SoulGenerate(Pipeline):
             color = tuple(int(c) for c in px.mean(0)) if len(px) else (200, 200, 200)
             guide = guide_canvas(shape, color, cells, cell)
             init = _upload(ctx, guide, "guide.png")
-            ctx.log(f"guia de silhueta: {refs[0]['name']} ({tw}x{th} px de arte)")
+            ctx.log(tr("silhouette guide: {name} ({tw}x{th} art px)", name=refs[0]['name'], tw=tw, th=th))
         ctx.log(f"LoRA {lr['file']} | {full}")
         g, img_id, _ = graphs.text2img_checkpoint(
             full, negative, 1024, 1024, seed, checkpoint=lr.get("base", "sd_xl_base_1.0.safetensors"),
             steps=int(lr.get("steps", 30)), cfg=float(lr.get("cfg", 7.0)), sampler=lr.get("sampler", "dpmpp_2m"),
             scheduler=lr.get("scheduler", "karras"), loras=[{"name": lora_name, "strength": p.lora_strength or lr.get("strength", 1.0)}],
             models=_models(style), init_image=init, denoise=p.guide_denoise if init else 1.0)
-        raw = _run(ctx, g, [img_id], span=(0.05, 0.9), label=f"gerando com a LoRA ({kind})")[img_id]
+        raw = _run(ctx, g, [img_id], span=(0.05, 0.9), label=tr("generating with the LoRA ({kind})", kind=kind))[img_id]
         sprite = chroma_pixelize(raw, cell)
         d = ctx.version_dir
         raw.save(d / "source.png")

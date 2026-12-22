@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { language, tr } from '@/core/i18n'
 
 const parseRef = (v: string) => {
   const m = /^([a-z0-9][a-z0-9-]*)(?:@v?(\d+))?$/.exec(v)
@@ -23,8 +24,8 @@ function VersionThumb({ v, className }: { v: AssetVersion; className?: string })
   )
 }
 
-/** Valor = ref "slug@v003" (asset do projeto, versão específica) ou caminho absoluto (arquivo enviado). */
-export function AssetPicker({ project, value, onChange, modality, placeholder = 'Escolher asset' }: {
+/** Value = ref "slug@v003" (project asset, specific version) or absolute path (uploaded file). */
+export function AssetPicker({ project, value, onChange, modality, placeholder = tr('Choose asset') }: {
   project: string
   value?: string
   onChange: (v: string | undefined) => void
@@ -33,7 +34,7 @@ export function AssetPicker({ project, value, onChange, modality, placeholder = 
 }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
-  const [browsing, setBrowsing] = useState<AssetRow | null>(null) // asset cujas versões estão abertas
+  const [browsing, setBrowsing] = useState<AssetRow | null>(null) // asset whose versions are open
   const assets = useQuery({ queryKey: ['assets', project, q, modality ?? ''], queryFn: () => api.assets(project, { q, modality }), enabled: open })
   const all = useQuery({ queryKey: ['assets', project, '', ''], queryFn: () => api.assets(project) })
   const parsed = value ? parseRef(value) : null
@@ -82,7 +83,7 @@ export function AssetPicker({ project, value, onChange, modality, placeholder = 
               {selectedVersion ? <VersionThumb v={selectedVersion} className="size-10 shrink-0 rounded" /> : <AssetThumb asset={selected} className="size-10 shrink-0 rounded" />}
               <span className="truncate">{value}</span>
               {parsed?.version && parsed.version !== selected.version && (
-                <span className="ml-auto shrink-0 rounded bg-amber-500/15 px-1.5 text-xs text-amber-500">versão antiga</span>
+                <span className="ml-auto shrink-0 rounded bg-amber-500/15 px-1.5 text-xs text-amber-500">{tr('old version')}</span>
               )}
             </>
           ) : isFile ? (
@@ -99,10 +100,10 @@ export function AssetPicker({ project, value, onChange, modality, placeholder = 
             <>
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
-                  <Button size="icon-sm" variant="ghost" onClick={() => setBrowsing(null)} title="Voltar"><ArrowLeft /></Button>
+                  <Button size="icon-sm" variant="ghost" onClick={() => setBrowsing(null)} title={tr('Back')}><ArrowLeft /></Button>
                   {browsing.name || browsing.slug}
                 </DialogTitle>
-                <DialogDescription>{browsing.version_count} versões. Escolha qual usar como entrada.</DialogDescription>
+                <DialogDescription>{tr('{version_count} versions. Choose which one to use as input.', { version_count: browsing.version_count })}</DialogDescription>
               </DialogHeader>
               <div className="grid max-h-[60vh] grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-3 overflow-auto">
                 {[...(versions.data ?? [])].reverse().map((v) => {
@@ -122,27 +123,27 @@ export function AssetPicker({ project, value, onChange, modality, placeholder = 
                       <div className="space-y-0.5 p-1.5 text-xs">
                         <div className="flex items-center gap-1 font-medium">
                           v{v.version}
-                          {v.version === browsing.version && <span className="rounded bg-primary/15 px-1 text-xs text-primary">última</span>}
+                          {v.version === browsing.version && <span className="rounded bg-primary/15 px-1 text-xs text-primary">{tr('latest')}</span>}
                           {isCur && <Check className="ml-auto size-3.5 text-primary" />}
                         </div>
-                        <div className="truncate text-muted-foreground">{v.pipeline ?? 'importado'} · {v.kind}</div>
-                        <div className="text-xs text-muted-foreground">{new Date(v.created).toLocaleString()}</div>
+                        <div className="truncate text-muted-foreground">{v.pipeline ?? tr('imported')} · {v.kind}</div>
+                        <div className="text-xs text-muted-foreground">{new Date(v.created).toLocaleString(language())}</div>
                       </div>
                     </button>
                   )
                 })}
-                {versions.isLoading && <p className="text-sm text-muted-foreground">Carregando versões…</p>}
+                {versions.isLoading && <p className="text-sm text-muted-foreground">{tr('Loading versions…')}</p>}
               </div>
             </>
           ) : (
             <>
               <DialogHeader>
-                <DialogTitle>Escolher entrada</DialogTitle>
-                <DialogDescription>Assets com várias versões abrem a lista de versões ao clicar.</DialogDescription>
+                <DialogTitle>{tr('Choose input')}</DialogTitle>
+                <DialogDescription>{tr('Assets with several versions open the version list when clicked.')}</DialogDescription>
               </DialogHeader>
               <div className="flex gap-2">
-                <Input placeholder="Buscar…" value={q} onChange={(e) => setQ(e.target.value)} />
-                <Button variant="outline" onClick={upload}><Upload /> Enviar arquivo</Button>
+                <Input placeholder={tr('Search…')} value={q} onChange={(e) => setQ(e.target.value)} />
+                <Button variant="outline" onClick={upload}><Upload />{' '}{tr('Upload file')}</Button>
               </div>
               <div className="grid max-h-[60vh] grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-3 overflow-auto">
                 {(assets.data ?? []).map((a) => (
@@ -156,7 +157,7 @@ export function AssetPicker({ project, value, onChange, modality, placeholder = 
                     <div className="flex items-center gap-1 p-1.5 text-xs">
                       <span className="truncate">{a.name || a.slug}</span>
                       <span className="ml-auto shrink-0 text-muted-foreground">
-                        {a.version_count > 1 ? `${a.version_count} versões` : `v${a.version}`}
+                        {a.version_count > 1 ? tr('{version_count} versions', { version_count: a.version_count }) : `v${a.version}`}
                       </span>
                     </div>
                   </button>

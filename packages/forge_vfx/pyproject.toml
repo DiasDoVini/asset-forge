@@ -1,7 +1,7 @@
 [project]
 name = "forge-vfx"
 version = "0.1.0"
-description = "Asset Forge VFX: shaders portáveis (GLSL/Godot/Unity/HLSL) e sistemas de partículas"
+description = "Asset Forge VFX: portable shaders (GLSL/Godot/Unity/HLSL) and particle systems"
 requires-python = ">=3.12"
 dependencies = ["forge-core", "forge-2d", "numpy>=2.0", "pillow>=10", "moderngl>=5.10"]
 

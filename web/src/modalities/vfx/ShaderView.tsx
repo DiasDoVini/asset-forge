@@ -9,11 +9,12 @@ import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
 import { cn } from '@/lib/utils'
 import { ShaderRunner, fromHex, toHex, uniformValues, type ShaderDef, type Uniform } from './glsl'
+import { tr } from '@/core/i18n'
 
 export type Bg = 'dark' | 'checker' | 'light'
 export const BG_CLASS: Record<Bg, string> = { dark: 'bg-[#12141c]', checker, light: 'bg-[#d8dbe2]' }
 
-/** Canvas WebGL2 que roda o shader em tempo real. */
+/** WebGL2 canvas that runs the shader in real time. */
 export function ShaderCanvas({ sd, values, texUrl, playing = true, size = 512, scrub, onError, className }: {
   sd: Pick<ShaderDef, 'uniforms' | 'code' | 'blend' | 'one_shot' | 'duration'>
   values: Record<string, number[]>
@@ -99,7 +100,7 @@ export function UniformControls({ uniforms, values, onChange }: {
     <div className="grid gap-3">
       {uniforms.map((u) => {
         const v = values[u.name] ?? uniformValues(u)
-        const label = u.label || u.name
+        const label = u.label ? tr(u.label) : u.name
         if (u.type === 'color')
           return (
             <div key={u.name} className="flex items-center justify-between gap-2">
@@ -142,7 +143,7 @@ export function BgToggle({ bg, setBg }: { bg: Bg; setBg: (b: Bg) => void }) {
   return (
     <div className="flex gap-1">
       {(['dark', 'checker', 'light'] as Bg[]).map((b) => (
-        <button key={b} title={`fundo ${b}`} onClick={() => setBg(b)} className={cn('size-6 rounded border', BG_CLASS[b], bg === b && 'ring-2 ring-primary')} />
+        <button key={b} title={tr('background {b}', { b })} onClick={() => setBg(b)} className={cn('size-6 rounded border', BG_CLASS[b], bg === b && 'ring-2 ring-primary')} />
       ))}
     </div>
   )
@@ -154,7 +155,7 @@ export function useShaderDef(url: string) {
 
 const ref = (a: { slug: string; version: number }) => `${a.slug}@v${String(a.version).padStart(3, '0')}`
 
-/** Viewer do asset de shader: prévia ao vivo, controles dos uniforms e linha do tempo para one-shots. */
+/** Shader asset viewer: live preview, uniform controls and a timeline for one-shots. */
 export function ShaderViewer({ url, asset, project }: ViewerProps) {
   const q = useShaderDef(url)
   const sd = q.data
@@ -164,9 +165,9 @@ export function ShaderViewer({ url, asset, project }: ViewerProps) {
   const [scrub, setScrub] = useState<number | null>(null)
   const [bg, setBg] = useState<Bg>('dark')
   const [err, setErr] = useState<string | null>(null)
-  const { submit, busy } = useJobNav(project, 'Salvando shader…')
+  const { submit, busy } = useJobNav(project, tr('Saving shader…'))
   useEffect(() => setValues({}), [url])
-  if (!sd) return <div className="p-4 text-sm text-muted-foreground">{q.isError ? String(q.error) : 'carregando shader…'}</div>
+  if (!sd) return <div className="p-4 text-sm text-muted-foreground">{q.isError ? String(q.error) : tr('loading shader…')}</div>
   const dirty = Object.keys(values).length > 0
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-3 lg:flex-row lg:overflow-hidden">
@@ -182,7 +183,7 @@ export function ShaderViewer({ url, asset, project }: ViewerProps) {
         </div>
         {sd.one_shot && (
           <div className="grid gap-1">
-            <div className="flex justify-between text-xs"><Label className="text-xs">Progresso</Label>
+            <div className="flex justify-between text-xs"><Label className="text-xs">{tr('Progress')}</Label>
               <button className="text-muted-foreground hover:text-foreground" onClick={() => setScrub(null)}>{scrub == null ? 'auto' : scrub.toFixed(2)}</button>
             </div>
             <Slider min={0} max={1} step={0.01} value={[scrub ?? 0]} onValueChange={(x) => setScrub(Array.isArray(x) ? x[0] : x)} />
@@ -192,7 +193,7 @@ export function ShaderViewer({ url, asset, project }: ViewerProps) {
         <UniformControls uniforms={sd.uniforms} values={values} onChange={(n, v) => setValues((s) => ({ ...s, [n]: v }))} />
         <div className="flex gap-2">
           <Button size="sm" disabled={!dirty || busy} onClick={() => submit('vfx.shader_edit', { input_asset: ref(asset), uniforms: values })}>
-            <Save /> Salvar valores
+            <Save />{' '}{tr('Save values')}
           </Button>
           <Button size="sm" variant="outline" disabled={!dirty} onClick={() => setValues({})}><RotateCcw /></Button>
         </div>

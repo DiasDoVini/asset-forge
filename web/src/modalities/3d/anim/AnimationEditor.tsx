@@ -26,6 +26,7 @@ import {
   type AnimationInfo, type Attach, type Clip, type PresetId,
 } from "./clip"
 import { renderSheet } from "./render"
+import { tr } from '@/core/i18n'
 
 type Gizmo = "translate" | "rotate" | "scale"
 
@@ -110,7 +111,7 @@ export function AnimationEditor({ asset, project }: PanelProps) {
     setBusy(label)
     try {
       const ref = await runJob(project.slug, pipeline, { input_asset: asset.ref, ...params })
-      toast.success(`Salvo como ${ref}`)
+      toast.success(tr('Saved as {ref}', { ref }))
       setDirty(false)
       await openVersion(ref)
     } catch (e) {
@@ -124,7 +125,7 @@ export function AnimationEditor({ asset, project }: PanelProps) {
   const allKeyTimes = [...new Set(clip.tracks.flatMap((t) => t.keys.map((k) => k.t)))]
   const roots = info.parts.filter((p) => p.parent === null)
 
-  if (!glbFile) return <p className="p-4 text-sm text-muted-foreground">Asset sem animated.glb.</p>
+  if (!glbFile) return <p className="p-4 text-sm text-muted-foreground">{tr('Asset has no animated.glb.')}</p>
 
   return (
     <div className="flex h-full min-h-[560px] w-full gap-3">
@@ -157,9 +158,9 @@ export function AnimationEditor({ asset, project }: PanelProps) {
             <OrbitControls makeDefault />
           </Canvas>
           <div className="absolute top-2 left-2 flex gap-1 rounded-md bg-background/80 p-1 backdrop-blur">
-            <Toggle on={gizmo === "translate"} onClick={() => setGizmo("translate")} label="Mover (W)"><Move3d /></Toggle>
-            <Toggle on={gizmo === "rotate"} onClick={() => setGizmo("rotate")} label="Girar (E)"><Rotate3d /></Toggle>
-            <Toggle on={gizmo === "scale"} onClick={() => setGizmo("scale")} label="Escalar (R)"><Scale3d /></Toggle>
+            <Toggle on={gizmo === "translate"} onClick={() => setGizmo("translate")} label={tr('Move (W)')}><Move3d /></Toggle>
+            <Toggle on={gizmo === "rotate"} onClick={() => setGizmo("rotate")} label={tr('Rotate (E)')}><Rotate3d /></Toggle>
+            <Toggle on={gizmo === "scale"} onClick={() => setGizmo("scale")} label={tr('Scale (R)')}><Scale3d /></Toggle>
           </div>
           {busy && (
             <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm">
@@ -172,7 +173,7 @@ export function AnimationEditor({ asset, project }: PanelProps) {
       </div>
 
       <aside className="w-80 shrink-0 space-y-4 overflow-y-auto pr-1 text-sm">
-        <Section title="Clipe">
+        <Section title={tr('Clip')}>
           <div className="flex gap-1">
             <select className="h-8 flex-1 rounded-md border bg-background px-2" value={clips.some((c) => c.name === clip.name) ? clip.name : "__new"}
               onChange={(e) => {
@@ -180,60 +181,60 @@ export function AnimationEditor({ asset, project }: PanelProps) {
                 if (c) { setClip(c); setDirty(false); setTime(0) }
               }}>
               {clips.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-              {!clips.some((c) => c.name === clip.name) && <option value="__new">{clip.name} (novo)</option>}
+              {!clips.some((c) => c.name === clip.name) && <option value="__new">{tr('{name} (new)', { name: clip.name })}</option>}
             </select>
-            <Button size="icon-sm" variant="outline" title="Novo clipe" onClick={() => { setClip(emptyClip(`clip${clips.length + 1}`)); setDirty(true); setTime(0) }}><Plus /></Button>
+            <Button size="icon-sm" variant="outline" title={tr('New clip')} onClick={() => { setClip(emptyClip(`clip${clips.length + 1}`)); setDirty(true); setTime(0) }}><Plus /></Button>
           </div>
           <div className="grid grid-cols-[1fr_5rem] gap-2">
-            <Input value={clip.name} onChange={(e) => update({ ...clip, name: e.target.value.replace(/[^\w-]/g, "_") })} aria-label="Nome do clipe" />
-            <Input type="number" min={0.1} step={0.1} value={clip.duration} aria-label="Duração (s)"
+            <Input value={clip.name} onChange={(e) => update({ ...clip, name: e.target.value.replace(/[^\w-]/g, "_") })} aria-label={tr('Clip name')} />
+            <Input type="number" min={0.1} step={0.1} value={clip.duration} aria-label={tr('Duration (s)')}
               onChange={(e) => { const v = parseFloat(e.target.value); if (v > 0) update({ ...clip, duration: v }) }} />
           </div>
-          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={clip.loop} onChange={(e) => update({ ...clip, loop: e.target.checked })} />Loop</label>
+          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={clip.loop} onChange={(e) => update({ ...clip, loop: e.target.checked })} />{tr('Loop')}</label>
           <div className="flex gap-2">
             <Button className="flex-1" size="sm" disabled={!dirty || !!busy || !clip.tracks.length && !clip.attach.length}
-              onClick={() => job("Salvando clipe…", { clip })}><Save />Salvar clipe</Button>
+              onClick={() => job(tr('Saving clip…'), { clip })}><Save />{tr('Save clip')}</Button>
             <Button size="sm" variant="outline" disabled={!!busy || !clips.some((c) => c.name === clip.name)}
-              onClick={() => job("Apagando clipe…", { name: clip.name, delete: true })}><Trash2 /></Button>
+              onClick={() => job(tr('Deleting clip…'), { name: clip.name, delete: true })}><Trash2 /></Button>
           </div>
-          {dirty && <p className="text-xs text-amber-600 dark:text-amber-400">Alterações não salvas.</p>}
+          {dirty && <p className="text-xs text-amber-600 dark:text-amber-400">{tr('Unsaved changes.')}</p>}
         </Section>
 
         {isSkeleton && info.template === "humanoid" && (
-          <Section title="Movimentos prontos">
+          <Section title={tr('Preset motions')}>
             <Button size="sm" variant="secondary" className="w-full" onClick={() => {
               const names = new Set(info.parts.map((p) => p.name))
               update({ ...clip, loop: true, tracks: [...clip.tracks.filter((t) => !walkCycle(1, 1, names).some((w) => w.part === t.part)),
                 ...walkCycle(clip.duration, 1, names)] })
-            }}><Footprints />Ciclo de caminhada ({clip.duration}s)</Button>
-            <p className="text-xs text-muted-foreground">Pernas, joelhos, balanço dos braços, quadril e tronco, em loop. Ajuste depois com keyframes.</p>
+            }}><Footprints />{tr('Walk cycle ({duration}s)', { duration: clip.duration })}</Button>
+            <p className="text-xs text-muted-foreground">{tr('Legs, knees, arm swing, hips and torso, looping. Fine-tune later with keyframes.')}</p>
           </Section>
         )}
 
-        <Section title={isSkeleton ? "Ossos" : "Peças"}>
+        <Section title={isSkeleton ? tr('Bones') : tr('Parts')}>
           <ul className="space-y-0.5">
             {listed.map((p) => (
               <li key={p.name}>
                 <button className={cn("w-full rounded px-2 py-1 text-left", part === p.name ? "bg-accent" : "hover:bg-accent/50")} onClick={() => setPart(p.name)}>
                   <span style={{ paddingLeft: depth(info, p.name) * 12 }}>{p.name}</span>
-                  {p.source.startsWith("asset:") && <span className="ml-1 text-xs text-muted-foreground">(objeto)</span>}
+                  {p.source.startsWith("asset:") && <span className="ml-1 text-xs text-muted-foreground">{tr('(object)')}</span>}
                 </button>
               </li>
             ))}
           </ul>
           <p className="text-xs text-muted-foreground">
-            {isSkeleton ? "Clique num ponto laranja ou direto na malha (pega o osso mais próximo). Ajuste as articulações na aba “Esqueleto”."
-              : "Falta uma peça (carregador, tampa, braço)? Separe-a na aba “Peças”."}
+            {isSkeleton ? tr('Click an orange dot or directly on the mesh (picks the nearest bone). Adjust the joints in the “Skeleton” tab.')
+              : tr('Missing a part (magazine, lid, arm)? Split it off in the “Parts” tab.')}
           </p>
         </Section>
 
         {part && (
           <Section title={`Keyframes · ${part}`}>
             <div className="flex gap-1">
-              <Button size="sm" className="flex-1" onClick={setKey}><Diamond />Gravar em {time.toFixed(2)}s (K)</Button>
+              <Button size="sm" className="flex-1" onClick={setKey}><Diamond />{tr('Record at {time}s (K)', { time: time.toFixed(2) })}</Button>
               <Button size="sm" variant="outline" disabled={!keyHere} onClick={() => update(removeKey(clip, part, time))}><Trash2 /></Button>
             </div>
-            <p className="text-xs text-muted-foreground">Posicione a peça com o gizmo (gira no pivô) e grave. Espaço toca/pausa.</p>
+            <p className="text-xs text-muted-foreground">{tr('Position the part with the gizmo (rotates on the pivot) and record. Space plays/pauses.')}</p>
             <PresetForm onApply={(id, axis, amount, distance) => {
               const keys = presetKeys(id, clip.duration, axis, amount, distance)
               update({ ...clip, tracks: [...clip.tracks.filter((t) => t.part !== part), { part, keys }] })
@@ -242,22 +243,22 @@ export function AnimationEditor({ asset, project }: PanelProps) {
         )}
 
         {roots.length > 1 && (
-          <Section title="Pegar / soltar objetos">
+          <Section title={tr('Pick up / drop objects')}>
             <AttachForm parts={info.parts.map((p) => p.name)} roots={roots.map((p) => p.name)} time={time}
               onAdd={(a) => update({ ...clip, attach: [...clip.attach, a] })} />
             {clip.attach.map((a, i) => (
               <div key={i} className="flex items-center gap-2 text-xs">
                 <Hand className="size-3.5" />
-                <span className="flex-1">{a.part} → {a.to} ({a.start.toFixed(2)}–{a.end === null ? "fim" : a.end.toFixed(2)}s)</span>
+                <span className="flex-1">{a.part} → {a.to} ({a.start.toFixed(2)}–{a.end === null ? tr('end') : a.end.toFixed(2)}s)</span>
                 <Button size="icon-xs" variant="ghost" onClick={() => update({ ...clip, attach: clip.attach.filter((_, j) => j !== i) })}><Trash2 /></Button>
               </div>
             ))}
-            <p className="text-xs text-muted-foreground">A pré-visualização dos anexos aparece depois de salvar.</p>
+            <p className="text-xs text-muted-foreground">{tr('The preview of the attachments appears after saving.')}</p>
           </Section>
         )}
 
         <AISection busy={!!busy} clipName={clip.name} duration={clip.duration} loop={clip.loop}
-          onRun={(prompt) => job("Planejando a animação com IA…", { prompt, name: clip.name, duration: clip.duration, loop: clip.loop })} />
+          onRun={(prompt) => job(tr('Planning the animation with AI…'), { prompt, name: clip.name, duration: clip.duration, loop: clip.loop })} />
 
         <ExportSection assetSlug={asset.slug} version={asset.version} projectSlug={project.slug} glbUrl={glbFile.url}
           clipName={clips.some((c) => c.name === clip.name) ? clip.name : null} dirty={dirty} setBusy={setBusy} />
@@ -353,7 +354,7 @@ function Timeline({ time, duration, playing, keyTimes, allKeyTimes, attach, onTi
   }
   return (
     <div className="flex items-center gap-2 border-t bg-background/80 px-2 py-2 text-xs">
-      <Button size="icon-sm" variant="ghost" aria-label={playing ? "Pausar" : "Tocar"} onClick={onPlay}>{playing ? <Pause /> : <Play />}</Button>
+      <Button size="icon-sm" variant="ghost" aria-label={playing ? tr('Pause') : tr('Play')} onClick={onPlay}>{playing ? <Pause /> : <Play />}</Button>
       <div className="relative h-8 flex-1 cursor-pointer rounded bg-muted" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); pick(e) }}
         onPointerMove={(e) => e.buttons === 1 && pick(e)}>
         {attach.map((a, i) => (
@@ -377,22 +378,22 @@ function PresetForm({ onApply }: { onApply: (id: PresetId, axis: "x" | "y" | "z"
   const [distance, setDistance] = useState(0.1)
   return (
     <div className="space-y-1.5 rounded-md border p-2">
-      <Label className="text-xs">Movimento pronto</Label>
+      <Label className="text-xs">{tr('Preset motion')}</Label>
       <div className="flex gap-1">
         <select className="h-7 flex-1 rounded-md border bg-background px-1 text-xs" value={id} onChange={(e) => setId(e.target.value as PresetId)}>
           {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
         </select>
-        <select className="h-7 rounded-md border bg-background px-1 text-xs" value={axis} onChange={(e) => setAxis(e.target.value as "x" | "y" | "z")} aria-label="Eixo">
+        <select className="h-7 rounded-md border bg-background px-1 text-xs" value={axis} onChange={(e) => setAxis(e.target.value as "x" | "y" | "z")} aria-label={tr('Axis')}>
           {["x", "y", "z"].map((a) => <option key={a} value={a}>{a.toUpperCase()}</option>)}
         </select>
       </div>
       <div className="grid grid-cols-2 gap-1 text-xs">
-        <label className="space-y-0.5"><span className="text-muted-foreground">Graus / voltas / %</span>
+        <label className="space-y-0.5"><span className="text-muted-foreground">{tr('Degrees / turns / %')}</span>
           <Input type="number" className="h-7" value={amount} onChange={(e) => setAmount(parseFloat(e.target.value) || 0)} /></label>
-        <label className="space-y-0.5"><span className="text-muted-foreground">Distância</span>
+        <label className="space-y-0.5"><span className="text-muted-foreground">{tr('Distance')}</span>
           <Input type="number" className="h-7" step={0.01} value={distance} onChange={(e) => setDistance(parseFloat(e.target.value) || 0)} /></label>
       </div>
-      <Button size="sm" variant="secondary" className="w-full" onClick={() => onApply(id, axis, amount, distance)}><Clapperboard />Aplicar na peça</Button>
+      <Button size="sm" variant="secondary" className="w-full" onClick={() => onApply(id, axis, amount, distance)}><Clapperboard />{tr('Apply to part')}</Button>
     </div>
   )
 }
@@ -407,17 +408,17 @@ function AttachForm({ parts, roots, time, onAdd }: { parts: string[]; roots: str
         <select className="h-7 rounded-md border bg-background px-1" value={prop} onChange={(e) => setProp(e.target.value)}>
           {roots.map((r) => <option key={r} value={r}>{r}</option>)}
         </select>
-        <span>preso a</span>
+        <span>{tr('attached to')}</span>
         <select className="h-7 rounded-md border bg-background px-1" value={to} onChange={(e) => setTo(e.target.value)}>
           {parts.filter((p) => p !== prop).map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
       </div>
       <div className="flex gap-1">
-        <Button size="sm" variant="outline" className="flex-1" onClick={() => setStart(time)}>Pegar em {(start ?? time).toFixed(2)}s</Button>
+        <Button size="sm" variant="outline" className="flex-1" onClick={() => setStart(time)}>{tr('Pick up at {start}s', { start: (start ?? time).toFixed(2) })}</Button>
         <Button size="sm" variant="outline" className="flex-1" disabled={start === null || time <= (start ?? 0)}
-          onClick={() => { onAdd({ part: prop, to, start: start ?? 0, end: time }); setStart(null) }}>Soltar em {time.toFixed(2)}s</Button>
+          onClick={() => { onAdd({ part: prop, to, start: start ?? 0, end: time }); setStart(null) }}>{tr('Drop at {time}s', { time: time.toFixed(2) })}</Button>
       </div>
-      <Button size="sm" variant="ghost" className="w-full" onClick={() => { onAdd({ part: prop, to, start: start ?? time, end: null }); setStart(null) }}>Pegar e segurar até o fim</Button>
+      <Button size="sm" variant="ghost" className="w-full" onClick={() => { onAdd({ part: prop, to, start: start ?? time, end: null }); setStart(null) }}>{tr('Pick up and hold until the end')}</Button>
     </div>
   )
 }
@@ -425,13 +426,12 @@ function AttachForm({ parts, roots, time, onAdd }: { parts: string[]; roots: str
 function AISection({ busy, clipName, duration, loop, onRun }: { busy: boolean; clipName: string; duration: number; loop: boolean; onRun: (prompt: string) => void }) {
   const [prompt, setPrompt] = useState("")
   return (
-    <Section title="Animar com IA">
-      <Textarea rows={3} placeholder='ex.: "a tampa abre devagar e balança" · "o carregador sai, um novo entra e o ferrolho é puxado" · "pega o @rifle-exercito do chão e coloca nas costas"'
+    <Section title={tr('Animate with AI')}>
+      <Textarea rows={3} placeholder={tr('e.g. "the lid opens slowly and sways" · "the magazine comes out, a new one goes in and the bolt is pulled" · "picks up the @army-rifle from the floor and puts it on its back"')}
         value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-      <Button size="sm" className="w-full" disabled={busy || !prompt.trim()} onClick={() => onRun(prompt)}><Sparkles />Gerar clipe “{clipName}”</Button>
+      <Button size="sm" className="w-full" disabled={busy || !prompt.trim()} onClick={() => onRun(prompt)}><Sparkles />{tr('Generate clip “{clipName}”', { clipName })}</Button>
       <p className="text-xs text-muted-foreground">
-        Duração alvo {duration}s{loop ? ", em loop" : ""}. Mencione outros assets com @nome para incluí-los. Se faltar uma peça separada, a IA avisa qual.
-        Requer credencial da API do Claude no servidor.
+        {tr('Target duration {duration}s{loop}. Mention other assets with @name to include them. If a separate part is missing, the AI tells you which. Requires a Claude API credential on the server.', { duration, loop: loop ? tr(', looping') : "" })}
       </p>
     </Section>
   )
@@ -454,13 +454,13 @@ function ExportSection({ assetSlug, version, projectSlug, glbUrl, clipName, dirt
   }
   const exportMedia = async () => {
     if (!clipName) return
-    setBusy("Renderizando quadros…")
+    setBusy(tr('Rendering frames…'))
     try {
       const { sheet, frames, columns } = await renderSheet(glbUrl, {
         clip: clipName, fps, size, transparent: transparent && format !== "mp4", background: "#ffffff",
-        onProgress: (d, n) => setBusy(`Renderizando quadros… ${d}/${n}`),
+        onProgress: (d, n) => setBusy(tr('Rendering frames… {d}/{n}', { d, n })),
       })
-      setBusy("Codificando…")
+      setBusy(tr('Encoding…'))
       const up = await api.uploadTemp(projectSlug, sheet, "frames.png")
       const { blob, filename } = await api.exportAsset(projectSlug, assetSlug, version, "3d.animation_media",
         { sheet: up.path, frames, columns, fps, format, loop: true, name: clipName })
@@ -472,12 +472,12 @@ function ExportSection({ assetSlug, version, projectSlug, glbUrl, clipName, dirt
     }
   }
   return (
-    <Section title="Exportar">
-      {dirty && <p className="text-xs text-amber-600 dark:text-amber-400">Salve o clipe antes de exportar.</p>}
-      <Button size="sm" variant="outline" className="w-full" disabled={dirty} onClick={exportGlb}><Download />GLB para jogos{clipName ? ` (${clipName})` : ""}</Button>
+    <Section title={tr('Export')}>
+      {dirty && <p className="text-xs text-amber-600 dark:text-amber-400">{tr('Save the clip before exporting.')}</p>}
+      <Button size="sm" variant="outline" className="w-full" disabled={dirty} onClick={exportGlb}><Download />{tr('GLB for games{value}', { value: clipName ? ` (${clipName})` : "" })}</Button>
       <div className="grid grid-cols-3 gap-1 text-xs">
         <select className="h-7 rounded-md border bg-background px-1" value={format} onChange={(e) => setFormat(e.target.value as "gif" | "mp4" | "webm")}>
-          <option value="gif">GIF</option><option value="mp4">MP4</option><option value="webm">WebM</option>
+          <option value="gif">{tr('GIF')}</option><option value="mp4">{tr('MP4')}</option><option value="webm">{tr('WebM')}</option>
         </select>
         <select className="h-7 rounded-md border bg-background px-1" value={fps} onChange={(e) => setFps(Number(e.target.value))}>
           {[12, 15, 24, 30, 60].map((f) => <option key={f} value={f}>{f} fps</option>)}
@@ -487,9 +487,9 @@ function ExportSection({ assetSlug, version, projectSlug, glbUrl, clipName, dirt
         </select>
       </div>
       {format !== "mp4" && (
-        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} />Fundo transparente</label>
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} />{tr('Transparent background')}</label>
       )}
-      <Button size="sm" variant="outline" className="w-full" disabled={dirty || !clipName} onClick={exportMedia}><Film />Exportar {format.toUpperCase()}</Button>
+      <Button size="sm" variant="outline" className="w-full" disabled={dirty || !clipName} onClick={exportMedia}><Film />{tr('Export {format}', { format: format.toUpperCase() })}</Button>
     </Section>
   )
 }

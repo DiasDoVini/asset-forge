@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from forge_core.i18n import tr
 from forge_core.refine import Action, ActionSpec, Brief, Preview, PreviewContext, Refiner, preview_from_image
 
 from . import geometry as g
@@ -10,14 +11,14 @@ from .geometry import render as R
 
 class MeshRefiner(Refiner):
     id = "3d.model"
-    title = "Modelo 3D"
-    description = ("Gera um modelo 3D (de imagem de referência ou texto) e o ajusta em iterações: regenerar com outros "
-                   "parâmetros, detalhar regiões, editar a forma, texturizar, limpar e otimizar a malha.")
+    title = "3D model"
+    description = ("Generates a 3D model (from a reference image or text) and adjusts it over iterations: regenerate "
+                   "with other parameters, detail regions, edit the shape, texture, clean up and optimize the mesh.")
     default_criteria = [
-        "silhueta e proporções fiéis às referências (vistas de frente e perfil)",
-        "sem buracos, faces faltando, membros fundidos ou pedaços soltos",
-        "detalhes principais legíveis: rosto, mãos, acessórios, armas",
-        "costas e laterais coerentes com a frente (nada achatado ou inventado de forma estranha)",
+        "silhouette and proportions faithful to the references (front and side views)",
+        "no holes, missing faces, fused limbs or loose pieces",
+        "main details readable: face, hands, accessories, weapons",
+        "back and sides consistent with the front (nothing flattened or strangely invented)",
     ]
 
     def initial_action(self, brief: Brief) -> Action:
@@ -28,51 +29,53 @@ class MeshRefiner(Refiner):
             if isinstance(opts.get("side_views"), dict):
                 params["side_views"] = opts["side_views"]
             return Action(pipeline="3d.image_to_3d", params=params,
-                          note="modelo a partir da primeira referência (Hunyuan3D)")
+                          note=tr("model from the first reference (Hunyuan3D)"))
         return Action(pipeline="3d.text_to_3d", params={"prompt": brief.prompt, **common},
-                      note="imagem conceito no estilo do projeto -> modelo (Hunyuan3D)")
+                      note=tr("concept image in the project style -> model (Hunyuan3D)"))
 
     def actions(self) -> list[ActionSpec]:
         return [
             ActionSpec("3d.image_to_3d",
-                       "recomeçar a partir da referência quando a forma geral está errada (silhueta, proporções, partes "
-                       "fundidas). Mudar a seed costuma bastar. Métodos: trellis2 (padrão quando disponível: mais nítido, "
-                       "textura opcional) ou hunyuan3d-2.1 (mais rápido, usado com vistas extras).",
-                       '{"input_asset": "$reference", "seed": 1234, "generator": "trellis2"|"hunyuan3d-2.1", '
-                       '"trellis": {"resolution": 1024|1536, "texture": true}, "hunyuan": {"octree_resolution": 384|512}, '
-                       '"side_views": {"left"|"back"|"right": "<ref de imagem>"} (opcional; left = lado esquerdo do próprio objeto)}'),
+                       tr("start over from the reference when the overall shape is wrong (silhouette, proportions, "
+                          "fused parts). Changing the seed is usually enough. Methods: trellis2 (default when "
+                          "available: sharper, optional texture) or hunyuan3d-2.1 (faster, used with extra views)."),
+                       tr("{\"input_asset\": \"$reference\", \"seed\": 1234, \"generator\": \"trellis2\"|\"hunyuan3d-2.1\", "
+                          "\"trellis\": {\"resolution\": 1024|1536, \"texture\": true}, \"hunyuan\": {\"octree_resolution\": "
+                          "384|512}, \"side_views\": {\"left\"|\"back\"|\"right\": \"<image ref>\"} (optional; left = the "
+                          "object's own left side)}")),
             ActionSpec("3d.text_to_3d",
-                       "recomeçar sem referência (só texto), com outra seed ou prompt mais preciso",
+                       tr("start over without a reference (text only), with another seed or a more precise prompt"),
                        '{"prompt": "...", "asset_type": "object|character|creature|building|vehicle|weapon", "seed": 1234}'),
             ActionSpec("3d.refine_region",
-                       "uma região tem pouco detalhe ou está deformada (rosto borrado, mãos sem dedos, arma disforme): "
-                       "regenera só aquela região com muito mais detalhe a partir da imagem de origem e costura no modelo. "
-                       "Leva ~5 min; uma região por vez.",
-                       '{"input_asset": "$current", "region": {"image_box": [x0, y0, x1, y1]}} com frações 0..1 da imagem '
-                       'de REFERÊNCIA (a frente), justa em volta da parte; ou {"region": {"prompt": "the face"}} '
-                       '(localizado automaticamente). "octree_resolution": 384|512 (opcional).'),
+                       tr("a region has little detail or is deformed (blurry face, hands without fingers, misshapen "
+                          "weapon): regenerates only that region with much more detail from the source image and "
+                          "stitches it into the model. Takes ~5 min; one region at a time."),
+                       tr("{\"input_asset\": \"$current\", \"region\": {\"image_box\": [x0, y0, x1, y1]}} with fractions "
+                          "0..1 of the REFERENCE image (the front), tight around the part; or {\"region\": {\"prompt\": "
+                          "\"the face\"}} (located automatically). \"octree_resolution\": 384|512 (optional).")),
             ActionSpec("3d.ai_edit",
-                       "mudar forma ou acrescentar/remover algo (\"chapéu mais alto\", \"remova a capa\", \"braços "
-                       "abertos\"): edita a imagem de origem e regenera o modelo",
-                       '{"input_asset": "$current", "instruction": "<mudança em inglês, objetiva>"}'),
+                       tr("change the shape or add/remove something (\"taller hat\", \"remove the cape\", \"arms open\"): "
+                          "edits the source image and regenerates the model"),
+                       tr("{\"input_asset\": \"$current\", \"instruction\": \"<the change, in English, concise>\"}")),
             ActionSpec("3d.repair",
-                       "pedaços soltos ou flutuantes, buracos, superfície quebrada. reconstruct_surface=true só para "
-                       "buracos grandes ou superfície muito quebrada: ele apaga peças finas (alças, hastes, armas finas, "
-                       "cabelo); com peças finas use false. Malha aberta sem buracos visíveis não precisa de reparo.",
+                       tr("loose or floating pieces, holes, broken surface. reconstruct_surface=true only for large "
+                          "holes or a very broken surface: it deletes thin parts (handles, rods, thin weapons, "
+                          "hair); with thin parts use false. An open mesh without visible holes does not need "
+                          "repair."),
                        '{"input_asset": "$current", "reconstruct_surface": false, "min_component_ratio": 0.02}'),
             ActionSpec("3d.transform",
-                       "orientação ou escala erradas (deitado, inclinado, tamanho fora do pedido)",
+                       tr("wrong orientation or scale (lying down, tilted, size off from the request)"),
                        '{"input_asset": "$current", "rotate_deg": [x, y, z], "target_height": 1.8, "pivot": "bottom_center"}'),
             ActionSpec("3d.simplify",
-                       "triângulos demais para o orçamento pedido (forma já boa)",
+                       tr("too many triangles for the requested budget (shape already good)"),
                        '{"input_asset": "$current", "target_faces": 20000}'),
             ActionSpec("3d.lowpoly",
-                       "o pedido é estilo low poly facetado",
+                       tr("the request is a faceted low poly style"),
                        '{"input_asset": "$current", "target_faces": 1500}'),
             ActionSpec("3d.texture_ai",
-                       "a forma está aprovada e falta cor/textura, ou a textura está borrada/errada. Use por último: "
-                       "mudanças de forma depois disso perdem a textura.",
-                       '{"input_asset": "$current", "method": "hunyuan3d-paint"} (melhor) ou "project" (usa vistas reais)'),
+                       tr("the shape is approved and color/texture is missing, or the texture is blurry/wrong. Use "
+                          "last: shape changes after this lose the texture."),
+                       tr("{\"input_asset\": \"$current\", \"method\": \"hunyuan3d-paint\"} (best) or \"project\" (uses real views)")),
         ]
 
     def previews(self, ctx: PreviewContext) -> list[Preview]:
@@ -88,37 +91,34 @@ class MeshRefiner(Refiner):
 
             mesh.apply_transform(np.linalg.inv(Y_UP_TO_Z_UP))
         stats = g.mesh_stats(mesh)
-        info = (f"{stats['faces']:,} triângulos, {stats['components']} partes soltas, "
-                f"{'fechada' if stats['watertight'] else 'aberta'}, {stats['extents'][1]:.2f} de altura").replace(",", ".")
+        info = (tr("{faces:,} triangles, {components} loose parts, {watertight}, {extents:.2f} tall", faces=stats['faces'], components=stats['components'], watertight=tr("closed") if stats['watertight'] else tr("open"), extents=stats['extents'][1])).replace(",", ".")
         out = [
             preview_from_image(R.views_sheet(mesh, size=384), ctx, "views.png",
-                               f"vistas (frente, 3/4, perfil esquerdo, costas, perfil direito, topo) — {info}"),
-            preview_from_image(R.render_view(mesh, 0.0, 5.0, size=768), ctx, "front.png", "frente (ampliada, para detalhes)"),
-            preview_from_image(R.render_view(mesh, 40.0, 12.0, size=768), ctx, "three_quarter.png", "3/4 frente-esquerda (ampliada)"),
+                               tr("views (front, 3/4, left side, back, right side, top) — {info}", info=info)),
+            preview_from_image(R.render_view(mesh, 0.0, 5.0, size=768), ctx, "front.png", tr("front (enlarged, for details)")),
+            preview_from_image(R.render_view(mesh, 40.0, 12.0, size=768), ctx, "three_quarter.png", tr("3/4 front-left (enlarged)")),
             preview_from_image(R.render_view(mesh, 0.0, 5.0, size=640, wireframe=True), ctx, "wireframe.png",
-                               "wireframe frente (topologia e densidade de triângulos)"),
+                               tr("front wireframe (topology and triangle density)")),
         ]
         uv = R.uv_sheet(mesh)
         if uv is not None:
-            out.append(preview_from_image(uv, ctx, "uv.png", "folha da textura com o layout UV"))
+            out.append(preview_from_image(uv, ctx, "uv.png", tr("texture sheet with the UV layout")))
         return out
 
     def critic_guidance(self) -> str:
         return (
-            "Você avalia modelos 3D gerados por IA (Hunyuan3D) a partir dos renders. Compare sempre com as referências.\n"
-            "Armadilhas típicas do Hunyuan3D:\n"
-            "- partes finas fundidas ou faltando (dedos, alças, cabos, armas finas, cabelo); armas finas às vezes saem "
-            "inclinadas em profundidade (veja os perfis);\n"
-            "- costas e laterais inventadas: achatadas, inchadas ou incoerentes com a frente (veja costas e perfis);\n"
-            "- rosto e mãos borrados por falta de resolução: use 3d.refine_region na região, não regenere tudo;\n"
-            "- pedaços soltos flutuando, buracos, superfície ondulada ou serrilhada (3d.repair com "
-            "reconstruct_surface=false preserva peças finas; true só para buracos grandes);\n"
-            "- escala/orientação: o modelo deve estar em pé, de frente para a câmera da vista 'frente';\n"
-            "- textura: costas borradas ou repetindo a frente, cores lavadas, emendas visíveis.\n"
-            "Prioridade: forma geral (regenerar com outra seed) > detalhes locais (refine_region) > limpeza (repair) "
-            "> textura (texture_ai por último). Mudanças de forma depois da textura apagam a textura.\n"
-            "A vista 'perfil esquerdo' mostra o lado esquerdo do próprio objeto. Os renders são cinza quando não há textura: "
-            "isso é esperado, não penalize a falta de cor se a textura ainda não foi pedida."
+            "You review AI-generated 3D models (Hunyuan3D) from renders. Always compare with the references.\nTypical "
+            "Hunyuan3D pitfalls:\n- thin parts fused or missing (fingers, handles, hilts, thin weapons, hair); thin "
+            "weapons sometimes come out tilted in depth (check the side views);\n- invented back and sides: "
+            "flattened, bloated or inconsistent with the front (check the back and side views);\n- face and hands "
+            "blurred by lack of resolution: use 3d.refine_region on the region, don't regenerate everything;\n- loose "
+            "pieces floating, holes, wavy or jagged surface (3d.repair with reconstruct_surface=false preserves thin "
+            "parts; true only for large holes);\n- scale/orientation: the model must stand upright, facing the camera "
+            "of the 'front' view;\n- texture: blurry back or repeating the front, washed-out colors, visible "
+            "seams.\nPriority: overall shape (regenerate with another seed) > local details (refine_region) > cleanup "
+            "(repair) > texture (texture_ai last). Shape changes after texturing erase the texture.\nThe 'left side' "
+            "view shows the object's own left side. Renders are gray when there is no texture: that is expected, do "
+            "not penalize the lack of color if texture has not been requested yet."
         )
 
 

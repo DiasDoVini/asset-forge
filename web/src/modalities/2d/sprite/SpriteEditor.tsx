@@ -1,6 +1,6 @@
-// Editor de sprite com camadas e quadros (aba "Sprite" dos assets 2D): canvas com zoom/pan, ferramentas de desenho
-// (lápis pixel-perfect, pincéis, inks, simetria, linha, curva, retângulo, elipse, polígono, contorno, balde, gradiente),
-// painel de camadas, linha do tempo com tags, onion skin e reprodução. Salva como .aseprite (nova versão do asset).
+// Sprite editor with layers and frames ("Sprite" tab of 2D assets): canvas with zoom/pan, drawing tools
+// (pixel-perfect pencil, brushes, inks, symmetry, line, curve, rectangle, ellipse, polygon, contour, paint bucket, gradient),
+// layers panel, timeline with tags, onion skin and playback. Saves as .aseprite (new asset version).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -42,6 +42,7 @@ import { SELECT_TOOLS, strokeResult, TOOL_DEFS, useToolOptions, type StrokeState
 import { useDocHistory } from './useDocHistory'
 import { comboOf, keyHint, keymap, useBindings } from './shortcuts'
 import { ShortcutsDialog } from './ShortcutsDialog'
+import { tr } from '@/core/i18n'
 
 const ICONS: Record<Tool, ReactNode> = {
   pencil: <Brush />, eraser: <Eraser />, fill: <PaintBucket />, gradient: <Blend />, picker: <Pipette />, line: <Slash />,
@@ -50,22 +51,22 @@ const ICONS: Record<Tool, ReactNode> = {
   sel_color: <Palette />, slice: <SliceIcon />, text: <Type />,
 }
 
-// DawnBringer 16 — paleta padrão quando o projeto não tem uma
+// DawnBringer 16 — default palette when the project doesn't have one
 const DB16 = ['#140c1c', '#442434', '#30346d', '#4e4a4e', '#854c30', '#346524', '#d04648', '#757161', '#597dce', '#d27d2c', '#8595a1', '#6daa2c', '#d2aa99', '#6dc2ca', '#dad45e', '#deeed6']
 
 type View = { z: number; ox: number; oy: number }
-type Curve = { s: StrokeState; pts: [Pt, Pt, Pt, Pt]; stage: 1 | 2 } // 1: ajustando o controle 1; 2: o controle 2
+type Curve = { s: StrokeState; pts: [Pt, Pt, Pt, Pt]; stage: 1 | 2 } // 1: adjusting control 1; 2: control 2
 type Poly = { s: StrokeState; verts: Pt[] }
-/** Seleção flutuante (colada ou levantada da seleção) sendo movida/escalada/girada. cx, cy: centro em px do documento. */
+/** Floating selection (pasted or lifted from the selection) being moved/scaled/rotated. cx, cy: center in document px. */
 type Floating = {
   src: Img; cx: number; cy: number; sx: number; sy: number; angle: number
-  base: Uint8ClampedArray // o cel por baixo (sem os pixels levantados)
+  base: Uint8ClampedArray // the cel underneath (without the lifted pixels)
   layer: number; frame: number; lifted: boolean
 }
 type FloatDrag = { mode: 'move' | 'scale' | 'rotate'; hx: number; hy: number; start: [number, number]; f0: Floating }
 type Clip = { img: Img; x: number; y: number }
 
-/** Modo de seleção pelos modificadores (Shift soma, Alt subtrai, os dois intersectam), senão o da barra. */
+/** Selection mode from the modifiers (Shift adds, Alt subtracts, both intersect), otherwise the toolbar's. */
 function selModeOf(e: { shiftKey: boolean; altKey: boolean }, fallback: SelMode): SelMode {
   if (e.shiftKey && e.altKey) return 'intersect'
   if (e.shiftKey) return 'add'
@@ -98,9 +99,9 @@ export function SpriteEditor({ asset, project }: PanelProps) {
   const [hover, setHover] = useState<Pt | null>(null)
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
-  // o traço guarda a camada e o quadro onde começou (dá para desenhar com a animação tocando)
+  // the stroke stores the layer and frame where it started (you can draw while the animation plays)
   const stroke = useRef<{ s: StrokeState; work: Uint8ClampedArray; stab: [number, number]; layer: number; frame: number } | null>(null)
-  const [paintFollow, setPaintFollow] = useState(false) // tocando: o traço continua em cada quadro que passa
+  const [paintFollow, setPaintFollow] = useState(false) // playing: the stroke continues on every frame that passes
   const curve = useRef<Curve | null>(null)
   const poly = useRef<Poly | null>(null)
   const pan = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
@@ -114,8 +115,8 @@ export function SpriteEditor({ asset, project }: PanelProps) {
   const clip = useRef<Clip | null>(null)
   const sysClipOk = useRef(false)
   const pasteWanted = useRef<number | null>(null)
-  const [tick, setTick] = useState(0) // redesenho durante o traço
-  const [previewDoc, setPreviewDoc] = useState<SpriteDoc | null>(null) // prévia dos ajustes de cor
+  const [tick, setTick] = useState(0) // redraw during the stroke
+  const [previewDoc, setPreviewDoc] = useState<SpriteDoc | null>(null) // color adjustment preview
   const { view: vs, setView: setVs } = useViewState(asset.slug)
   const [selSlice, setSelSlice] = useState<number | null>(null)
   const sliceDrag = useRef<{ mode: 'new' | 'move'; start: Pt; index: number; draft: Slice | null } | null>(null)
@@ -129,14 +130,14 @@ export function SpriteEditor({ asset, project }: PanelProps) {
   const projectAssets = useQuery({ queryKey: ['assets', project.slug, 'ref-images'], queryFn: () => api.assets(project.slug, { modality: '2d' }), enabled: vs.refPanel })
   const projectImages = (projectAssets.data ?? []).filter((a) => a.primary_url && /\.(png|jpe?g|webp|gif)$/i.test(a.primary_file ?? '')).map((a) => ({ name: a.name || a.slug, url: a.primary_url! }))
   const projectPalette = useMemo(() => ((project.style as { palette?: string[] } | undefined)?.palette ?? []).map((c) => hexToRgba(c)), [project.style])
-  // rampa do ink de sombreamento: a paleta do sprite, na ordem
+  // shading ink ramp: the sprite's palette, in order
   const ramp = useMemo(() => (doc?.palette ?? []).filter((c) => c[3] > 0), [doc?.palette])
   const saveProjectPalette = async (p: RGBA[]) => {
     await api.patchProject(project.slug, { style: { ...project.style, palette: p.filter((c) => c[3] > 0).map((c) => rgbaToHex(c)) } })
     qc.invalidateQueries({ queryKey: ['project', project.slug] })
   }
   const redraw = () => setTick((t) => t + 1)
-  // imagem de referência carregada para desenhar no canvas
+  // reference image loaded to draw on the canvas
   useEffect(() => {
     const src = vs.reference?.src
     if (!src) return setRefEl(null)
@@ -147,14 +148,14 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     im.src = src
   }, [vs.reference?.src])
 
-  // ---- abrir -----------------------------------------------------------------
+  // ---- open ------------------------------------------------------------------
   useEffect(() => {
     let alive = true
     setLoadErr(null)
     loadDoc(asset).then(
       (r) => {
         if (!alive) return
-        // sprite sem paleta: começa com a do projeto (ou DB16)
+        // sprite without a palette: starts with the project's (or DB16)
         if (!r.doc.palette.length) r.doc.palette = (projectPalette.length ? projectPalette : DB16.map((c) => hexToRgba(c))).slice(0, 256)
         hist.reset(r.doc)
         const first = [...r.doc.layers].reverse().find((l) => l.kind === 'image')
@@ -162,7 +163,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
         setFrame(0)
         setRange([0, 0])
         setOpt('symmetry', { ...opts.symmetry, x: r.doc.w / 2, y: r.doc.h / 2 })
-        if (r.skipped.length) toast.warning(`Ignorado na abertura: ${r.skipped.join(', ')}`)
+        if (r.skipped.length) toast.warning(tr('Ignored when opening: {skipped}', { skipped: r.skipped.join(', ') }))
         requestAnimationFrame(() => {
           const box = wrap.current?.getBoundingClientRect()
           if (!box) return
@@ -183,7 +184,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     return () => window.removeEventListener('beforeunload', h)
   }, [hist.dirty])
 
-  // trocar de ferramenta/quadro/camada cancela curva e polígono pela metade
+  // switching tool/frame/layer cancels a half-drawn curve and polygon
   useEffect(() => {
     curve.current = null
     poly.current = null
@@ -192,12 +193,12 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     redraw()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool, frame, layer])
-  // documento novo (outro tamanho, outra versão): a seleção não vale mais
+  // new document (other size, other version): the selection no longer applies
   useEffect(() => {
     if (doc && sel && sel.length !== doc.w * doc.h) setSel(null)
   }, [doc, sel])
 
-  // ---- reprodução ------------------------------------------------------------
+  // ---- playback --------------------------------------------------------------
   useEffect(() => {
     if (!playing || !doc) return
     const seq = playSequence(doc, loopTag !== null ? doc.tags[loopTag] ?? null : null)
@@ -289,7 +290,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     const shown = previewDoc ?? doc
     const comp = toCanvas(shown, renderFrame(shown, frame, work && !previewDoc ? { override: { layer, data: work } } : {}))
     g.imageSmoothingEnabled = false
-    // modo tiled: cópias em volta (antes do clip do canvas principal)
+    // tiled mode: surrounding copies (before the main canvas clip)
     if (vs.tiled !== 'none') {
       const xs = vs.tiled === 'y' ? [0] : [-1, 0, 1]
       const ys = vs.tiled === 'x' ? [0] : [-1, 0, 1]
@@ -341,7 +342,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     }
     g.strokeStyle = 'rgba(255,255,255,0.35)'
     g.strokeRect(ox - 0.5, oy - 0.5, W + 1, H + 1)
-    // grade do sprite e grade de tiles da camada de tilemap
+    // sprite grid and tilemap layer tile grid
     const gridLines = (gw: number, gh: number, gx: number, gy: number, color: string) => {
       if (gw * z < 4 || gh * z < 4) return
       g.strokeStyle = color
@@ -361,7 +362,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     const curL = doc.layers.find((l) => l.id === layer)
     const curTs = curL?.kind === 'tilemap' ? tilesetOf(doc, curL) : undefined
     if (curTs) gridLines(curTs.tw, curTs.th, 0, 0, tileMode ? 'rgba(255,200,80,0.7)' : 'rgba(255,200,80,0.3)')
-    // guias
+    // guides
     if (vs.guides.x.length || vs.guides.y.length) {
       const rr = c.getBoundingClientRect()
       g.strokeStyle = 'rgba(77,208,255,0.85)'
@@ -376,7 +377,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       }
       g.stroke()
     }
-    // fatias
+    // slices
     const sd2 = sliceDrag.current
     const slicesShown = sd2?.draft ? (sd2.index >= 0 ? doc.slices.map((x, i) => (i === sd2.index ? sd2.draft! : x)) : [...doc.slices, sd2.draft]) : doc.slices
     slicesShown.forEach((sl, i) => {
@@ -415,7 +416,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       g.font = '11px ui-sans-serif, system-ui'
       g.fillText(sl.name, ox + sl.x * z + 2, oy + sl.y * z - 3)
     })
-    // eixos de simetria
+    // symmetry axes
     const sym = opts.symmetry
     if (sym.mode !== 'none') {
       g.save()
@@ -434,7 +435,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       g.restore()
     }
     const center = (p: Pt): [number, number] => [ox + (p[0] + 0.5) * z, oy + (p[1] + 0.5) * z]
-    // controles da curva
+    // curve controls
     if (curve.current) {
       const [a, c1, c2, b] = curve.current.pts.map(center)
       g.strokeStyle = 'rgba(255,225,77,0.8)'
@@ -451,7 +452,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
         g.fillRect(p[0] - 3, p[1] - 3, 6, 6)
       }
     }
-    // vértices do polígono
+    // polygon vertices
     if (poly.current) {
       g.fillStyle = '#ffe14d'
       for (const v of poly.current.verts) {
@@ -459,7 +460,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
         g.fillRect(x - 2.5, y - 2.5, 5, 5)
       }
     }
-    // seleção (formigas): a definitiva ou o rascunho do arraste
+    // selection (ants): the final one or the drag draft
     const antMask = selDraft.current?.mask ?? (floating.current ? null : sel)
     if (antMask) drawAnts(g, outline(antMask, doc.w, doc.h), ox, oy, z)
     if (polyLasso.current) {
@@ -469,7 +470,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       if (hover) g.lineTo(...center(hover))
       g.stroke()
     }
-    // caixa da transformação
+    // transformation box
     const fl = floating.current
     if (fl) {
       const corners = floatCorners(fl).map(([x, y]) => [ox + x * z, oy + y * z] as [number, number])
@@ -488,7 +489,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
         g.strokeRect(ox + x * z - 4 + 0.5, oy + y * z - 4 + 0.5, 7, 7)
       }
     }
-    // cursor do pincel
+    // brush cursor
     if (hover && ['pencil', 'eraser', 'line', 'curve', 'rect', 'ellipse'].includes(tool)) {
       g.fillStyle = 'rgba(255,255,255,0.25)'
       g.strokeStyle = 'rgba(255,255,255,0.8)'
@@ -506,7 +507,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     return () => ro.disconnect()
   }, [])
 
-  // ---- ponteiro ----------------------------------------------------------------
+  // ---- pointer ----------------------------------------------------------------
   const toPxF = (e: { clientX: number; clientY: number }): [number, number] => {
     const r = canvas.current!.getBoundingClientRect()
     return [(e.clientX - r.left - view.ox) / view.z, (e.clientY - r.top - view.oy) / view.z]
@@ -519,14 +520,14 @@ export function SpriteEditor({ asset, project }: PanelProps) {
   const curLayer = doc?.layers.find((l) => l.id === layer)
   const canPaint = () => {
     if (!doc || !curLayer) return false
-    if (curLayer.kind === 'group') return toast.error('Selecione uma camada de imagem ou de tilemap (não um grupo)'), false
-    if (effectiveLocked(doc, curLayer)) return toast.error(`A camada “${curLayer.name}” está bloqueada`), false
-    if (!effectiveVisible(doc, curLayer)) return toast.error(`A camada “${curLayer.name}” está oculta`), false
+    if (curLayer.kind === 'group') return toast.error(tr('Select an image or tilemap layer (not a group)')), false
+    if (effectiveLocked(doc, curLayer)) return toast.error(tr('Layer “{name}” is locked', { name: curLayer.name })), false
+    if (!effectiveVisible(doc, curLayer)) return toast.error(tr('Layer “{name}” is hidden', { name: curLayer.name })), false
     return true
   }
   const baseOf = (d: SpriteDoc) => getCel(d, layer, frame)?.data.slice() ?? new Uint8ClampedArray(d.w * d.h * 4)
   const ctxOf = (d: SpriteDoc) => ({ w: d.w, h: d.h, opts, ramp, wrap: vs.tiled })
-  /** Grava pixels num cel; em camadas de tilemap, vira edição de tiles (modo auto/manual). */
+  /** Writes pixels to a cel; on tilemap layers, it becomes a tile edit (auto/manual mode). */
   const writeData = (d: SpriteDoc, l: number, f: number, data: Uint8ClampedArray) =>
     d.layers.find((x) => x.id === l)?.kind === 'tilemap' ? applyPixels(d, l, f, enforceData(d, data), pixelMode) : writeCel(d, l, f, enforceData(d, data))
 
@@ -536,7 +537,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     hist.commit(writeData(d, l, f, work))
   }
 
-  // tocando com "em cada quadro": quando o quadro muda no meio do traço, grava o que foi feito e continua no novo
+  // playing with "on every frame": when the frame changes mid-stroke, saves what was done and continues on the new one
   useEffect(() => {
     const st = stroke.current
     const d = hist.current()
@@ -551,7 +552,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     redraw()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frame])
-  /** Pinturas ficam restritas à seleção, como no Aseprite. */
+  /** Paintings are restricted to the selection, as in Aseprite. */
   const clipSel = (work: Uint8ClampedArray, base: Uint8ClampedArray) => (sel ? clipToMask(work, base, sel) : work)
 
   const celData = (d: SpriteDoc, l = layer, f = frame) => getCel(d, l, f)?.data ?? new Uint8ClampedArray(d.w * d.h * 4)
@@ -562,7 +563,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     setSel(isEmptyMask(next) ? null : next)
   }
 
-  /** Levanta a seleção (ou o cel inteiro) para uma seleção flutuante. */
+  /** Lifts the selection (or the whole cel) into a floating selection. */
   const liftSelection = (): boolean => {
     const d = hist.current()
     if (!d || !canPaint()) return false
@@ -618,7 +619,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     redraw()
   }
 
-  // ---- copiar / colar --------------------------------------------------------
+  // ---- copy / paste ----------------------------------------------------------
   const writeSystemClipboard = async (img: Img) => {
     try {
       const c = document.createElement('canvas')
@@ -626,7 +627,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       c.height = img.h
       c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.w, img.h), 0, 0)
       const blob = await new Promise<Blob | null>((res) => c.toBlob(res, 'image/png'))
-      if (!blob) throw new Error('sem PNG')
+      if (!blob) throw new Error(tr('no PNG'))
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
       sysClipOk.current = true
     } catch {
@@ -646,7 +647,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       const ex = extract(merged ? renderFrame(d, frame) : celData(d), d.w, m)
       if (ex) item = { img: ex, x: ex.x, y: ex.y }
     }
-    if (!item) return toast.info('Nada para copiar')
+    if (!item) return toast.info(tr('Nothing to copy'))
     clip.current = item
     void writeSystemClipboard(item.img)
     if (cut) {
@@ -659,7 +660,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
         commitWork(sel ? cleared(celData(d), sel) : new Uint8ClampedArray(d.w * d.h * 4))
       }
     }
-    toast.success(cut ? 'Recortado' : 'Copiado', { description: `${item.img.w}×${item.img.h} px` })
+    toast.success(cut ? tr('Cut out') : tr('Copied'), { description: `${item.img.w}×${item.img.h} px` })
   }
   const pasteImg = (img: Img, x?: number, y?: number) => {
     const d = hist.current()
@@ -677,7 +678,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
   const pasteInternal = () => {
     const c = clip.current
     if (c) pasteImg(c.img, c.x, c.y)
-    else toast.info('A área de transferência está vazia')
+    else toast.info(tr('The clipboard is empty'))
   }
 
   const finishPolygon = () => {
@@ -707,7 +708,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     const right = e.button === 2
     const color = right ? bg : fg
 
-    // transformação em andamento: alças, mover, girar; clicar fora aplica
+    // transformation in progress: handles, move, rotate; clicking outside applies
     if (floating.current && tool === 'move') {
       const pf = toPxF(e)
       const hit = hitFloat(floating.current, pf, view.z)
@@ -719,7 +720,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       return
     }
 
-    // Alt+arrastar move a imagem de referência
+    // Alt+drag moves the reference image
     if (e.altKey && vs.reference?.visible && !SELECT_TOOLS.includes(tool)) {
       refDrag.current = { x: e.clientX, y: e.clientY, rx: vs.reference.x, ry: vs.reference.y }
       return
@@ -741,7 +742,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       return
     }
 
-    // camada de tilemap no modo Tiles: lápis/borracha/balde/conta-gotas trabalham com tiles
+    // tilemap layer in Tiles mode: pencil/eraser/bucket/eyedropper work with tiles
     if (curLayer?.kind === 'tilemap' && tileMode && ['pencil', 'eraser', 'fill', 'picker'].includes(tool)) {
       const ts = tilesetOf(doc, curLayer)
       const tm = getTilemap(doc, curLayer, frame)
@@ -798,7 +799,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       return
     }
 
-    // curva: os cliques seguintes ajustam os controles
+    // curve: the next clicks adjust the controls
     if (tool === 'curve' && curve.current) {
       const c = curve.current
       c.pts[c.stage] = p
@@ -836,7 +837,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       return
     }
 
-    // Shift no lápis: linha desde o último ponto (como no Aseprite)
+    // Shift on the pencil: line from the last point (as in Aseprite)
     if ((tool === 'pencil' || tool === 'eraser') && e.shiftKey && lastPoint.current) s.points = [lastPoint.current, p]
     if (tool === 'gradient') s.color = fg
     const start = toPxF(e)
@@ -861,7 +862,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     const p = toPx(e)
     setHover((h) => (h && h[0] === p[0] && h[1] === p[1] ? h : p))
     if (!doc) return
-    // referência
+    // reference
     const rd = refDrag.current
     if (rd && vs.reference) {
       setVs('reference', { ...vs.reference, x: Math.round(rd.rx + (e.clientX - rd.x) / view.z), y: Math.round(rd.ry + (e.clientY - rd.y) / view.z) })
@@ -881,14 +882,14 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       }
       return
     }
-    // fatia
+    // slice
     const sld = sliceDrag.current
     if (sld) {
       const snapP = (q: Pt, up: boolean): Pt => (vs.snap ? snapToGrid(q, doc.grid, up) : q)
       if (sld.mode === 'new') {
         const a = snapP([Math.min(sld.start[0], p[0]), Math.min(sld.start[1], p[1])], false)
         const b = snapP([Math.max(sld.start[0], p[0]), Math.max(sld.start[1], p[1])], true)
-        sld.draft = { name: `fatia${doc.slices.length + 1}`, color: '#3b82f6', x: a[0], y: a[1], w: b[0] - a[0] + 1, h: b[1] - a[1] + 1 }
+        sld.draft = { name: tr('slice{count}', { count: doc.slices.length + 1 }), color: '#3b82f6', x: a[0], y: a[1], w: b[0] - a[0] + 1, h: b[1] - a[1] + 1 }
       } else {
         const o = doc.slices[sld.index]
         const q = snapP([o.x + p[0] - sld.start[0], o.y + p[1] - sld.start[1]], false)
@@ -897,7 +898,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       redraw()
       return
     }
-    // transformação
+    // transformation
     const fd = floatDrag.current
     const fl = floating.current
     if (fd && fl) {
@@ -913,7 +914,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       redraw()
       return
     }
-    // rascunho da seleção
+    // selection draft
     const sd = selDraft.current
     if (sd) {
       if (tool === 'lasso') sd.pts.push(p)
@@ -926,7 +927,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       redraw()
       return
     }
-    // curva: arrastar ajusta o controle da vez
+    // curve: dragging adjusts the current control
     if (curve.current && e.buttons & 1) {
       curve.current.pts[curve.current.stage] = p
       redraw()
@@ -985,13 +986,13 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     if (sd) {
       selDraft.current = null
       const moved = sd.pts.length > 1 && (sd.pts[sd.pts.length - 1][0] !== sd.start[0] || sd.pts[sd.pts.length - 1][1] !== sd.start[1])
-      if (!moved && sd.mode === 'replace') setSel(null) // clique sem arrastar: tira a seleção
+      if (!moved && sd.mode === 'replace') setSel(null) // click without dragging: clears the selection
       else if (sd.mask) applySel(sd.mask, sd.mode)
       redraw()
       return
     }
     if (curve.current) {
-      // soltou o controle 1 → passa ao 2; soltou o 2 → aplica
+      // released control 1 → moves on to 2; released 2 → applies
       if (curve.current.stage === 1) curve.current.stage = 2
       else finishCurve()
       redraw()
@@ -1031,16 +1032,16 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     onWheel({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, deltaY: -dir })
   }
 
-  // ---- salvar ------------------------------------------------------------------
+  // ---- save --------------------------------------------------------------------
   const save = useCallback(async () => {
     if (!doc) return
-    setBusy('Salvando…')
+    setBusy(tr('Saving…'))
     try {
       const v = await saveAsVersion(project, asset, doc)
       hist.markSaved()
       qc.invalidateQueries({ queryKey: ['versions', project.slug, asset.slug] })
       qc.invalidateQueries({ queryKey: ['assets', project.slug] })
-      toast.success(`Salvo: ${v.ref}`, { description: `${doc.layers.length} camada(s), ${doc.frames.length} quadro(s)` })
+      toast.success(tr('Saved: {ref}', { ref: v.ref }), { description: tr('{count} layer(s), {count2} frame(s)', { count: doc.layers.length, count2: doc.frames.length }) })
       nav(`/p/${project.slug}/a/${v.slug}/${v.version}?tab=sprite`)
     } catch (e) {
       toast.error(String(e))
@@ -1054,7 +1055,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     downloadBlob(await docBlob(doc), `${asset.slug}.aseprite`)
   }
 
-  // ---- atalhos -----------------------------------------------------------------
+  // ---- shortcuts --------------------------------------------------------------
   const selectCel = (l: number, f: number, extend = false) => {
     setLayer(l)
     setFrame(f)
@@ -1076,7 +1077,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       case 'cut': return copy(false, true)
       case 'paste':
         if (combo !== 'Ctrl+V') return pasteInternal()
-        // o evento "paste" traz a imagem do sistema; sem ele (ou sem imagem), cola a cópia interna
+        // the "paste" event brings the system image; without it (or without an image), pastes the internal copy
         if (pasteWanted.current) window.clearTimeout(pasteWanted.current)
         pasteWanted.current = window.setTimeout(() => {
           pasteWanted.current = null
@@ -1164,7 +1165,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       const combo = comboOf(e)
       const action = combo ? keys.get(combo) : undefined
       if (!action) return
-      // Ctrl+V deixa o evento "paste" do sistema acontecer (traz a imagem copiada de fora); os demais cancelam o padrão
+      // Ctrl+V lets the system "paste" event happen (brings the image copied from outside); the others cancel the default
       if (!(action === 'paste' && combo === 'Ctrl+V')) e.preventDefault()
       runAction(action, combo!)
     }
@@ -1184,7 +1185,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
       const t = e.target as HTMLElement
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return
       const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'))
-      // a cópia interna é a mesma imagem que mandamos ao sistema; se o sistema falhou, ela vale mais
+      // the internal copy is the same image we sent to the system; if the system failed, it takes priority
       const useInternal = clip.current && !sysClipOk.current
       if (!file || useInternal) return
       e.preventDefault()
@@ -1210,14 +1211,14 @@ export function SpriteEditor({ asset, project }: PanelProps) {
     return () => window.removeEventListener('paste', onPaste)
   })
 
-  if (loadErr) return <div className="p-6 text-sm text-destructive">Não consegui abrir no editor: {loadErr}</div>
-  if (!doc) return <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Abrindo…</div>
+  if (loadErr) return <div className="p-6 text-sm text-destructive">{tr('Couldn\'t open in the editor: {loadErr}', { loadErr })}</div>
+  if (!doc) return <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{' '}{tr('Opening…')}</div>
 
   const swatch = (c: RGBA) => `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* barra principal */}
+      {/* main bar */}
       <div className="flex flex-wrap items-center gap-0.5 border-b px-2 py-1">
         {TOOL_DEFS.map((t) => (
           <Button key={t.id} size="icon-sm" variant={tool === t.id ? 'secondary' : 'ghost'} title={`${t.label} (${hint(`tool:${t.id}`)})`} onClick={() => pickTool(t.id)}>
@@ -1237,22 +1238,22 @@ export function SpriteEditor({ asset, project }: PanelProps) {
           onPreview={setPreviewDoc}
         />
         <ViewMenu view={vs} setView={setVs} doc={doc} setGrid={(gr) => hist.commit({ ...doc, grid: gr })} />
-        <Button size="icon-sm" variant="ghost" title={`Desfazer (${hint('undo')})`} disabled={!hist.canUndo} onClick={() => { cancelFloating(); hist.undo() }}><Undo2 /></Button>
-        <Button size="icon-sm" variant="ghost" title={`Refazer (${hint('redo')})`} disabled={!hist.canRedo} onClick={hist.redo}><Redo2 /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Undo ({hint})', { hint: hint('undo') })} disabled={!hist.canUndo} onClick={() => { cancelFloating(); hist.undo() }}><Undo2 /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Redo ({hint})', { hint: hint('redo') })} disabled={!hist.canRedo} onClick={hist.redo}><Redo2 /></Button>
         <span className="mx-1 h-5 border-l" />
-        <Button size="icon-sm" variant={showGrid ? 'secondary' : 'ghost'} title="Grade de pixels" onClick={() => setShowGrid(!showGrid)}><Grid3x3 /></Button>
-        <Button size="icon-sm" variant="ghost" title={`Menos zoom (${hint('zoom_out')})`} onClick={() => zoomBy(-1)}><Minus /></Button>
+        <Button size="icon-sm" variant={showGrid ? 'secondary' : 'ghost'} title={tr('Pixel grid')} onClick={() => setShowGrid(!showGrid)}><Grid3x3 /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Zoom out ({hint})', { hint: hint('zoom_out') })} onClick={() => zoomBy(-1)}><Minus /></Button>
         <span className="w-12 text-center text-xs tabular-nums">{view.z * 100}%</span>
-        <Button size="icon-sm" variant="ghost" title={`Mais zoom (${hint('zoom_in')})`} onClick={() => zoomBy(1)}><Plus /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Zoom in ({hint})', { hint: hint('zoom_in') })} onClick={() => zoomBy(1)}><Plus /></Button>
         <span className="ml-2 text-xs text-muted-foreground tabular-nums">
           {doc.w}×{doc.h}{hover && hover[0] >= 0 && hover[1] >= 0 && hover[0] < doc.w && hover[1] < doc.h ? ` · ${hover[0]}, ${hover[1]}` : ''}
         </span>
         <div className="ml-auto flex items-center gap-1">
-          {hist.dirty && <span className="text-xs text-amber-400">não salvo</span>}
-          <Button size="icon-sm" variant="ghost" onClick={() => setShortcutsOpen(true)} title="Atalhos de teclado (configurar)"><Keyboard /></Button>
+          {hist.dirty && <span className="text-xs text-amber-400">{tr('unsaved')}</span>}
+          <Button size="icon-sm" variant="ghost" onClick={() => setShortcutsOpen(true)} title={tr('Keyboard shortcuts (configure)')}><Keyboard /></Button>
           {shortcutsOpen && <ShortcutsDialog bindings={bindings} onChange={setBindings} onClose={() => setShortcutsOpen(false)} />}
-          <Button size="sm" variant="ghost" onClick={download} title="Baixar como .aseprite"><Download /> .aseprite</Button>
-          <Button size="sm" onClick={save} disabled={!!busy}>{busy ? <Loader2 className="animate-spin" /> : <Save />} Salvar versão</Button>
+          <Button size="sm" variant="ghost" onClick={download} title={tr('Download as .aseprite')}><Download /> .aseprite</Button>
+          <Button size="sm" onClick={save} disabled={!!busy}>{busy ? <Loader2 className="animate-spin" /> : <Save />}{' '}{tr('Save version')}</Button>
         </div>
       </div>
       {floating.current ? (
@@ -1298,18 +1299,18 @@ export function SpriteEditor({ asset, project }: PanelProps) {
           <div className="shrink-0 space-y-2">
             <div className="flex items-center gap-2">
               <div className="relative h-10 w-12">
-                <label className="absolute top-0 left-0 size-7 cursor-pointer rounded border-2 border-white/80 shadow" style={{ background: swatch(fg) }} title="Cor principal (clique esquerdo)">
+                <label className="absolute top-0 left-0 size-7 cursor-pointer rounded border-2 border-white/80 shadow" style={{ background: swatch(fg) }} title={tr('Foreground color (left click)')}>
                   <input type="color" className="invisible" value={rgbaToHex(fg)} onChange={(e) => setFg(hexToRgba(e.target.value, fg[3] || 255))} />
                 </label>
-                <label className="absolute right-0 bottom-0 size-6 cursor-pointer rounded border border-white/40" style={{ background: swatch(bg) }} title="Cor secundária (clique direito)">
+                <label className="absolute right-0 bottom-0 size-6 cursor-pointer rounded border border-white/40" style={{ background: swatch(bg) }} title={tr('Background color (right click)')}>
                   <input type="color" className="invisible" value={rgbaToHex(bg)} onChange={(e) => setBg(hexToRgba(e.target.value, bg[3] || 255))} />
                 </label>
               </div>
-              <Button size="icon-xs" variant="ghost" title="Trocar cores (X)" onClick={() => { setFg(bg); setBg(fg) }}><ArrowLeftRight /></Button>
+              <Button size="icon-xs" variant="ghost" title={tr('Swap colors (X)')} onClick={() => { setFg(bg); setBg(fg) }}><ArrowLeftRight /></Button>
               <span className="font-mono text-[11px] text-muted-foreground">{rgbaToHex(fg)}</span>
             </div>
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-muted-foreground">Alfa</span>
+              <span className="text-muted-foreground">{tr('Alpha')}</span>
               <Slider className="flex-1" min={0} max={255} value={[fg[3]]} onValueChange={(v) => setFg([fg[0], fg[1], fg[2], Array.isArray(v) ? v[0] : (v as number)])} />
               <span className="w-7 text-right tabular-nums">{fg[3]}</span>
             </div>
@@ -1322,7 +1323,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
               projectPalette={projectPalette}
               saveProjectPalette={saveProjectPalette}
             />
-            {opts.ink === 'shading' && <p className="text-[11px] text-muted-foreground">Sombreamento usa a ordem da paleta como rampa.</p>}
+            {opts.ink === 'shading' && <p className="text-[11px] text-muted-foreground">{tr('Shading uses the palette order as the ramp.')}</p>}
           </div>
           <LayersPanel doc={doc} layer={layer} onLayer={setLayer} commit={hist.commit} />
           {curLayer && curLayer.kind !== 'group' && <EffectsPanel doc={doc} layer={curLayer} commit={hist.commit} fg={fg} bg={bg} />}
@@ -1370,7 +1371,7 @@ export function SpriteEditor({ asset, project }: PanelProps) {
   )
 }
 
-// ---------------------------------------------------------------- transformação: geometria
+// ---------------------------------------------------------------- transformation: geometry
 
 const HANDLES: [number, number][] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
 
@@ -1393,7 +1394,7 @@ function floatCorners(f: Floating): [number, number][] {
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([hx, hy]) => handlePos(f, hx, hy))
 }
 
-/** O que há sob o ponteiro: alça (escalar), dentro (mover), perto de um canto por fora (girar). */
+/** What is under the pointer: handle (scale), inside (move), near a corner from the outside (rotate). */
 function hitFloat(f: Floating, p: [number, number], z: number): Omit<FloatDrag, 'start' | 'f0'> | null {
   const tol = 7 / z
   for (const [hx, hy] of HANDLES) {
@@ -1422,7 +1423,7 @@ function dragFloat(f: Floating, d: FloatDrag, p: [number, number], shift: boolea
     f.angle = ((ang % 360) + 360) % 360
     return
   }
-  // escala com o lado oposto parado (no referencial girado da caixa)
+  // scales with the opposite side fixed (in the box's rotated frame)
   const [hw0, hh0] = halfSize(f0)
   const [lx, ly] = rot(p[0] - f0.cx, p[1] - f0.cy, -f0.angle)
   let w = hw0 * 2
@@ -1453,7 +1454,7 @@ function dragFloat(f: Floating, d: FloatDrag, p: [number, number], shift: boolea
   f.cy = f0.cy + dy
 }
 
-/** "Formigas": linha branca com tracejado preto por cima. */
+/** "Marching ants": white line with a black dashed line on top. */
 function drawAnts(g: CanvasRenderingContext2D, segs: [number, number, number, number][], ox: number, oy: number, z: number) {
   g.save()
   g.lineWidth = 1
@@ -1470,7 +1471,7 @@ function drawAnts(g: CanvasRenderingContext2D, segs: [number, number, number, nu
   g.restore()
 }
 
-/** Encaixa um ponto na grade: `up` leva ao último pixel da célula (fim de retângulo); `round` ao canto mais próximo. */
+/** Snaps a point to the grid: `up` goes to the cell's last pixel (end of a rectangle); `round` to the nearest corner. */
 function snapToGrid(p: Pt, g: { x: number; y: number; w: number; h: number }, up: boolean, round = false): Pt {
   const f = (v: number, o: number, s: number) => {
     const k = (v - o) / s

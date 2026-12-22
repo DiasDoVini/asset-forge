@@ -1,6 +1,6 @@
-"""Execução síncrona de um pipeline: resolve entrada, reserva versão, roda, grava asset.json.
+"""Synchronous execution of a pipeline: resolves the input, reserves a version, runs, writes asset.json.
 
-Usado diretamente pela CLI/MCP e, dentro de uma thread, pelo JobManager do servidor.
+Used directly by the CLI/MCP and, inside a thread, by the server's JobManager.
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 from pydantic import ValidationError
 
+from .i18n import tr
 from .assets import AssetVersion, parse_ref
 from .pipeline import Context, Pipeline, PipelineParams, get_registry
 from .project import Project, slugify
@@ -26,7 +27,7 @@ def validate_params(pipeline: Pipeline, params: dict[str, Any] | PipelineParams)
     try:
         return pipeline.Params.model_validate(params or {})
     except ValidationError as e:
-        raise PipelineError(f"parâmetros inválidos para {pipeline.id}:\n{e}") from None
+        raise PipelineError(tr("invalid parameters for {id}:\n{e}", id=pipeline.id, e=e)) from None
 
 
 def resolve_input(project: Project, ref: str | None) -> tuple[AssetVersion | None, Path | None]:
@@ -39,9 +40,9 @@ def resolve_input(project: Project, ref: str | None) -> tuple[AssetVersion | Non
         try:
             f = get_library().get(sid).ref_path(rid)
         except KeyError:
-            raise PipelineError(f"soul não encontrada: {sid}") from None
+            raise PipelineError(tr("soul not found: {sid}", sid=sid)) from None
         if not f.exists():
-            raise PipelineError(f"referência não encontrada: {ref}")
+            raise PipelineError(tr("reference not found: {ref}", ref=ref))
         return None, f
     path = Path(ref)
     if path.suffix and path.exists():
@@ -49,7 +50,7 @@ def resolve_input(project: Project, ref: str | None) -> tuple[AssetVersion | Non
     try:
         parse_ref(ref)
     except ValueError:
-        raise PipelineError(f"input_asset não é arquivo existente nem referência válida: {ref}") from None
+        raise PipelineError(tr("input_asset is neither an existing file nor a valid reference: {ref}", ref=ref)) from None
     try:
         return project.store.get(ref), None
     except FileNotFoundError as e:
@@ -72,8 +73,8 @@ def run_pipeline(
     folder: str | None = None,
     category: str | None = None,
 ) -> AssetVersion:
-    """folder/category: organização do asset de destino. Assets novos derivados de outro herdam
-    pasta e categoria da entrada quando não informadas."""
+    """folder/category: organization of the target asset. New assets derived from another inherit the
+    folder and category of the input when not given."""
     pipeline = get_registry().get(pipeline_id)
     p = validate_params(pipeline, params or {})
     from .content import check_params
@@ -82,9 +83,9 @@ def run_pipeline(
     check_params(project, p.model_dump())
     input_av, input_path = resolve_input(project, p.input_asset)
     if pipeline.requires_input and input_av is None and input_path is None:
-        raise PipelineError(f"{pipeline.id} exige input_asset")
+        raise PipelineError(tr("{id} requires input_asset", id=pipeline.id))
 
-    # destino: slug explícito > mesmo asset da entrada (edições) > novo slug a partir do prompt
+    # target: explicit slug > same asset as the input (edits) > new slug from the prompt
     store = project.store
     if asset:
         slug = slugify(asset)
@@ -102,16 +103,16 @@ def run_pipeline(
     try:
         outputs = pipeline.run(ctx, p)
         ctx.check_cancelled()
-        if check_nsfw(project):  # verificação visual local antes de gravar qualquer coisa
+        if check_nsfw(project):  # local visual check before writing anything
             from .safety import verify_outputs
 
             if on_progress:
-                on_progress(0.97, "verificação de segurança")
+                on_progress(0.97, tr("safety check"))
             verify_outputs([o.path for o in outputs], on_log)
         meta = dict(ctx.meta)
         extra = meta.pop("extra", {})
         if pipeline.same_asset and input_av is not None and slug != input_av.slug:
-            extra.setdefault("base", input_av.ref)  # variação derivada gravada como asset separado
+            extra.setdefault("base", input_av.ref)  # derived variation written as a separate asset
         av = store.finalize(
             slug, version, [(o.path, o.role, o.mime) for o in outputs],
             modality=pipeline.modality, kind=meta.pop("kind", pipeline.kind), pipeline=pipeline.id,
@@ -122,7 +123,7 @@ def run_pipeline(
         )
         _organize(store, slug, version, input_av, folder, category)
         if on_progress:
-            on_progress(1.0, "concluído")
+            on_progress(1.0, tr("done"))
         return av
     except BaseException:
         shutil.rmtree(vdir, ignore_errors=True)

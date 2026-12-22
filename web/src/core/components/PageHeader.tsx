@@ -1,4 +1,4 @@
-// Cabeçalho padrão das páginas de nível superior (Projetos, Jobs, Souls, Instalação, Opções, Workflows).
+// Standard header for top-level pages (Projects, Jobs, Souls, Setup, Options, Workflows).
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
@@ -19,7 +19,7 @@ export function PageHeader({ title, description, actions, className }: {
   )
 }
 
-/** Moldura de conteúdo das páginas de nível superior (rolagem + largura máxima + margens). */
+/** Content frame for top-level pages (scrolling + max width + margins). */
 export function PageBody({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   return (
     <div className="h-full overflow-auto">

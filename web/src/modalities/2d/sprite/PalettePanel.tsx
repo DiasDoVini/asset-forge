@@ -1,6 +1,6 @@
-// Painel de paleta: amostras (esquerdo = cor principal, direito = secundária, Shift = intervalo), editar a cor
-// selecionada, adicionar/remover/mover, ordenar, rampa, extrair do sprite, reduzir, paletas prontas, paleta do projeto
-// e importar/exportar (.gpl, .pal, .hex, .txt, .ase, PNG, .aseprite).
+// Palette panel: swatches (left = foreground color, right = background, Shift = range), edit the selected
+// color, add/remove/move, sort, ramp, extract from the sprite, reduce, preset palettes, project palette
+// and import/export (.gpl, .pal, .hex, .txt, .ase, PNG, .aseprite).
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight, ChevronDown, Minus, Plus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -17,6 +17,7 @@ import { removePaletteColors, replacePalette, setPaletteColor } from './colorOps
 import type { SpriteDoc } from './doc'
 import { exportPalette, PRESETS, readPalette, type PaletteFormat } from './paletteIO'
 import type { RGBA } from './raster'
+import { tr } from '@/core/i18n'
 
 const css = (c: RGBA) => `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`
 
@@ -47,16 +48,16 @@ export function PalettePanel({ doc, commit, fg, setFg, setBg, projectPalette, sa
       try {
         const p = await readPalette(f)
         setPal(p)
-        toast.success(`${p.length} cores de ${f.name}`)
+        toast.success(tr('{count} colors from {name}', { count: p.length, name: f.name }))
       } catch (e) {
-        toast.error(`Não consegui ler a paleta: ${e instanceof Error ? e.message : e}`)
+        toast.error(tr('Couldn\'t read the palette: {message}', { message: e instanceof Error ? e.message : e }))
       }
     }
     inp.click()
   }
   const exportAs = async (fmt: PaletteFormat) => {
-    if (!pal.length) return toast.info('A paleta está vazia')
-    const { blob, filename } = await exportPalette(pal, fmt, 'paleta')
+    if (!pal.length) return toast.info(tr('The palette is empty'))
+    const { blob, filename } = await exportPalette(pal, fmt, tr('palette'))
     downloadBlob(blob, filename)
   }
   const move = (dir: -1 | 1) => {
@@ -68,7 +69,7 @@ export function PalettePanel({ doc, commit, fg, setFg, setBg, projectPalette, sa
     setSel([sel[0] + dir, sel[1] + dir])
   }
   const makeRamp = () => {
-    if (!sel || hi - lo < 2) return toast.info('Selecione um intervalo de 3+ cores (Shift+clique): as pontas viram a rampa')
+    if (!sel || hi - lo < 2) return toast.info(tr('Select a range of 3+ colors (Shift+click): the endpoints become the ramp'))
     const r = ramp(pal[lo], pal[hi], hi - lo + 1)
     setPal([...pal.slice(0, lo), ...r, ...pal.slice(hi + 1)])
   }
@@ -77,29 +78,29 @@ export function PalettePanel({ doc, commit, fg, setFg, setBg, projectPalette, sa
     <div className="space-y-2">
       <div className="flex items-center gap-1">
         <span className="mr-auto text-xs font-medium">
-          Paleta <span className="font-normal text-muted-foreground">({pal.length}{doc.colorMode === 'indexed' ? ', indexado' : doc.colorMode === 'gray' ? ', cinza' : ''})</span>
+          {tr('Palette')}{' '}<span className="font-normal text-muted-foreground">({pal.length}{doc.colorMode === 'indexed' ? tr(', indexed') : doc.colorMode === 'gray' ? tr(', grayscale') : ''})</span>
         </span>
-        <Button size="icon-xs" variant="ghost" title="Adicionar a cor principal" disabled={pal.length >= 256} onClick={() => { setPal([...pal, fg], false); setSel([pal.length, pal.length]) }}><Plus /></Button>
-        <Button size="icon-xs" variant="ghost" title="Remover as selecionadas (no indexado, os pixels vão para a cor mais próxima)" disabled={!sel} onClick={() => {
+        <Button size="icon-xs" variant="ghost" title={tr('Add the foreground color')} disabled={pal.length >= 256} onClick={() => { setPal([...pal, fg], false); setSel([pal.length, pal.length]) }}><Plus /></Button>
+        <Button size="icon-xs" variant="ghost" title={tr('Remove the selected ones (in indexed mode, the pixels go to the nearest color)')} disabled={!sel} onClick={() => {
           commit(removePaletteColors(doc, Array.from({ length: hi - lo + 1 }, (_, i) => lo + i)))
           setSel(null)
         }}><Minus /></Button>
-        <Button size="icon-xs" variant="ghost" title="Mover para a esquerda" disabled={!sel || lo === 0} onClick={() => move(-1)}><ArrowLeft /></Button>
-        <Button size="icon-xs" variant="ghost" title="Mover para a direita" disabled={!sel || hi >= pal.length - 1} onClick={() => move(1)}><ArrowRight /></Button>
+        <Button size="icon-xs" variant="ghost" title={tr('Move left')} disabled={!sel || lo === 0} onClick={() => move(-1)}><ArrowLeft /></Button>
+        <Button size="icon-xs" variant="ghost" title={tr('Move right')} disabled={!sel || hi >= pal.length - 1} onClick={() => move(1)}><ArrowRight /></Button>
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button size="xs" variant="ghost">Mais <ChevronDown /></Button>} />
+          <DropdownMenuTrigger render={<Button size="xs" variant="ghost">{tr('More')}{' '}<ChevronDown /></Button>} />
           <DropdownMenuContent align="end" className="w-64">
-            <DropdownMenuItem onClick={importFile}>Importar paleta… (.gpl .pal .hex .txt .ase PNG .aseprite)</DropdownMenuItem>
+            <DropdownMenuItem onClick={importFile}>{tr('Import palette… (.gpl .pal .hex .txt .ase PNG .aseprite)')}</DropdownMenuItem>
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>Exportar paleta</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger>{tr('Export palette')}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
-                {([['gpl', 'GIMP (.gpl)'], ['pal', 'JASC (.pal)'], ['hex', 'Lospec (.hex)'], ['txt', 'Paint.NET (.txt)'], ['ase', 'Adobe (.ase)'], ['png', 'PNG (1 px por cor)']] as const).map(([f, t]) => (
+                {([['gpl', 'GIMP (.gpl)'], ['pal', 'JASC (.pal)'], ['hex', 'Lospec (.hex)'], ['txt', 'Paint.NET (.txt)'], ['ase', 'Adobe (.ase)'], ['png', tr('PNG (1 px per color)')]] as const).map(([f, t]) => (
                   <DropdownMenuItem key={f} onClick={() => exportAs(f)}>{t}</DropdownMenuItem>
                 ))}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>Paletas prontas</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger>{tr('Preset palettes')}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 {PRESETS.map((p) => (
                   <DropdownMenuItem key={p.name} onClick={() => setPal(p.colors)}>
@@ -110,43 +111,43 @@ export function PalettePanel({ doc, commit, fg, setFg, setBg, projectPalette, sa
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuSeparator />
-            <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">Do sprite</div>
+            <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">{tr('From sprite')}</div>
             <DropdownMenuItem onClick={() => {
               const u = uniqueColors(allCels())
-              if (!u.length) return toast.info('O sprite está vazio')
+              if (!u.length) return toast.info(tr('The sprite is empty'))
               setPal(u, false)
-              toast.success(`${u.length} cores${u.length >= 256 ? ' (limite de 256)' : ''}`)
-            }}>Extrair as cores usadas</DropdownMenuItem>
+              toast.success(tr('{count} colors{count2}', { count: u.length, count2: u.length >= 256 ? tr(' (limit of 256)') : '' }))
+            }}>{tr('Extract the colors used')}</DropdownMenuItem>
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>Reduzir as cores do sprite para…</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger>{tr('Reduce the sprite\'s colors to…')}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 {[4, 8, 16, 32, 64].map((n) => (
-                  <DropdownMenuItem key={n} onClick={() => setPal(reducePalette(allCels(), n), false)}>{n} cores (paleta)</DropdownMenuItem>
+                  <DropdownMenuItem key={n} onClick={() => setPal(reducePalette(allCels(), n), false)}>{tr('{n} colors (palette)', { n })}</DropdownMenuItem>
                 ))}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuSeparator />
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>Ordenar</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger>{tr('Sort')}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
-                {([['hue', 'Por matiz'], ['luma', 'Por brilho'], ['saturation', 'Por saturação']] as [SortKey, string][]).map(([k, t]) => (
+                {([['hue', tr('By hue')], ['luma', tr('By brightness')], ['saturation', tr('By saturation')]] as [SortKey, string][]).map(([k, t]) => (
                   <DropdownMenuItem key={k} onClick={() => setPal(sortPalette(pal, k), false)}>{t}</DropdownMenuItem>
                 ))}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
-            <DropdownMenuItem onClick={makeRamp}>Rampa entre as pontas da seleção</DropdownMenuItem>
+            <DropdownMenuItem onClick={makeRamp}>{tr('Ramp between the selection\'s endpoints')}</DropdownMenuItem>
             <DropdownMenuSeparator />
-            <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">Projeto</div>
-            <DropdownMenuItem disabled={!projectPalette.length} onClick={() => setPal(projectPalette)}>Usar a paleta do projeto ({projectPalette.length})</DropdownMenuItem>
-            <DropdownMenuItem disabled={!pal.length} onClick={() => saveProjectPalette(pal).then(() => toast.success('Paleta salva no estilo do projeto'), (e) => toast.error(String(e)))}>
-              Salvar como paleta do projeto
+            <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">{tr('Project')}</div>
+            <DropdownMenuItem disabled={!projectPalette.length} onClick={() => setPal(projectPalette)}>{tr('Use the project palette ({count})', { count: projectPalette.length })}</DropdownMenuItem>
+            <DropdownMenuItem disabled={!pal.length} onClick={() => saveProjectPalette(pal).then(() => toast.success(tr('Palette saved in the project style')), (e) => toast.error(String(e)))}>
+              {tr('Save as project palette')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
 
       {pal.length === 0 ? (
-        <p className="text-[11px] text-muted-foreground">Sem paleta. Use “Mais” para importar, escolher uma pronta ou extrair do sprite.</p>
+        <p className="text-[11px] text-muted-foreground">{tr('No palette. Use “More” to import one, pick a preset or extract it from the sprite.')}</p>
       ) : (
         <div className="flex flex-wrap gap-0.5">
           {pal.map((c, i) => (
@@ -154,7 +155,7 @@ export function PalettePanel({ doc, commit, fg, setFg, setBg, projectPalette, sa
               key={i}
               className={cn('relative size-5 rounded-sm border border-black/40', i >= lo && i <= hi && 'ring-2 ring-primary ring-offset-1 ring-offset-background')}
               style={{ background: c[3] ? css(c) : 'repeating-conic-gradient(#555 0 25%, #333 0 50%) 0 0 / 8px 8px' }}
-              title={`${i}: ${hex(c)} — esquerdo: principal, direito: secundária, Shift: intervalo`}
+              title={tr('{i}: {hex} — left: foreground, right: background, Shift: range', { i, hex: hex(c) })}
               onClick={(e) => {
                 if (e.shiftKey && sel) setSel([sel[0], i])
                 else {
@@ -182,7 +183,7 @@ export function PalettePanel({ doc, commit, fg, setFg, setBg, projectPalette, sa
               const c = parseHex(e.target.value)
               if (c) commit(setPaletteColor(doc, sel[1], [c[0], c[1], c[2], cur[3]]))
             }}
-            title={doc.colorMode === 'indexed' ? 'Mudar a cor (os pixels desta cor mudam junto)' : 'Mudar a cor'}
+            title={doc.colorMode === 'indexed' ? tr('Change the color (the pixels of this color change too)') : tr('Change the color')}
           />
           <Input
             key={hex(cur)}

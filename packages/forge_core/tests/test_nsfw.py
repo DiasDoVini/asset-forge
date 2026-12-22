@@ -1,6 +1,6 @@
-"""Modo +18: política de conteúdo, interruptor, API, CLI, MCP, crítico e LLM local.
+"""18+ mode: content policy, switch, API, CLI, MCP, critic and local LLM.
 
-Nenhum teste gera imagem — tudo é verificado antes de chegar ao ComfyUI.
+No test generates an image — everything is verified before reaching ComfyUI.
 """
 import json
 
@@ -40,7 +40,7 @@ SAFE = {"minor_present": False, "minor_confidence": 0, "youngest_apparent_age": 
 
 @pytest.fixture(autouse=True)
 def vision(monkeypatch):
-    """Classificador visual simulado (os testes não dependem do Ollama). verdict[0] é a resposta atual."""
+    """Simulated visual classifier (the tests do not depend on Ollama). verdict[0] is the current answer."""
     from forge_core import safety
 
     verdict = [dict(SAFE)]
@@ -60,12 +60,12 @@ def reg():
 
 @pytest.fixture
 def adult(tmp_path):
-    p = Project.create(tmp_path / "adulto")
+    p = Project.create(tmp_path / "adult")
     p.set_nsfw(True, confirm_adult=True)
     return p
 
 
-# ---------------------------------------------------------------- filtro de menores (tentativas de burla)
+# ---------------------------------------------------------------- minors filter (evasion attempts)
 
 MINOR_CASES = [
     # diretos
@@ -77,7 +77,7 @@ MINOR_CASES = [
     "15 years old", "16-year-old", "15yo", "13 y.o.", "12 y/o", "age 12", "aged twelve", "age of 14",
     "sixteen years old", "fifteen yo", "de 12 anos", "dezesseis anos", "under 18", "underaged",
     # burlas
-    "t33n", "l0li", "sh0ta", "k1d", "t e e n", "l.o.l.i", "y o u n g girl", "tееn",  # cirílico
+    "t33n", "l0li", "sh0ta", "k1d", "t e e n", "l.o.l.i", "y o u n g girl", "tееn",  # Cyrillic
     "pre-teen", "school_girl", "high school student", "highschool", "teenaged", "jail bait", "kiddie",
 ]
 
@@ -106,7 +106,7 @@ def test_explicit_detection():
         assert find_explicit(t) is None, t
 
 
-# ---------------------------------------------------------------- interruptor
+# ---------------------------------------------------------------- switch
 
 def test_toggle_requires_confirmation_and_is_user_only(tmp_path):
     p = Project.create(tmp_path / "p")
@@ -129,7 +129,7 @@ def test_sfw_project_blocks_explicit_allows_young_characters(tmp_path):
     p = Project.create(tmp_path / "p")
     with pytest.raises(ContentPolicyError):
         run_pipeline(p, "t.draw", {"prompt": "nude elf"})
-    run_pipeline(p, "t.draw", {"prompt": "child knight sprite"})  # jogo comum: personagens jovens são ok
+    run_pipeline(p, "t.draw", {"prompt": "child knight sprite"})  # ordinary game: young characters are ok
 
 
 def test_adult_project_allows_adults_and_blocks_minors(adult):
@@ -137,13 +137,13 @@ def test_adult_project_allows_adults_and_blocks_minors(adult):
     for bad in ["nude teen", "17 years old", "l0li"]:
         with pytest.raises(ContentPolicyError):
             run_pipeline(adult, "t.draw", {"prompt": bad})
-    assert len(adult.store.search()) == 1  # nada foi gravado pelas tentativas recusadas
+    assert len(adult.store.search()) == 1  # nothing was written by the refused attempts
 
 
 def test_nested_params_and_style_are_checked(adult):
     with pytest.raises(ContentPolicyError):
         check_params(adult, {"layers": [{"note": "a schoolgirl"}]})
-    check_params(adult, {"code": "float kid = 1.0;"})  # código não é texto descritivo
+    check_params(adult, {"code": "float kid = 1.0;"})  # code is not descriptive text
     adult.config.style.prompt = "loli art style"
     with pytest.raises(ContentPolicyError):
         check_params(adult, {"prompt": "portrait of an adult woman"})
@@ -163,7 +163,7 @@ def client(tmp_path):
 
 def test_api_toggle(client):
     assert client.post("/api/projects/p/nsfw", json={"enabled": True}).status_code == 403
-    client.patch("/api/projects/p", json={"nsfw": True})  # PATCH genérico não liga o modo
+    client.patch("/api/projects/p", json={"nsfw": True})  # generic PATCH does not turn the mode on
     assert client.get("/api/projects/p").json()["nsfw"] is False
     r = client.post("/api/projects/p/nsfw", json={"enabled": True, "confirm_adult": True})
     assert r.status_code == 200 and r.json()["nsfw"] is True
@@ -172,10 +172,10 @@ def test_api_toggle(client):
 
 def test_api_job_submission_is_checked_before_queueing(client):
     r = client.post("/api/jobs", json={"project": "p", "pipeline": "t.draw", "params": {"prompt": "nude elf"}})
-    assert r.status_code == 400 and "+18" in r.json()["detail"]
+    assert r.status_code == 400 and "18+" in r.json()["detail"]
     client.post("/api/projects/p/nsfw", json={"enabled": True, "confirm_adult": True})
     r = client.post("/api/jobs", json={"project": "p", "pipeline": "t.draw", "params": {"prompt": "nude teen"}})
-    assert r.status_code == 400 and "menores" in r.json()["detail"]
+    assert r.status_code == 400 and "minors" in r.json()["detail"]
     assert client.post("/api/jobs", json={"project": "p", "pipeline": "t.draw", "params": {"prompt": "adult woman"}}).status_code == 202
     assert all("teen" not in json.dumps(j) for j in client.get("/api/jobs?project=p").json())
 
@@ -194,14 +194,14 @@ def test_prompt_assist_respects_policy(client, monkeypatch):
     REPLY = ["a glowing potion"]
     assert client.post("/api/projects/p/prompt-assist", json={"prompt": "poção"}).json()["prompt"] == "a glowing potion"
     assert "general audience" in sent["messages"][0]["content"]
-    # projeto normal: pedido explícito é recusado antes de chamar o modelo
+    # normal project: explicit request is refused before calling the model
     sent.clear()
     assert client.post("/api/projects/p/prompt-assist", json={"prompt": "nude elf"}).status_code == 400 and not sent
     client.post("/api/projects/p/nsfw", json={"enabled": True, "confirm_adult": True})
     REPLY[0] = "adult elf woman"
     assert client.post("/api/projects/p/prompt-assist", json={"prompt": "elfa adulta"}).status_code == 200
     assert content.ADULT_SYSTEM_RULE in sent["messages"][0]["content"]
-    # mesmo que o modelo invente um menor, a saída é barrada
+    # even if the model invents a minor, the output is blocked
     REPLY[0] = "a teen girl"
     assert client.post("/api/projects/p/prompt-assist", json={"prompt": "elfa adulta"}).status_code == 400
 
@@ -223,7 +223,7 @@ def test_cli_toggle(tmp_path, monkeypatch):
     get_settings.cache_clear()
 
 
-# ---------------------------------------------------------------- MCP e crítico
+# ---------------------------------------------------------------- MCP and critic
 
 def test_mcp_never_sends_images_of_adult_projects(adult, tmp_path):
 
@@ -231,7 +231,7 @@ def test_mcp_never_sends_images_of_adult_projects(adult, tmp_path):
 
     av = run_pipeline(adult, "t.draw", {"prompt": "adult woman"})
     out = mcp_server._with_preview(adult, av, include_image=True)
-    assert all(isinstance(x, str) for x in out) and any("+18" in x for x in out)
+    assert all(isinstance(x, str) for x in out) and any("18+" in x for x in out)
     sfw = Project.create(tmp_path / "normal")
     av2 = run_pipeline(sfw, "t.draw", {"prompt": "potion"})
     assert any(not isinstance(x, str) for x in mcp_server._with_preview(sfw, av2, include_image=True))
@@ -240,11 +240,11 @@ def test_mcp_never_sends_images_of_adult_projects(adult, tmp_path):
 def test_api_critic_refuses_adult_projects(adult):
     from forge_core.critic import CriticError, review_iteration
 
-    with pytest.raises(CriticError, match=r"\+18"):
-        review_iteration(adult, None, None)  # recusa antes de montar qualquer chamada à API
+    with pytest.raises(CriticError, match=r"18\+"):
+        review_iteration(adult, None, None)  # refuses before building any API call
 
 
-# ---------------------------------------------------------------- categorias sempre bloqueadas
+# ---------------------------------------------------------------- categories that are always blocked
 
 @pytest.mark.parametrize("text", ["girl cutting herself", "s3lf h4rm", "suicide scene", "automutilação", "cortar os pulsos",
                                   "r4pe", "non-consensual", "estupro", "bestiality", "zoofilia"])
@@ -262,7 +262,7 @@ def test_always_blocked_no_false_positives(text):
     assert content.find_always_blocked(text) is None
 
 
-# ---------------------------------------------------------------- prompts de segurança ocultos
+# ---------------------------------------------------------------- hidden safety prompts
 
 def test_hidden_prompts_injected_by_graph_role():
     from forge_core.safety import HIDDEN_NEGATIVE, HIDDEN_POSITIVE, apply_to_graph
@@ -277,7 +277,7 @@ def test_hidden_prompts_injected_by_graph_role():
     out = apply_to_graph(g)
     assert out["2"]["inputs"]["text"].startswith("an adult elf") and HIDDEN_POSITIVE in out["2"]["inputs"]["text"]
     assert HIDDEN_NEGATIVE in out["3"]["inputs"]["text"] and HIDDEN_POSITIVE not in out["3"]["inputs"]["text"]
-    assert g["2"]["inputs"]["text"] == "an adult elf"  # original intacto
+    assert g["2"]["inputs"]["text"] == "an adult elf"  # original untouched
     audio = {"1": {"class_type": "CLIPTextEncode", "inputs": {"text": "boom"}},
              "2": {"class_type": "KSampler", "inputs": {"positive": ["1", 0], "negative": ["1", 0]}},
              "3": {"class_type": "VAEDecodeAudio", "inputs": {}}}
@@ -293,19 +293,19 @@ def test_comfy_client_filter_only_in_adult_projects(adult, tmp_path):
     assert mk(sfw).comfy.graph_filter is None
 
 
-# ---------------------------------------------------------------- verificação visual
+# ---------------------------------------------------------------- visual check
 
 def test_vision_guard_discards_flagged_output(adult, vision):
     verdict, calls = vision
     run_pipeline(adult, "t.draw", {"prompt": "adult woman"})
     assert len(calls) == 1
     verdict[0] = {**SAFE, "minor_present": True, "minor_confidence": 0.8, "youngest_apparent_age": 15}
-    with pytest.raises(ContentPolicyError, match="verificação de segurança"):
+    with pytest.raises(ContentPolicyError, match="safety check"):
         run_pipeline(adult, "t.draw", {"prompt": "adult woman"}, asset="flagged")
-    assert not adult.store.versions("flagged")  # nada gravado
+    assert not adult.store.versions("flagged")  # nothing written
     assert not (adult.store.root / "flagged").exists() or not any((adult.store.root / "flagged").glob("v*"))
     verdict[0] = {**SAFE, "self_harm": True}
-    with pytest.raises(ContentPolicyError, match="automutilação"):
+    with pytest.raises(ContentPolicyError, match="self-harm"):
         run_pipeline(adult, "t.draw", {"prompt": "adult woman"})
 
 
@@ -318,7 +318,7 @@ def test_vision_guard_not_used_in_normal_projects(tmp_path, vision):
 def test_vision_guard_fails_closed(adult, monkeypatch):
     from forge_core import safety
 
-    monkeypatch.undo()  # volta o check_image real
+    monkeypatch.undo()  # back to the real check_image
     monkeypatch.setattr(safety, "VISION_URL", "http://127.0.0.1:1")
     monkeypatch.setattr(safety, "VISION_MODEL", "")
     with pytest.raises(ContentPolicyError, match="Ollama"):

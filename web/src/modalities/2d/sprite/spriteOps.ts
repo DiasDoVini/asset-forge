@@ -1,4 +1,4 @@
-// Operações no sprite inteiro que usam as transformações de imagem (escalar, espelhar, girar 90°).
+// Whole-sprite operations that use the image transformations (scale, flip, rotate 90°).
 import { mapCels, type SpriteDoc } from './doc'
 import { flip, resizeNearest, rotate90 } from './transform'
 

@@ -35,7 +35,7 @@ def test_import_mesh_formats_become_glb(project, tmp_path, ext):
 
 def test_import_empty_mesh_rejected(project, tmp_path):
     p = tmp_path / "empty.obj"
-    p.write_text("# nada\n")
+    p.write_text("# nothing\n")
     with pytest.raises(ValueError):
         project.store.import_file(p)
     assert not (project.store.root / "empty").exists()

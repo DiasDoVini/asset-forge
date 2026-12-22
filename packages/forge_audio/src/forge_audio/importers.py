@@ -1,7 +1,7 @@
-"""Importador de áudio: WAV, FLAC, OGG, MP3, Opus e AIFF.
+"""Audio importer: WAV, FLAC, OGG, MP3, Opus and AIFF.
 
-Grava o mesmo que os pipelines de áudio: audio.wav (24 bits, primary), waveform.png, spectrogram.png e as
-estatísticas (duração, pico, LUFS) em extra.audio. O arquivo original fica como fonte.
+Writes the same thing as the audio pipelines: audio.wav (24-bit, primary), waveform.png, spectrogram.png and the
+statistics (duration, peak, LUFS) in extra.audio. The original file is kept as the source.
 """
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import shutil
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from forge_core.i18n import tr
 from forge_core import ImportContext, Importer, OutputFile
 
 from . import dsp, visuals
@@ -17,17 +18,17 @@ from . import dsp, visuals
 class AudioOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: str | None = Field(None, description="sfx | music (padrão: música se tiver 20 s ou mais)")
-    normalize_lufs: float | None = Field(None, ge=-40, le=-5, description="normaliza a loudness (ex.: -16)")
-    trim_silence: bool = Field(False, description="corta o silêncio do começo e do fim")
-    mono: bool = Field(False, description="mistura para mono")
-    sample_rate: int | None = Field(None, ge=8000, le=192000, description="reamostra")
+    kind: str | None = Field(None, description="sfx | music (default: music if 20 s or longer)")
+    normalize_lufs: float | None = Field(None, ge=-40, le=-5, description="normalizes the loudness (e.g. -16)")
+    trim_silence: bool = Field(False, description="trims the silence at the start and end")
+    mono: bool = Field(False, description="mixes down to mono")
+    sample_rate: int | None = Field(None, ge=8000, le=192000, description="Resample")
 
 
 class AudioImporter(Importer):
     id = "audio.import"
-    title = "Áudio (WAV, FLAC, OGG, MP3, Opus, AIFF)"
-    description = "Decodifica, gera forma de onda e espectrograma e guarda como WAV 24 bits; o original fica como fonte."
+    title = "Audio (WAV, FLAC, OGG, MP3, Opus, AIFF)"
+    description = "Decodes, generates the waveform and spectrogram and saves as 24-bit WAV; the original is kept as the source."
     exts = {".wav", ".flac", ".ogg", ".mp3", ".opus", ".aiff", ".aif"}
     kind = "sfx"
     Options = AudioOptions
@@ -37,9 +38,9 @@ class AudioImporter(Importer):
         try:
             a = dsp.load(ctx.src)
         except Exception as e:
-            raise ValueError(f"não consegui decodificar o áudio ({ctx.src.suffix}): {e}") from e
+            raise ValueError(tr("could not decode the audio ({suffix}): {e}", suffix=ctx.src.suffix, e=e)) from e
         if a.frames == 0:
-            raise ValueError("o áudio está vazio")
+            raise ValueError(tr("the audio is empty"))
         if o.trim_silence:
             a = dsp.trim_silence(a)
         if o.mono:

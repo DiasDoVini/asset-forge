@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { useConfirm } from '../components/ConfirmDialog'
 import { PageHeader } from '../components/PageHeader'
 import { EmptyState, ErrorState, LoadingState } from '../components/PageState'
+import { tr } from '@/core/i18n'
 
 export function SoulStatus({ soul }: { soul: Soul }) {
   if (soul.progress)
@@ -26,8 +27,8 @@ export function SoulStatus({ soul }: { soul: Soul }) {
         <span className="text-xs text-muted-foreground">{soul.progress.message}</span>
       </div>
     )
-  if (soul.status === 'error') return <span className="text-xs text-destructive">erro: {soul.error}</span>
-  return <span className="text-xs text-muted-foreground">{soul.count} referências · {Object.keys(soul.categories).length} categorias</span>
+  if (soul.status === 'error') return <span className="text-xs text-destructive">{tr('error:')}{' '}{soul.error}</span>
+  return <span className="text-xs text-muted-foreground">{tr('{count} references · {count2} categories', { count: soul.count, count2: Object.keys(soul.categories).length })}</span>
 }
 
 function CreateSoulDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
@@ -56,26 +57,25 @@ function CreateSoulDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Nova Creator Soul</DialogTitle>
+          <DialogTitle>{tr('New Creator Soul')}</DialogTitle>
           <DialogDescription>
-            Aponte uma pasta de imagens de referência. Um catálogo (CATALOG.md/CSV com nomes) na pasta é detectado sozinho
-            e melhora muito a busca. A construção roda em segundo plano.
+            {tr('Point to a folder of reference images. A catalog (CATALOG.md/CSV with names) in the folder is detected automatically and greatly improves search. Building runs in the background.')}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
-          <div className="grid gap-1.5"><Label>Nome</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Terraria" /></div>
-          <div className="grid gap-1.5"><Label>Pasta</Label><Input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="C:\…\VanillaImages" /></div>
+          <div className="grid gap-1.5"><Label>{tr('Name')}</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('Terraria')} /></div>
+          <div className="grid gap-1.5"><Label>{tr('Folder')}</Label><Input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={tr('C:\\…\\VanillaImages')} /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-1.5"><Label>Incluir <span className="font-normal text-muted-foreground">(globs)</span></Label><Input value={include} onChange={(e) => setInclude(e.target.value)} placeholder="Item_*, NPC_*" /></div>
-            <div className="grid gap-1.5"><Label>Excluir</Label><Input value={exclude} onChange={(e) => setExclude(e.target.value)} placeholder="UI/*, Gore_*" /></div>
+            <div className="grid gap-1.5"><Label>{tr('Include')}{' '}<span className="font-normal text-muted-foreground">(globs)</span></Label><Input value={include} onChange={(e) => setInclude(e.target.value)} placeholder={tr('Item_*, NPC_*')} /></div>
+            <div className="grid gap-1.5"><Label>{tr('Exclude')}</Label><Input value={exclude} onChange={(e) => setExclude(e.target.value)} placeholder={tr('UI/*, Gore_*')} /></div>
           </div>
-          <div className="grid gap-1.5"><Label>Origem / licença</Label><Input value={license} onChange={(e) => setLicense(e.target.value)} placeholder="ex.: Terraria © Re-Logic — uso pessoal/mods" /></div>
-          <Label className="flex items-center gap-2 font-normal"><Switch checked={describe} onCheckedChange={setDescribe} /> Descrever o estilo com o modelo de visão local (Ollama)</Label>
+          <div className="grid gap-1.5"><Label>{tr('Source / license')}</Label><Input value={license} onChange={(e) => setLicense(e.target.value)} placeholder={tr('e.g. Terraria © Re-Logic — personal use/mods')} /></div>
+          <Label className="flex items-center gap-2 font-normal"><Switch checked={describe} onCheckedChange={setDescribe} />{' '}{tr('Describe the style with the local vision model (Ollama)')}</Label>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>{tr('Cancel')}</Button>
           <Button disabled={!name.trim() || !folder.trim() || m.isPending} onClick={() => m.mutate()}>
-            {m.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />} Criar
+            {m.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}{' '}{tr('Create')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -96,7 +96,7 @@ export function SoulsPage() {
       if (!f) return
       try {
         const s = await api.importSoul(f)
-        toast.success(`Soul importada: ${s.name}`)
+        toast.success(tr('Imported Soul: {name}', { name: s.name }))
         qc.invalidateQueries({ queryKey: ['souls'] })
       } catch (e) {
         toast.error(String(e))
@@ -109,18 +109,18 @@ export function SoulsPage() {
     <div className="mx-auto w-full max-w-6xl space-y-6 p-4 md:p-6">
       <PageHeader
         className="mb-0"
-        title="Creator Souls"
-        description="Coleções de referência que dão a um projeto o estilo de outra obra: paleta, tamanho de pixel, contorno e referências buscadas automaticamente para cada prompt. Anexe na aba Estilo do projeto."
+        title={tr('Creator Souls')}
+        description={tr('Reference collections that give a project the style of another work: palette, pixel size, outline and references fetched automatically for each prompt. Attach in the project\'s Style tab.')}
         actions={<>
-          <Button variant="outline" onClick={importSoul}><Upload /> Importar .soul</Button>
-          <Button onClick={() => setCreating(true)}><Plus /> Nova Soul</Button>
+          <Button variant="outline" onClick={importSoul}><Upload />{' '}{tr('Import .soul')}</Button>
+          <Button onClick={() => setCreating(true)}><Plus />{' '}{tr('New Soul')}</Button>
         </>}
       />
       {q.isLoading && <LoadingState />}
       {q.isError && <ErrorState error={q.error} retry={() => q.refetch()} />}
       {q.data?.length === 0 && (
-        <EmptyState icon={<Sparkles />} title="Nenhuma Soul ainda" description="Crie uma a partir de uma pasta de referências ou importe um arquivo .soul."
-          action={<Button onClick={() => setCreating(true)}><Plus /> Nova Soul</Button>} />
+        <EmptyState icon={<Sparkles />} title={tr('No Souls yet')} description={tr('Create one from a reference folder or import a .soul file.')}
+          action={<Button onClick={() => setCreating(true)}><Plus />{' '}{tr('New Soul')}</Button>} />
       )}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
         {(q.data ?? []).map((s) => (
@@ -130,12 +130,12 @@ export function SoulsPage() {
                 : <Sparkles className="size-8 text-muted-foreground" />}
             </div>
             <div className="space-y-1 p-3">
-              <div className="flex items-center gap-2 font-medium">{s.name} {s.nsfw && <Badge variant="destructive">+18</Badge>}</div>
+              <div className="flex items-center gap-2 font-medium">{s.name} {s.nsfw && <Badge variant="destructive">{tr('18+')}</Badge>}</div>
               <SoulStatus soul={s} />
             </div>
           </Link>
         ))}
-        {q.data?.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma Soul ainda — crie a partir de uma pasta de referências.</p>}
+        {q.data?.length === 0 && <p className="text-sm text-muted-foreground">{tr('No Souls yet — create one from a reference folder.')}</p>}
       </div>
       <CreateSoulDialog open={creating} onOpenChange={setCreating} />
     </div>
@@ -150,7 +150,7 @@ function RefCard({ soul, r, pinned, onPin }: { soul: string; r: SoulRef; pinned:
         <img src={`/api/souls/${soul}/refs/${r.id}.png`} alt={r.name} loading="lazy" className="max-h-[85%] max-w-[85%]" style={{ imageRendering: 'pixelated' }} />
       </div>
       <div className="truncate px-1.5 py-1 text-xs">{r.name || r.stem}<span className="text-muted-foreground"> · {r.category}</span></div>
-      <button onClick={onPin} className={cn('absolute top-1 right-1 rounded bg-black/70 p-1', pinned ? 'text-amber-400' : 'hidden group-hover:block')} title={pinned ? 'desafixar' : 'fixar como referência de estilo'}>
+      <button onClick={onPin} className={cn('absolute top-1 right-1 rounded bg-black/70 p-1', pinned ? 'text-amber-400' : 'hidden group-hover:block')} title={pinned ? tr('unpin') : tr('pin as style reference')}>
         {pinned ? <Pin className="size-3.5" /> : <PinOff className="size-3.5" />}
       </button>
     </div>
@@ -173,26 +173,26 @@ export function SoulDetailPage() {
     onError: (e) => toast.error(String(e)),
   })
   const d = s.data
-  if (s.isError) return <ErrorState error={s.error} back={{ to: '/souls', label: 'Creator Souls' }} retry={() => s.refetch()} />
+  if (s.isError) return <ErrorState error={s.error} back={{ to: '/souls', label: tr('Creator Souls') }} retry={() => s.refetch()} />
   if (!d) return <LoadingState />
   const pinned = new Set(d.pinned)
   const togglePin = (id: string) => patch.mutate({ pinned: pinned.has(id) ? d.pinned.filter((x) => x !== id) : [...d.pinned, id] })
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6">
       <div className="flex flex-wrap items-start gap-3">
-        <Button size="icon-sm" variant="ghost" aria-label="Voltar às Souls" title="Voltar às Souls" onClick={() => nav('/souls')}><ArrowLeft /></Button>
+        <Button size="icon-sm" variant="ghost" aria-label={tr('Back to Souls')} title={tr('Back to Souls')} onClick={() => nav('/souls')}><ArrowLeft /></Button>
         <div className="min-w-0">
-          <h1 className="flex items-center gap-2 text-xl font-semibold">{d.name} {d.nsfw && <Badge variant="destructive">+18</Badge>}</h1>
+          <h1 className="flex items-center gap-2 text-xl font-semibold">{d.name} {d.nsfw && <Badge variant="destructive">{tr('18+')}</Badge>}</h1>
           <p className="text-sm text-muted-foreground">{d.description || d.source?.folder}</p>
-          {d.license && <p className="text-xs text-muted-foreground">Origem: {d.license}</p>}
+          {d.license && <p className="text-xs text-muted-foreground">{tr('Source: {license}', { license: d.license })}</p>}
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" disabled={!!d.progress} onClick={() => api.rebuildSoul(sid).then(() => qc.invalidateQueries({ queryKey: ['soul', sid] }))}><RefreshCw /> Reconstruir</Button>
-          <Button variant="outline" size="sm" disabled={!!d.progress} title="legenda com o modelo de visão as referências sem nome no catálogo"
-            onClick={() => api.captionSoul(sid).then(() => qc.invalidateQueries({ queryKey: ['soul', sid] }))}><Sparkles /> Legendar sem nome</Button>
-          <Button variant="outline" size="sm" render={<a href={`/api/souls/${sid}/export`} download />}><Download /> Exportar .soul</Button>
+          <Button variant="outline" size="sm" disabled={!!d.progress} onClick={() => api.rebuildSoul(sid).then(() => qc.invalidateQueries({ queryKey: ['soul', sid] }))}><RefreshCw />{' '}{tr('Rebuild')}</Button>
+          <Button variant="outline" size="sm" disabled={!!d.progress} title={tr('caption references without a name in the catalog using the vision model')}
+            onClick={() => api.captionSoul(sid).then(() => qc.invalidateQueries({ queryKey: ['soul', sid] }))}><Sparkles />{' '}{tr('Caption unnamed')}</Button>
+          <Button variant="outline" size="sm" render={<a href={`/api/souls/${sid}/export`} download />}><Download />{' '}{tr('Export .soul')}</Button>
           <Button variant="outline" size="sm" onClick={async () => {
-            if (!(await ask({ title: `Mover “${d.name}” para a lixeira?`, description: 'A Soul será desanexada dos projetos.', confirmLabel: 'Mover para a lixeira', destructive: true }))) return
+            if (!(await ask({ title: tr('Move “{name}” to the trash?', { name: d.name }), description: tr('The Soul will be detached from the projects.'), confirmLabel: tr('Move to trash'), destructive: true }))) return
             await api.deleteSoul(sid)
             qc.invalidateQueries({ queryKey: ['souls'] })
             nav('/souls')
@@ -206,53 +206,53 @@ export function SoulDetailPage() {
           <div className="flex flex-wrap gap-2">
             <div className="relative min-w-60 flex-1">
               <Search className="absolute top-2 left-2 size-4 text-muted-foreground" />
-              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="teste a busca: “espada de fogo”, “slime azul”, “chefe olho”…" className="pl-8" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr('try the search: “fire sword”, “blue slime”, “eye boss”…')} className="pl-8" />
             </div>
             <select value={cat} onChange={(e) => setCat(e.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm">
-              <option value="">Todas as categorias</option>
+              <option value="">{tr('All categories')}</option>
               {Object.entries(d.categories).map(([c, n]) => <option key={c} value={c}>{c} ({n})</option>)}
             </select>
           </div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-2">
             {(refs.data ?? []).map((r) => <RefCard key={r.id} soul={sid} r={r} pinned={pinned.has(r.id)} onPin={() => togglePin(r.id)} />)}
           </div>
-          {refs.data?.length === 0 && <p className="text-sm text-muted-foreground">Nada encontrado.</p>}
+          {refs.data?.length === 0 && <p className="text-sm text-muted-foreground">{tr('Nothing found.')}</p>}
         </div>
 
         <aside className="space-y-5">
-          {d.has_cover && <img src={`/api/souls/${sid}/cover.png?v=${d.version}`} alt="capa" className="w-full rounded-md" style={{ imageRendering: 'pixelated' }} />}
+          {d.has_cover && <img src={`/api/souls/${sid}/cover.png?v=${d.version}`} alt={tr('cover')} className="w-full rounded-md" style={{ imageRendering: 'pixelated' }} />}
           <section className="grid gap-1.5">
-            <Label>Prompt de estilo <span className="font-normal text-muted-foreground">(anexado aos prompts dos projetos)</span></Label>
+            <Label>{tr('Style prompt')}{' '}<span className="font-normal text-muted-foreground">{tr('(attached to project prompts)')}</span></Label>
             <Textarea rows={5} value={style ?? d.style.prompt} onChange={(e) => setStyle(e.target.value)} />
             {style !== null && style !== d.style.prompt && (
-              <Button size="sm" onClick={() => patch.mutate({ style: { prompt: style } }, { onSuccess: () => setStyle(null) })}>Salvar estilo</Button>
+              <Button size="sm" onClick={() => patch.mutate({ style: { prompt: style } }, { onSuccess: () => setStyle(null) })}>{tr('Save style')}</Button>
             )}
           </section>
           {d.loras.length > 0 && (
             <section className="space-y-1.5 text-xs">
-              <h3 className="text-sm font-medium">LoRAs treinadas</h3>
+              <h3 className="text-sm font-medium">{tr('Trained LoRAs')}</h3>
               {d.loras.map((l) => (
                 <div key={l.name} className="rounded border p-2">
                   <div className="font-medium">{l.name} <span className="font-normal text-muted-foreground">· {l.categories.join(', ')}</span></div>
                   <div className="truncate font-mono text-xs text-muted-foreground" title={l.file}>{l.file}</div>
-                  <div className="text-muted-foreground">{l.base} · grade {l.cell_px}px{l.guide ? ' · guia de silhueta' : ''}</div>
+                  <div className="text-muted-foreground">{tr('{base} · grid {cell_px}px{guide}', { base: l.base, cell_px: l.cell_px, guide: l.guide ? tr(' · silhouette guide') : '' })}</div>
                 </div>
               ))}
-              <p className="text-muted-foreground">“Gerar com Soul” usa a LoRA da categoria automaticamente (estratégia auto).</p>
+              <p className="text-muted-foreground">{tr('“Generate with Soul” uses the category\'s LoRA automatically (auto strategy).')}</p>
             </section>
           )}
           <section className="space-y-1.5 text-xs">
-            <h3 className="text-sm font-medium">DNA visual</h3>
+            <h3 className="text-sm font-medium">{tr('Visual DNA')}</h3>
             {d.pixel.is_pixel_art ? (
-              <p>Pixel art · escala {d.pixel.scale}x · ~{d.pixel.art_size}px · ~{d.pixel.colors} cores/sprite{d.pixel.outline && <> · contorno <span className="inline-block size-3 rounded-sm border align-middle" style={{ background: d.pixel.outline }} /> {d.pixel.outline}</>}</p>
-            ) : <p>Não é pixel art.</p>}
+              <p>{tr('Pixel art · scale {scale}x · ~{art_size}px · ~{colors} colors/sprite', { scale: d.pixel.scale, art_size: d.pixel.art_size, colors: d.pixel.colors })}{d.pixel.outline && <>{' '}{tr('· outline')}{' '}<span className="inline-block size-3 rounded-sm border align-middle" style={{ background: d.pixel.outline }} /> {d.pixel.outline}</>}</p>
+            ) : <p>{tr('Not pixel art.')}</p>}
             <div className="flex flex-wrap gap-0.5">
               {d.palette.map((c) => <span key={c} className="size-4 rounded-sm border" style={{ background: c }} title={c} />)}
             </div>
             <table className="mt-2 w-full">
               <tbody>
                 {Object.entries(d.pixel.sizes).slice(0, 12).map(([c, v]) => (
-                  <tr key={c}><td className="text-muted-foreground">{c}</td><td className="text-right font-mono">{v.p10}–{v.median}–{v.p90}px</td></tr>
+                  <tr key={c}><td className="text-muted-foreground">{c}</td><td className="text-right font-mono">{tr('{p10}–{median}–{p90}px', { p10: v.p10, median: v.median, p90: v.p90 })}</td></tr>
                 ))}
               </tbody>
             </table>

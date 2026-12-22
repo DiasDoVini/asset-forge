@@ -1,4 +1,4 @@
-// Utilitários de cor e de buffers RGBA do tamanho do canvas (cels do documento). O desenho fica em paint.ts.
+// Color utilities and RGBA buffers the size of the canvas (document cels). Drawing lives in paint.ts.
 
 export type RGBA = [number, number, number, number]
 
@@ -9,7 +9,7 @@ export function hexToRgba(hex: string, alpha = 255): RGBA {
 
 export const rgbaToHex = ([r, g, b]: RGBA) => `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`
 
-/** Desloca o conteúdo (o que sai do canvas é perdido, como mover o cel no Aseprite). */
+/** Shifts the content (whatever leaves the canvas is lost, like moving the cel in Aseprite). */
 export function shifted(src: Uint8ClampedArray, w: number, h: number, dx: number, dy: number): Uint8ClampedArray {
   const out = new Uint8ClampedArray(src.length)
   for (let y = 0; y < h; y++) {
@@ -29,7 +29,7 @@ export function shifted(src: Uint8ClampedArray, w: number, h: number, dx: number
   return out
 }
 
-/** Pinta `data` com uma cor sólida mantendo o alfa (onion skin colorido). */
+/** Paints `data` with a solid color keeping the alpha (colored onion skin). */
 export function tinted(data: Uint8ClampedArray, rgb: [number, number, number], alpha: number): Uint8ClampedArray {
   const out = new Uint8ClampedArray(data.length)
   for (let i = 0; i < data.length; i += 4) {

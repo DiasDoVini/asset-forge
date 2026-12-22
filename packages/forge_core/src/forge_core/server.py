@@ -1,4 +1,4 @@
-"""API HTTP/WebSocket do Asset Forge (porta padrão 8765) + UI estática (web/dist)."""
+"""Asset Forge HTTP/WebSocket API (default port 8765) + static UI (web/dist)."""
 from __future__ import annotations
 
 import asyncio
@@ -18,6 +18,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .i18n import tr
+from .i18n import localize, tr
 from .comfy import ComfyClient
 from .config import Settings, get_settings
 from .jobs import JobManager, JobRequest
@@ -40,7 +42,7 @@ class ProjectPatch(BaseModel):
     name: str | None = None
     description: str | None = None
     style: Style | None = None
-    modalities: dict[str, dict[str, Any]] | None = None  # substitui blocos inteiros
+    modalities: dict[str, dict[str, Any]] | None = None  # replaces whole blocks
     categories: list[Category] | None = None
 
 
@@ -56,8 +58,8 @@ class NsfwBody(BaseModel):
 
 class OrganizeBody(BaseModel):
     slugs: list[str]
-    folder: str | None = None          # None = não mexe; "" = raiz
-    category: str | None = None        # None = não mexe
+    folder: str | None = None          # None = leave alone; "" = root
+    category: str | None = None        # None = leave alone
     clear_category: bool = False
 
 
@@ -86,14 +88,14 @@ class AssetPatch(BaseModel):
     notes: str | None = None
 
 
-BOOT_ID = _uuid.uuid4().hex[:8]          # muda a cada processo (o `forge reload` usa para saber que voltou)
+BOOT_ID = _uuid.uuid4().hex[:8]          # changes with each process (`forge reload` uses it to know the server is back)
 STARTED = time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def _safe_join(root: Path, rel: str) -> Path:
     p = (root / rel).resolve()
     if not p.is_relative_to(root.resolve()):
-        raise HTTPException(400, "caminho inválido")
+        raise HTTPException(400, tr("invalid path"))
     return p
 
 
@@ -105,11 +107,11 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
     jobs = JobManager(projects, comfy_url=settings.comfy_url, isolate=isolate_jobs, store=store)
     from .setup_tasks import TaskManager
 
-    setup_tasks = TaskManager()   # downloads/instalações da tela de Instalação
-    # versões órfãs (job que morreu no meio) de mais de 1h vão para .forge/trash/incomplete
+    setup_tasks = TaskManager()   # downloads/installs of the Setup screen
+    # orphan versions (job that died midway) older than 1h go to .forge/trash/incomplete
     for proj in projects.list():
         for moved in proj.store.sweep_incomplete(min_age=3600):
-            logging.getLogger("forge").warning("versão incompleta recolhida: %s/%s", proj.slug, moved)
+            logging.getLogger("forge").warning(tr("incomplete version collected: %s/%s"), proj.slug, moved)
     app = FastAPI(title="Asset Forge", version="0.1.0")
     app.state.jobs = jobs
     app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -119,7 +121,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
         try:
             return projects.resolve(slug)
         except FileNotFoundError:
-            raise HTTPException(404, f"projeto não encontrado: {slug}")
+            raise HTTPException(404, tr("project not found: {slug}", slug=slug))
 
     def asset_dict(project: Project, av) -> dict[str, Any]:
         d = av.model_dump(mode="json")
@@ -131,7 +133,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
             f["url"] = f"{base}/{f['path']}"
         return d
 
-    # ---- sistema -------------------------------------------------------
+    # ---- system -------------------------------------------------------
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
         c = ComfyClient(settings.comfy_url)
@@ -144,24 +146,24 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
 
     @app.post("/api/admin/reload")
     async def admin_reload(body: ReloadBody | None = None) -> dict[str, Any]:
-        """Reinicia o servidor com o código atual (só sob `forge serve` supervisionado).
-        Espera jobs e sessões de refinamento ativos terminarem, salvo force=true."""
+        """Restarts the server with the current code (only under a supervised `forge serve`).
+        Waits for active jobs and refinement sessions to finish, unless force=true."""
         body = body or ReloadBody()
         if os.environ.get("FORGE_SUPERVISED") != "1":
-            raise HTTPException(400, "servidor sem supervisor (rodando com --no-supervise): reinicie manualmente")
+            raise HTTPException(400, tr("server has no supervisor (running with --no-supervise): restart it manually"))
 
         def busy() -> list[str]:
             act = [f"job {j.id} ({j.request.pipeline})" for j in jobs.list() if j.status in ("queued", "running")]
             refine = getattr(app.state, "refine", None)
             if refine:
-                act += [f"refinamento {sid}" for sid, t in refine.tasks.items() if not t.done()]
+                act += [tr("refinement {sid}", sid=sid) for sid, t in refine.tasks.items() if not t.done()]
             act += [f"download {t['title']}" for t in setup_tasks.list() if t["status"] in ("queued", "running")]
             return act
 
         deadline = asyncio.get_running_loop().time() + body.timeout
         while not body.force and busy():
             if asyncio.get_running_loop().time() > deadline:
-                raise HTTPException(409, {"busy": busy(), "detail": "ainda há trabalho em andamento; use force"})
+                raise HTTPException(409, {"busy": busy(), "detail": tr("work is still in progress; use force")})
             await asyncio.sleep(max(0.05, min(2.0, deadline - asyncio.get_running_loop().time())))
         jobs.emit({"type": "server_reloading"})
         asyncio.get_running_loop().call_later(0.5, os._exit, 75)
@@ -169,7 +171,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
 
     @app.get("/api/modalities")
     async def modalities() -> list[dict[str, Any]]:
-        return get_registry().describe()
+        return localize(get_registry().describe())
 
     @app.get("/api/comfy/models/{folder}")
     async def comfy_models(folder: str) -> list[str]:
@@ -179,7 +181,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
         finally:
             c.close()
 
-    # ---- projetos ------------------------------------------------------
+    # ---- projects ------------------------------------------------------
     @app.get("/api/projects")
     async def list_projects() -> list[dict[str, Any]]:
         return [p.summary() for p in projects.list()]
@@ -223,7 +225,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
 
     @app.post("/api/projects/{slug}/prompt-assist")
     async def prompt_assist(slug: str, body: AssistBody) -> dict[str, Any]:
-        """Reescreve o prompt com o LLM local (Ollama). Respeita a política de conteúdo do projeto."""
+        """Rewrites the prompt with the local LLM (Ollama). Respects the project's content policy."""
         from . import local_llm
         from .content import is_nsfw
 
@@ -266,7 +268,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
     async def list_assets(slug: str, q: str = "", modality: str | None = None, kind: str | None = None,
                           tag: str | None = None, base: str | None = None, folder: str | None = None,
                           recursive: bool = False, category: str | None = None) -> list[dict[str, Any]]:
-        """folder: omitido = todas; "" = raiz; "A/B" = pasta (recursive inclui subpastas). category=__none__ = sem categoria."""
+        """folder: omitted = all; "" = root; "A/B" = folder (recursive includes subfolders). category=__none__ = no category."""
         p = project_or_404(slug)
         rows = p.store.search(q=q, modality=modality, kind=kind, tag=tag, base=base,
                               folder=normalize_folder(folder) if folder is not None else None,
@@ -286,7 +288,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
         p = project_or_404(slug)
         vs = p.store.versions(asset)
         if not vs:
-            raise HTTPException(404, f"asset não encontrado: {asset}")
+            raise HTTPException(404, tr("asset not found: {asset}", asset=asset))
         return [asset_dict(p, v) for v in vs]
 
     @app.get("/api/projects/{slug}/assets/{asset}/{version}")
@@ -304,12 +306,12 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
             av = p.store.get(f"{asset}@v{version}")
         except FileNotFoundError as e:
             raise HTTPException(404, str(e))
-        return [e.describe() for e in get_registry().exporters_for(av)]
+        return localize([e.describe() for e in get_registry().exporters_for(av)])
 
     @app.post("/api/projects/{slug}/assets/{asset}/{version}/export/{exporter_id}")
     async def export_asset(slug: str, asset: str, version: int, exporter_id: str,
                            params: dict[str, Any] | None = None) -> FileResponse:
-        """Roda um exportador e devolve o arquivo (ou um .zip se houver vários)."""
+        """Runs an exporter and returns the file (or a .zip if there are several)."""
         from .export import run_export, zip_files
 
         p = project_or_404(slug)
@@ -342,13 +344,13 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
                            kind: str | None = Form(None), name: str = Form(""), tags: str = Form(""),
                            folder: str | None = Form(None), category: str | None = Form(None),
                            options: str = Form("")) -> dict[str, Any]:
-        """Importa arquivo (upload ou resultado de edição manual na UI). Com `parent`, vira nova versão dele.
-        Sem modality/kind/parent, o importer do formato converte o arquivo (`options`: JSON com as opções dele)."""
+        """Imports a file (upload or result of a manual edit in the UI). With `parent`, it becomes a new version of it.
+        Without modality/kind/parent, the format's importer converts the file (`options`: JSON with its options)."""
         p = project_or_404(slug)
         try:
             opts = json.loads(options) if options.strip() else {}
         except ValueError:
-            raise HTTPException(400, "options não é JSON válido") from None
+            raise HTTPException(400, tr("options is not valid JSON")) from None
         if parent and not asset:
             asset = parent.split("@")[0]
         with tempfile.TemporaryDirectory() as td:
@@ -359,24 +361,24 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
                 av = p.store.import_file(tmp, slug=asset, modality=modality, kind=kind, parent=parent, name=name,
                                          tags=[t.strip() for t in tags.split(",") if t.strip()],
                                          folder=folder, category=category, options=opts)
-            except (ValueError, FileNotFoundError) as e:   # formato inválido / opções erradas (pydantic também)
+            except (ValueError, FileNotFoundError) as e:   # invalid format / wrong options (pydantic too)
                 raise HTTPException(400, str(e)) from None
         jobs.emit({"type": "asset", "project": p.slug, "ref": av.ref})
         return asset_dict(p, av)
 
     @app.get("/api/import/formats")
     async def import_formats() -> list[dict[str, Any]]:
-        """Importers registrados (extensões, modalidade, opções) — a UI monta o diálogo de importação com isto."""
-        return [i.describe() for i in get_registry().importers.values()]
+        """Registered importers (extensions, modality, options) — the UI builds the import dialog from this."""
+        return localize([i.describe() for i in get_registry().importers.values()])
 
-    # ---- organização: pastas e categorias --------------------------
+    # ---- organization: folders and categories --------------------------
     @app.get("/api/projects/{slug}/folders")
     async def list_folders(slug: str) -> dict[str, Any]:
-        """Árvore achatada: cada pasta com nº de assets diretos e total (com subpastas)."""
+        """Flattened tree: each folder with its number of direct assets and total (with subfolders)."""
         p = project_or_404(slug)
         counts = p.store.folder_counts()
         paths = {normalize_folder(f) for f in p.config.folders} | {f for f in counts if f}
-        for path in list(paths):  # ancestrais existem implicitamente
+        for path in list(paths):  # ancestors exist implicitly
             parts = path.split("/")
             paths.update("/".join(parts[:i]) for i in range(1, len(parts)))
         out = []
@@ -391,7 +393,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
         p = project_or_404(slug)
         path = normalize_folder(body.path)
         if not path:
-            raise HTTPException(400, "nome de pasta vazio")
+            raise HTTPException(400, tr("empty folder name"))
         if path not in p.config.folders:
             p.config.folders.append(path)
             p.save()
@@ -413,11 +415,11 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
 
     @app.delete("/api/projects/{slug}/folders")
     async def delete_folder(slug: str, path: str) -> dict[str, Any]:
-        """Remove a pasta; os assets dela (e subpastas) sobem para a pasta-mãe. Nada é apagado."""
+        """Removes the folder; its assets (and subfolders) move up to the parent folder. Nothing is deleted."""
         p = project_or_404(slug)
         path = normalize_folder(path)
         if not path:
-            raise HTTPException(400, "a raiz não pode ser removida")
+            raise HTTPException(400, tr("the root cannot be removed"))
         parent = path.rsplit("/", 1)[0] if "/" in path else ""
         moved = 0
         for s in p.store.slugs():
@@ -432,7 +434,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
 
     @app.post("/api/projects/{slug}/assets/organize")
     async def organize_assets(slug: str, body: OrganizeBody) -> dict[str, Any]:
-        """Move vários assets para uma pasta e/ou define a categoria."""
+        """Moves several assets to a folder and/or sets the category."""
         p = project_or_404(slug)
         done = []
         for s in body.slugs:
@@ -452,13 +454,13 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
 
     @app.post("/api/projects/{slug}/uploads", status_code=201)
     async def upload_temp(slug: str, file: UploadFile = File(...)) -> dict[str, str]:
-        """Arquivo avulso (máscara, imagem de entrada) para usar como param de pipeline. Devolve caminho absoluto."""
+        """Loose file (mask, input image) to use as a pipeline param. Returns the absolute path."""
         import uuid
 
         p = project_or_404(slug)
         d = p.forge_dir / "uploads"
         d.mkdir(exist_ok=True)
-        # subpasta única preserva o nome original (pipelines derivam o slug do nome do arquivo)
+        # a single subfolder preserves the original name (pipelines derive the slug from the file name)
         original = Path(file.filename or "upload.png").name
         dest = d / uuid.uuid4().hex[:12] / original
         dest.parent.mkdir()
@@ -484,7 +486,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
 
     @app.get("/api/jobs")
     async def list_jobs(project: str | None = None, status: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
-        """Histórico persistente (status pode ser lista: error,cancelled)."""
+        """Persistent history (status can be a list: error,cancelled)."""
         return jobs.history(project=project, status=status, limit=limit)
 
     @app.get("/api/jobs/{job_id}")
@@ -496,12 +498,12 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
 
     @app.post("/api/jobs/{job_id}/retry", status_code=202)
     async def retry_job(job_id: str, body: RetryBody | None = None) -> dict[str, Any]:
-        """Reenvia com os mesmos parâmetros (params sobrescreve campos; new_seed gera variação)."""
+        """Resubmits with the same parameters (params overrides fields; new_seed generates a variation)."""
         body = body or RetryBody()
         try:
             return jobs.retry(job_id, body.params, body.new_seed).public()
         except KeyError:
-            raise HTTPException(404, f"job não encontrado: {job_id}")
+            raise HTTPException(404, tr("job not found: {job_id}", job_id=job_id))
         except (FileNotFoundError, PipelineError, ContentPolicyError) as e:
             raise HTTPException(400, str(e))
 
@@ -515,7 +517,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
 
     @app.delete("/api/jobs")
     async def clear_jobs(status: str | None = None, project: str | None = None) -> dict[str, int]:
-        """Limpa o histórico (nunca apaga jobs em andamento)."""
+        """Clears the history (never deletes jobs in progress)."""
         n = store.clear(status=status, project=project) if store else 0
         for jid in [j.id for j in jobs.list() if j.status not in ("queued", "running")
                     and (not status or j.status in status.split(",")) and (not project or j.request.project == project)]:
@@ -540,7 +542,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
         finally:
             jobs.unsubscribe(q)
 
-    # ---- geração avançada (laço com crítico) ---------------------------
+    # ---- advanced generation (loop with critic) ---------------------
     from .refine_server import RefineManager, build_router
 
     refine_mgr = RefineManager(projects, jobs)

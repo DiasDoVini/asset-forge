@@ -1,5 +1,5 @@
-// Estado de exibição do editor (não vai para o .aseprite): modo tiled, grade, encaixe, réguas e guias, imagem de
-// referência e prévia flutuante. Preferências gerais ficam no navegador; guias e referência, por asset.
+// Editor view state (does not go into the .aseprite): tiled mode, grid, snapping, rulers and guides, reference
+// image and floating preview. General preferences stay in the browser; guides and reference, per asset.
 import { useEffect, useState } from 'react'
 
 export type Tiled = 'none' | 'x' | 'y' | 'both'
@@ -9,8 +9,8 @@ export type PreviewWin = { open: boolean; x: number; y: number; zoom: number; pl
 
 export type ViewState = {
   tiled: Tiled
-  showGrid: boolean // grade do sprite (doc.grid)
-  snap: boolean // encaixar seleção/transformação/fatias na grade
+  showGrid: boolean // sprite grid (doc.grid)
+  snap: boolean // snap selection/transformation/slices to the grid
   rulers: boolean
   guides: Guides
   reference: Reference | null
@@ -32,7 +32,7 @@ const write = (k: string, v: unknown) => {
   try {
     localStorage.setItem(k, JSON.stringify(v))
   } catch {
-    /* storage cheio/bloqueado: fica só na sessão */
+    /* storage full/blocked: stays in the session only */
   }
 }
 

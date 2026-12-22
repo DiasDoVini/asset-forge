@@ -5,15 +5,15 @@ import { AnimationsPanel, AnimationViewer, ViewsPanel } from './animation'
 import { CheckpointField, LorasField } from './ModelFields'
 import { SliceEditor } from './slice/SliceEditor'
 import { SpriteEditor } from './sprite/SpriteEditor'
+import { tr } from '@/core/i18n'
 
 function PalettePanel({ asset }: PanelProps) {
   const px = (asset.extra?.pixel ?? {}) as { palette?: string[]; art_size?: number[]; colors_used?: number; grid_cell?: number | null }
-  if (!px.art_size) return <p className="text-xs text-muted-foreground">Não é um sprite pixelizado.</p>
+  if (!px.art_size) return <p className="text-xs text-muted-foreground">{tr('Not a pixelated sprite.')}</p>
   return (
     <div className="space-y-2 text-xs">
       <p>
-        {px.art_size[0]}×{px.art_size[1]} px de arte · {px.colors_used} cores
-        {px.grid_cell ? ` · grade ${px.grid_cell}px` : ''}
+        {tr('{art_size}×{art_size2} px art ·', { art_size: px.art_size[0], art_size2: px.art_size[1] })}{' '}{px.colors_used}{' '}{tr('colors {value}', { value: px.grid_cell ? tr(' · {grid_cell}px grid', { grid_cell: px.grid_cell }) : '' })}
       </p>
       {px.palette && (
         <div className="flex flex-wrap gap-1">
@@ -38,11 +38,11 @@ registerModality({
     loras: (ctx) => <LorasField {...ctx} />,
   },
   panels: [
-    { id: 'edit', title: 'Editar', placement: 'tab', component: ImageEditor, when: (a) => isImage(a) && a.files.some((f) => f.role === 'primary' && f.mime.startsWith('image/')) },
-    { id: 'sprite', title: 'Sprite', placement: 'tab', component: SpriteEditor, when: (a) => a.modality === '2d' && ['image', 'sprite', 'animation'].includes(a.kind) },
-    { id: 'slice', title: 'Recortar', placement: 'tab', component: SliceEditor, when: (a) => isImage(a) && a.files.some((f) => f.role === 'primary' && f.mime.startsWith('image/')) },
-    { id: 'animations', title: 'Animações', placement: 'inspector', component: AnimationsPanel, when: isImage },
-    { id: 'views', title: 'Direções', placement: 'inspector', component: ViewsPanel, when: isImage },
-    { id: 'palette', title: 'Pixel art', placement: 'inspector', component: PalettePanel, when: (a) => a.kind === 'sprite' },
+    { id: 'edit', title: tr('Edit'), placement: 'tab', component: ImageEditor, when: (a) => isImage(a) && a.files.some((f) => f.role === 'primary' && f.mime.startsWith('image/')) },
+    { id: 'sprite', title: tr('Sprite'), placement: 'tab', component: SpriteEditor, when: (a) => a.modality === '2d' && ['image', 'sprite', 'animation'].includes(a.kind) },
+    { id: 'slice', title: tr('Slice'), placement: 'tab', component: SliceEditor, when: (a) => isImage(a) && a.files.some((f) => f.role === 'primary' && f.mime.startsWith('image/')) },
+    { id: 'animations', title: tr('Animations'), placement: 'inspector', component: AnimationsPanel, when: isImage },
+    { id: 'views', title: tr('Directions'), placement: 'inspector', component: ViewsPanel, when: isImage },
+    { id: 'palette', title: tr('Pixel art'), placement: 'inspector', component: PalettePanel, when: (a) => a.kind === 'sprite' },
   ],
 })

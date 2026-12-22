@@ -3,8 +3,8 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// Em dev a UI roda em :5173 e faz proxy da API do Forge (:8765). Em produção o próprio
-// `forge serve` serve web/dist.
+// In development the UI runs on :5173 and proxies the Forge API (:8765). In production
+// `forge serve` itself serves web/dist.
 const api = process.env.FORGE_API ?? 'http://127.0.0.1:8765'
 
 export default defineConfig({

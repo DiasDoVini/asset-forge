@@ -1,8 +1,8 @@
-"""Sistemas de partículas: definição (particles.json), simulação determinística em numpy e renderização.
+"""Particle systems: definition (particles.json), deterministic numpy simulation and rendering.
 
-Unidades: pixels; origem no centro do canvas; y para cima; ângulos em graus anti-horário (90 = para cima).
-A mesma semântica é implementada na prévia da UI (web/src/modalities/vfx/particles.ts) e traduzida para
-Godot (CPUParticles2D) e Unity (ParticleSystem via script de editor).
+Units: pixels; origin at the canvas center; y up; angles in degrees counterclockwise (90 = up).
+The same semantics are implemented in the UI preview (web/src/modalities/vfx/particles.ts) and translated to
+Godot (CPUParticles2D) and Unity (ParticleSystem via editor script).
 """
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from typing import Any, Literal
 import numpy as np
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from forge_core.i18n import tr
 
 BuiltinTexture = Literal["soft", "circle", "spark", "star", "smoke", "ring", "square", "flare"]
 BUILTIN_TEXTURES = ["soft", "circle", "spark", "star", "smoke", "ring", "square", "flare"]
@@ -27,37 +29,37 @@ class Burst(BaseModel):
 class Emitter(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = "emitter"
-    texture: str = Field("soft", description="soft, circle, spark, star, smoke, ring, square, flare ou asset:<slug>")
+    texture: str = Field("soft", description="soft, circle, spark, star, smoke, ring, square, flare or asset:<slug>")
     blend: Literal["add", "alpha"] = "add"
-    rate: float = Field(20.0, ge=0, le=5000, description="partículas por segundo (0 = só bursts)")
+    rate: float = Field(20.0, ge=0, le=5000, description="particles per second (0 = bursts only)")
     bursts: list[Burst] = Field(default_factory=list)
     max_particles: int = Field(400, ge=1, le=5000)
     start_delay: float = Field(0.0, ge=0)
-    emit_duration: float | None = Field(None, ge=0, description="vazio = a duração do sistema")
+    emit_duration: float | None = Field(None, ge=0, description="empty = the system duration")
     shape: Literal["point", "circle", "ring", "box", "line"] = "point"
     radius: float = Field(0.0, ge=0, description="circle/ring")
     width: float = Field(0.0, ge=0, description="box/line")
     height: float = Field(0.0, ge=0, description="box")
     position: list[float] = Field(default_factory=lambda: [0.0, 0.0])
-    direction: float = Field(90.0, description="graus; 90 = para cima")
-    spread: float = Field(20.0, ge=0, le=180, description="± graus em torno da direção")
+    direction: float = Field(90.0, description="degrees; 90 = up")
+    spread: float = Field(20.0, ge=0, le=180, description="± degrees around the direction")
     speed: list[float] = Field(default_factory=lambda: [40.0, 80.0])
     lifetime: list[float] = Field(default_factory=lambda: [0.8, 1.2])
     gravity: list[float] = Field(default_factory=lambda: [0.0, 0.0])
-    drag: float = Field(0.0, ge=0, le=20, description="fração da velocidade perdida por segundo")
-    radial_accel: float = Field(0.0, description="aceleração para fora (+) ou para dentro (-) da posição do emissor")
-    tangential_accel: float = Field(0.0, description="aceleração girando em volta do emissor (+ = anti-horário)")
-    turbulence: float = Field(0.0, ge=0, description="força do ruído de turbulência (px/s²)")
-    size: list[float] = Field(default_factory=lambda: [10.0, 16.0], description="diâmetro inicial em px")
-    size_curve: list[list[float]] = Field(default_factory=lambda: [[0.0, 1.0], [1.0, 0.0]], description="[t, multiplicador]")
-    rotation: list[float] = Field(default_factory=lambda: [0.0, 0.0], description="graus iniciais")
-    spin: list[float] = Field(default_factory=lambda: [0.0, 0.0], description="graus por segundo")
+    drag: float = Field(0.0, ge=0, le=20, description="fraction of the speed lost per second")
+    radial_accel: float = Field(0.0, description="acceleration outward (+) or inward (-) from the emitter position")
+    tangential_accel: float = Field(0.0, description="acceleration circling around the emitter (+ = counterclockwise)")
+    turbulence: float = Field(0.0, ge=0, description="strength of the turbulence noise (px/s²)")
+    size: list[float] = Field(default_factory=lambda: [10.0, 16.0], description="initial diameter in px")
+    size_curve: list[list[float]] = Field(default_factory=lambda: [[0.0, 1.0], [1.0, 0.0]], description="[t, multiplier]")
+    rotation: list[float] = Field(default_factory=lambda: [0.0, 0.0], description="initial degrees")
+    spin: list[float] = Field(default_factory=lambda: [0.0, 0.0], description="degrees per second")
     align_to_velocity: bool = False
-    stretch: float = Field(0.0, ge=0, le=10, description="alonga na direção da velocidade (faíscas)")
+    stretch: float = Field(0.0, ge=0, le=10, description="stretches along the velocity direction (sparks)")
     color: list[list[Any]] = Field(default_factory=lambda: [[0.0, "#ffffffff"], [1.0, "#ffffff00"]],
-                                   description="gradiente ao longo da vida: [t, '#rrggbbaa']")
+                                   description="gradient over life: [t, '#rrggbbaa']")
     brightness_variation: float = Field(0.0, ge=0, le=1)
-    random_color: bool = Field(False, description="cada partícula pega uma cor aleatória do gradiente (alpha segue a vida)")
+    random_color: bool = Field(False, description="each particle picks a random color from the gradient (alpha follows life)")
 
     @field_validator("speed", "lifetime", "size", "rotation", "spin")
     @classmethod
@@ -65,7 +67,7 @@ class Emitter(BaseModel):
         if len(v) == 1:
             v = [v[0], v[0]]
         if len(v) != 2:
-            raise ValueError("use [mín, máx]")
+            raise ValueError(tr("use [min, max]"))
         return [float(min(v)), float(max(v))]
 
     @field_validator("position", "gravity")
@@ -86,7 +88,7 @@ class Emitter(BaseModel):
     @classmethod
     def _grad(cls, v: list[list[Any]]) -> list[list[Any]]:
         if not v:
-            raise ValueError("gradiente vazio")
+            raise ValueError(tr("empty gradient"))
         out = []
         for t, c in v:
             parse_color(c)
@@ -99,9 +101,9 @@ class ParticleSystem(BaseModel):
     format: str = "asset-forge-particles/1"
     name: str = "particles"
     description: str = ""
-    duration: float = Field(2.0, gt=0, le=60, description="ciclo do loop ou duração do one-shot (s)")
+    duration: float = Field(2.0, gt=0, le=60, description="loop cycle or one-shot duration (s)")
     loop: bool = True
-    canvas: list[int] = Field(default_factory=lambda: [256, 256], description="área da prévia/flipbook em px")
+    canvas: list[int] = Field(default_factory=lambda: [256, 256], description="preview/flipbook area in px")
     emitters: list[Emitter] = Field(..., min_length=1, max_length=8)
     preset: str | None = None
 
@@ -116,7 +118,7 @@ def parse_color(c: Any) -> tuple[float, float, float, float]:
     if len(s) == 6:
         s += "ff"
     if len(s) != 8:
-        raise ValueError(f"cor inválida: {c}")
+        raise ValueError(tr("invalid color: {c}", c=c))
     return tuple(int(s[i:i + 2], 16) / 255 for i in (0, 2, 4, 6))  # type: ignore[return-value]
 
 
@@ -134,11 +136,11 @@ def sample_curve(curve: list[list[float]], t: np.ndarray) -> np.ndarray:
     return np.interp(t, [c[0] for c in curve], [c[1] for c in curve])
 
 
-# ---------------------------------------------------------------- texturas
+# ---------------------------------------------------------------- textures
 
 @lru_cache(maxsize=32)
 def builtin_texture(name: str, size: int = 64) -> np.ndarray:
-    """Máscara branca RGBA float (size×size×4), alpha com a forma."""
+    """White RGBA float mask (size×size×4), alpha with the shape."""
     y, x = np.mgrid[0:size, 0:size].astype(np.float32)
     c = (size - 1) / 2
     dx, dy = (x - c) / c, (y - c) / c
@@ -167,7 +169,7 @@ def builtin_texture(name: str, size: int = 64) -> np.ndarray:
     elif name == "flare":
         a = np.clip(np.exp(-(r ** 2) * 2.5) * 0.5 + np.exp(-(r ** 2) * 25), 0, 1) * (r < 1)
     else:
-        raise ValueError(f"textura desconhecida: {name}")
+        raise ValueError(tr("unknown texture: {name}", name=name))
     out = np.ones((size, size, 4), np.float32)
     out[..., 3] = a.astype(np.float32)
     return out
@@ -177,7 +179,7 @@ def texture_image(name: str, size: int = 64) -> Image.Image:
     return Image.fromarray((builtin_texture(name, size) * 255).astype(np.uint8), "RGBA")
 
 
-# ---------------------------------------------------------------- simulação
+# ---------------------------------------------------------------- simulation
 
 def _rand(rng: np.random.Generator, lo_hi: list[float], n: int) -> np.ndarray:
     return rng.uniform(lo_hi[0], lo_hi[1], n).astype(np.float32) if lo_hi[1] > lo_hi[0] else np.full(n, lo_hi[0], np.float32)
@@ -232,7 +234,7 @@ class _EmitterState:
 
     def step(self, t: float, dt: float, sys_duration: float, loop: bool) -> None:
         em = self.em
-        # emissão contínua
+        # continuous emission
         local = t - em.start_delay
         span = em.emit_duration if em.emit_duration is not None else sys_duration
         active = local >= 0 and (loop or local < span)
@@ -242,7 +244,7 @@ class _EmitterState:
                 k = int(self.acc)
                 self.acc -= k
                 self.spawn(k)
-        # bursts (repetem a cada ciclo no loop)
+        # bursts (repeat every cycle in a loop)
         for b in em.bursts:
             bt = em.start_delay + b.time
             if loop:
@@ -277,12 +279,12 @@ class _EmitterState:
 
 def simulate(ps: ParticleSystem, frames: int = 24, *, fps: float | None = None, seed: int = 1, prewarm: bool | None = None,
              substeps: int = 4) -> list[list[dict[str, np.ndarray]]]:
-    """Estados por quadro: lista (quadros) de listas (emissores) com arrays de partículas vivas."""
+    """States per frame: list (frames) of lists (emitters) with arrays of live particles."""
     states = [_EmitterState(em, seed * 1000 + i) for i, em in enumerate(ps.emitters)]
     fps = fps or frames / ps.duration
     dt = 1.0 / (fps * substeps)
     t = 0.0
-    if prewarm if prewarm is not None else ps.loop:  # sistemas em loop começam "cheios"
+    if prewarm if prewarm is not None else ps.loop:  # looping systems start "full"
         max_life = max(em.lifetime[1] + em.start_delay for em in ps.emitters)
         n = int(max(ps.duration, max_life) / dt)
         for _ in range(n):
@@ -291,7 +293,7 @@ def simulate(ps: ParticleSystem, frames: int = 24, *, fps: float | None = None, 
             t += dt
     out = []
     for _ in range(frames):
-        # avança antes de fotografar: no quadro 0 os bursts de t=0 já aparecem
+        # advance before capturing: at frame 0 the t=0 bursts already show
         for _ in range(substeps):
             for s in states:
                 s.step(t, dt, ps.duration, ps.loop)
@@ -305,7 +307,7 @@ def simulate(ps: ParticleSystem, frames: int = 24, *, fps: float | None = None, 
     return out
 
 
-# ---------------------------------------------------------------- renderização
+# ---------------------------------------------------------------- rendering
 
 def _sprite(tex: np.ndarray, w: int, h: int, angle: float) -> np.ndarray:
     img = Image.fromarray((tex * 255).astype(np.uint8), "RGBA").resize((max(1, w), max(1, h)), Image.Resampling.BILINEAR)
@@ -316,14 +318,14 @@ def _sprite(tex: np.ndarray, w: int, h: int, angle: float) -> np.ndarray:
 
 def render(ps: ParticleSystem, frames: int = 24, *, size: tuple[int, int] | None = None, seed: int = 1,
            textures: dict[str, np.ndarray] | None = None) -> list[Image.Image]:
-    """Quadros RGBA (alpha reto) do sistema. `textures`: texturas extras (asset:<slug>) já carregadas."""
+    """RGBA frames (straight alpha) of the system. `textures`: extra textures (asset:<slug>) already loaded."""
     W, H = size or tuple(ps.canvas)
     sx, sy = W / ps.canvas[0], H / ps.canvas[1]
     states = simulate(ps, frames, seed=seed)
     cache: dict[tuple, np.ndarray] = {}
     out = []
     for snap in states:
-        prem = np.zeros((H, W, 3), np.float32)  # cor pré-multiplicada
+        prem = np.zeros((H, W, 3), np.float32)  # premultiplied color
         alpha = np.zeros((H, W), np.float32)
         for em, st in zip(ps.emitters, snap):
             if not len(st["t"]):
@@ -332,7 +334,7 @@ def render(ps: ParticleSystem, frames: int = 24, *, size: tuple[int, int] | None
             if tex is None:
                 tex = builtin_texture("soft")
             cols = sample_gradient(em.color, st["t"])
-            if em.random_color:  # rgb de um ponto aleatório do gradiente; alpha pela vida
+            if em.random_color:  # rgb of a random point of the gradient; alpha by life
                 cols[:, :3] = sample_gradient(em.color, st["hue"] * 0.95)[:, :3]
             mult = sample_curve(em.size_curve, st["t"])
             speed = np.linalg.norm(st["vel"], axis=1)
@@ -366,7 +368,7 @@ def render(ps: ParticleSystem, frames: int = 24, *, size: tuple[int, int] | None
                 else:
                     prem[ya:yb, xa:xb] = rgb * a[..., None] + prem[ya:yb, xa:xb] * (1 - a[..., None])
                     alpha[ya:yb, xa:xb] = a + alpha[ya:yb, xa:xb] * (1 - a)
-        # aditivo pode passar de 1: leva o excesso para o alpha (fica brilhante sobre fundo escuro)
+        # additive can exceed 1: move the excess into alpha (stays bright over a dark background)
         lum = prem.max(axis=2)
         alpha = np.clip(np.maximum(alpha, lum), 0, 1)
         rgb = np.where(alpha[..., None] > 1e-4, prem / np.maximum(alpha[..., None], 1e-4), 0)
@@ -376,7 +378,7 @@ def render(ps: ParticleSystem, frames: int = 24, *, size: tuple[int, int] | None
 
 
 def tint_gradient(grad: list[list[Any]], rgb: list[float], keep_white: bool = True) -> list[list[Any]]:
-    """Recolore um gradiente mantendo alpha e brilho relativo (branco quente continua claro se keep_white)."""
+    """Recolors a gradient keeping alpha and relative brightness (warm white stays light if keep_white)."""
     out = []
     for t, c in grad:
         r, g, b, a = parse_color(c)

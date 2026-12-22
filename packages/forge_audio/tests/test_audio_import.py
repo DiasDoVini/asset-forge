@@ -51,6 +51,6 @@ def test_import_audio_options_and_long_is_music(project, tmp_path):
 def test_import_audio_corrupt(project, tmp_path):
     p = tmp_path / "bad.mp3"
     p.write_bytes(b"not audio at all" * 20)
-    with pytest.raises(ValueError, match="decodificar"):
+    with pytest.raises(ValueError, match="decode"):
         project.store.import_file(p)
     assert not (project.store.root / "bad").exists()

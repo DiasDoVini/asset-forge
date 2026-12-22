@@ -1,4 +1,4 @@
-"""Exportadores 2D: GIF, sprite sheet (+JSON Aseprite/TexturePacker), frames separados, sprite set e .aseprite."""
+"""2D exporters: GIF, sprite sheet (+Aseprite/TexturePacker JSON), separate frames, sprite set and .aseprite."""
 from __future__ import annotations
 
 import json
@@ -8,6 +8,7 @@ from typing import Literal
 from PIL import Image
 from pydantic import Field
 
+from forge_core.i18n import tr
 from forge_core import ExportContext, Exporter, ExportParams
 
 from .aseprite import write_aseprite
@@ -23,15 +24,15 @@ def _name(ctx: ExportContext) -> str:
 
 
 class GifParams(ExportParams):
-    scale: int = Field(1, ge=1, le=16, description="ampliação nearest (pixel art)")
-    fps: int | None = Field(None, ge=1, le=60, description="sobrescreve a velocidade (vazio = da animação)")
-    background: str | None = Field(None, description="cor de fundo hex; vazio = transparente")
+    scale: int = Field(1, ge=1, le=16, description="nearest upscale (pixel art)")
+    fps: int | None = Field(None, ge=1, le=60, description="overrides the speed (empty = from the animation)")
+    background: str | None = Field(None, description="hex background color; empty = transparent")
     loop: bool | None = None
 
 
 class GifExporter(Exporter):
     id = "2d.gif"
-    title = "GIF animado"
+    title = "Animated GIF"
     kinds = {"animation"}
     Params = GifParams
 
@@ -45,8 +46,8 @@ class GifExporter(Exporter):
 
 class SheetParams(ExportParams):
     layout: Literal["row", "column", "grid"] = "row"
-    columns: int | None = Field(None, ge=1, le=64, description="colunas no layout grid (vazio = quadrado)")
-    padding: int = Field(0, ge=0, le=64, description="espaço entre frames")
+    columns: int | None = Field(None, ge=1, le=64, description="columns in the grid layout (empty = square)")
+    padding: int = Field(0, ge=0, le=64, description="space between frames")
     scale: int = Field(1, ge=1, le=16)
     json_format: Literal["aseprite", "texturepacker", "none"] = Field(
         "aseprite", description="aseprite: Phaser load.aseprite / Godot / Unity; texturepacker: atlas hash (Phaser, Pixi)")
@@ -54,8 +55,8 @@ class SheetParams(ExportParams):
 
 class SheetExporter(Exporter):
     id = "2d.sheet"
-    title = "Sprite sheet (grade)"
-    description = "Todos os frames numa imagem em grade, com JSON de frames e durações."
+    title = "Sprite sheet (grid)"
+    description = "All frames in one grid image, with a JSON of frames and durations."
     kinds = {"animation"}
     Params = SheetParams
 
@@ -80,13 +81,13 @@ class SheetExporter(Exporter):
 
 
 class AsepriteParams(ExportParams):
-    scale: int = Field(1, ge=1, le=16, description="ampliação nearest")
+    scale: int = Field(1, ge=1, le=16, description="nearest upscale")
 
 
 class AsepriteExporter(Exporter):
     id = "2d.aseprite"
     title = "Aseprite (.aseprite)"
-    description = "Arquivo do Aseprite (RGBA, 1 camada) com durações e tags; imagens viram um arquivo de 1 frame."
+    description = "Aseprite file (RGBA, 1 layer) with durations and tags; images become a 1-frame file."
     kinds = {"animation", "image", "sprite"}
     Params = AsepriteParams
 
@@ -106,12 +107,12 @@ class AsepriteExporter(Exporter):
 
 class FramesParams(ExportParams):
     scale: int = Field(1, ge=1, le=16)
-    prefix: str | None = Field(None, description="prefixo dos arquivos (vazio = nome do asset)")
+    prefix: str | None = Field(None, description="file prefix (empty = asset name)")
 
 
 class FramesExporter(Exporter):
     id = "2d.frames"
-    title = "Frames separados (PNG)"
+    title = "Separate frames (PNG)"
     kinds = {"animation"}
     Params = FramesParams
 
@@ -131,8 +132,8 @@ class FramesExporter(Exporter):
 
 
 class SpriteSetParams(ExportParams):
-    include_base: bool = Field(True, description="primeira linha com o sprite base parado")
-    include_views: bool = Field(True, description="incluir animações das vistas/direções derivadas (2d.view)")
+    include_base: bool = Field(True, description="first row with the base sprite standing still")
+    include_views: bool = Field(True, description="include animations of derived views/directions (2d.view)")
     scale: int = Field(1, ge=1, le=16)
     padding: int = Field(0, ge=0, le=64)
     json_format: Literal["aseprite", "texturepacker", "none"] = "aseprite"
@@ -140,20 +141,20 @@ class SpriteSetParams(ExportParams):
 
 class SpriteSetExporter(Exporter):
     id = "2d.spriteset"
-    title = "Sprite set do personagem"
-    description = "Todas as animações deste sprite numa só sheet (uma linha por animação) com tags no JSON."
+    title = "Character sprite set"
+    description = "All animations of this sprite in a single sheet (one row per animation) with tags in the JSON."
     kinds = {"image", "sprite"}
     Params = SpriteSetParams
 
     def run(self, ctx: ExportContext, p: SpriteSetParams) -> list[Path]:
         store = ctx.project.store
         rows = store.search(modality="2d", kind="animation", base=ctx.asset.slug)
-        if p.include_views:  # animações das vistas derivadas (knight-back, knight-left...)
+        if p.include_views:  # animations of derived views (knight-back, knight-left...)
             for v in store.search(base=ctx.asset.slug):
                 if v["kind"] in ("image", "sprite"):
                     rows += store.search(modality="2d", kind="animation", base=v["slug"])
         if not rows:
-            raise ValueError(f"{ctx.asset.slug} não tem animações (crie com o pipeline 2d.animate)")
+            raise ValueError(tr("{slug} has no animations (create them with the 2d.animate pipeline)", slug=ctx.asset.slug))
         anims = [(r["slug"], Animation.load(store.version_dir(r["slug"], r["version"]))) for r in sorted(rows, key=lambda r: r["slug"])]
         cw = max(a.size[0] for _, a in anims)
         ch = max(a.size[1] for _, a in anims)
@@ -194,12 +195,12 @@ class SpriteSetExporter(Exporter):
 
 
 class PngParams(ExportParams):
-    scale: int = Field(1, ge=1, le=16, description="ampliação nearest (sprites)")
+    scale: int = Field(1, ge=1, le=16, description="nearest upscale (sprites)")
 
 
 class PngExporter(Exporter):
     id = "2d.png"
-    title = "PNG (escala)"
+    title = "PNG (scale)"
     kinds = {"image", "sprite"}
     Params = PngParams
 

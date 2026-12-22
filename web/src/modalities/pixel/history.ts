@@ -1,4 +1,4 @@
-// Estado da grade com desfazer/refazer (até HISTORY_LIMIT passos).
+// Grid state with undo/redo (up to HISTORY_LIMIT steps).
 import { useCallback, useRef, useState } from 'react'
 import type { Grid } from './render'
 
@@ -11,13 +11,13 @@ export function useGridHistory(initial: Grid) {
   const future = useRef<Grid[]>([])
   const [, setTick] = useState(0)
 
-  /** Troca a grade sem registrar no histórico (traço em andamento). */
+  /** Replaces the grid without recording in history (stroke in progress). */
   const set = useCallback((g: Grid) => {
     ref.current = g
     setGrid(g)
   }, [])
 
-  /** Registra `before` como passo desfazível (fim de um traço). */
+  /** Records `before` as an undoable step (end of a stroke). */
   const record = useCallback((before: Grid) => {
     past.current.push(before)
     if (past.current.length > HISTORY_LIMIT) past.current.shift()
@@ -25,7 +25,7 @@ export function useGridHistory(initial: Grid) {
     setTick((t) => t + 1)
   }, [])
 
-  /** Troca a grade como um passo desfazível. */
+  /** Replaces the grid as one undoable step. */
   const commit = useCallback(
     (g: Grid) => {
       if (g === ref.current) return

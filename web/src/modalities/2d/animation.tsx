@@ -1,6 +1,6 @@
-// Animações de sprite: player/editor (viewer de animation.json), painel de animações de um
-// sprite base e diálogo "Nova animação". Operações viram jobs (2d.anim_edit / 2d.anim_frame / 2d.animate)
-// que criam novas versões; ao terminar, a UI navega para a versão nova.
+// Sprite animations: player/editor (animation.json viewer), animations panel of a
+// base sprite and the "New animation" dialog. Operations become jobs (2d.anim_edit / 2d.anim_frame / 2d.animate)
+// that create new versions; when done, the UI navigates to the new version.
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -22,6 +22,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { ImageEditor } from './ImageEditor'
+import { tr } from '@/core/i18n'
 
 type AnimData = {
   base?: string | null
@@ -36,23 +37,23 @@ type AnimData = {
 }
 
 export const PRESETS: { id: string; title: string; frames: number; fps: number; hint: string }[] = [
-  { id: 'idle', title: 'Parado', frames: 4, fps: 6, hint: 'respirando, piscando' },
-  { id: 'walk', title: 'Andar', frames: 8, fps: 10, hint: 'ciclo de caminhada' },
-  { id: 'run', title: 'Correr', frames: 8, fps: 12, hint: 'ciclo de corrida' },
-  { id: 'attack', title: 'Ataque', frames: 6, fps: 12, hint: 'golpe com arma' },
-  { id: 'jump', title: 'Pulo', frames: 6, fps: 10, hint: 'agacha, sobe, cai' },
-  { id: 'hurt', title: 'Dano', frames: 4, fps: 10, hint: 'recebe golpe' },
-  { id: 'death', title: 'Morte', frames: 6, fps: 8, hint: 'cai no chão' },
-  { id: 'cast', title: 'Magia', frames: 6, fps: 10, hint: 'conjura feitiço' },
-  { id: 'spin', title: 'Girar (item)', frames: 8, fps: 12, hint: 'rotação 360°' },
-  { id: 'float', title: 'Flutuar (item)', frames: 6, fps: 8, hint: 'sobe e desce' },
+  { id: 'idle', title: tr('Idle'), frames: 4, fps: 6, hint: tr('breathing, blinking') },
+  { id: 'walk', title: tr('Walk'), frames: 8, fps: 10, hint: tr('walk cycle') },
+  { id: 'run', title: tr('Running'), frames: 8, fps: 12, hint: tr('run cycle') },
+  { id: 'attack', title: tr('Attack'), frames: 6, fps: 12, hint: tr('weapon strike') },
+  { id: 'jump', title: tr('Jump'), frames: 6, fps: 10, hint: tr('crouches, rises, falls') },
+  { id: 'hurt', title: tr('Hurt'), frames: 4, fps: 10, hint: tr('takes a hit') },
+  { id: 'death', title: tr('Death'), frames: 6, fps: 8, hint: tr('falls to the ground') },
+  { id: 'cast', title: tr('Cast'), frames: 6, fps: 10, hint: tr('casts a spell') },
+  { id: 'spin', title: tr('Spin (item)'), frames: 8, fps: 12, hint: tr('360° rotation') },
+  { id: 'float', title: tr('Float (item)'), frames: 6, fps: 8, hint: tr('bobs up and down') },
 ]
 
-/** Envia um job e navega para a versão criada quando ele termina. */
+/** Sends a job and navigates to the created version when it finishes. */
 function useJobNav(project: Project) {
-  const { submit: send, busy } = useCoreJobNav(project, 'Gerando com IA…')
+  const { submit: send, busy } = useCoreJobNav(project, tr('Generating with AI…'))
   const submit = (pipeline: string, params: Record<string, unknown>, asset?: string) =>
-    send(pipeline, params, asset, pipeline === '2d.anim_edit' ? 'Aplicando…' : undefined)
+    send(pipeline, params, asset, pipeline === '2d.anim_edit' ? tr('Applying…') : undefined)
   return { submit, busy }
 }
 
@@ -91,7 +92,7 @@ export function AnimationViewer({ url, asset, project }: ViewerProps) {
 
   useEffect(() => setDur(d ? String(d.frames[cur]?.duration ?? '') : ''), [d, cur])
 
-  if (!d) return <div className="p-6 text-muted-foreground">{anim.isError ? String(anim.error) : 'Carregando animação…'}</div>
+  if (!d) return <div className="p-6 text-muted-foreground">{anim.isError ? String(anim.error) : tr('Loading animation…')}</div>
 
   const fit = (() => {
     if (!box.current) return 2
@@ -109,35 +110,35 @@ export function AnimationViewer({ url, asset, project }: ViewerProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* barra superior */}
+      {/* top bar */}
       <div className="flex flex-wrap items-center gap-1 border-b px-2 py-1.5 text-xs">
-        <Button size="icon-sm" variant="ghost" onClick={() => setPlaying(!playing)} title="Play/Pause (espaço)">{playing ? <Pause /> : <Play />}</Button>
-        <Button size="icon-sm" variant="ghost" onClick={() => select((cur - 1 + n) % n)} title="Frame anterior"><ChevronLeft /></Button>
-        <Button size="icon-sm" variant="ghost" onClick={() => select((cur + 1) % n)} title="Próximo frame"><ChevronRight /></Button>
+        <Button size="icon-sm" variant="ghost" onClick={() => setPlaying(!playing)} title={tr('Play/Pause (space)')}>{playing ? <Pause /> : <Play />}</Button>
+        <Button size="icon-sm" variant="ghost" onClick={() => select((cur - 1 + n) % n)} title={tr('Previous frame')}><ChevronLeft /></Button>
+        <Button size="icon-sm" variant="ghost" onClick={() => select((cur + 1) % n)} title={tr('Next frame')}><ChevronRight /></Button>
         <span className="w-14 text-center tabular-nums text-muted-foreground">{cur + 1}/{n}</span>
-        <div className="flex w-32 items-center gap-2 px-1 text-muted-foreground" title="Velocidade de prévia">
+        <div className="flex w-32 items-center gap-2 px-1 text-muted-foreground" title={tr('Preview speed')}>
           <span className="w-9 tabular-nums">{Math.round(d.fps * speed)}fps</span>
           <Slider min={0.25} max={3} step={0.25} value={[speed]} onValueChange={(v) => setSpeed(Array.isArray(v) ? v[0] : v)} />
         </div>
-        <Button size="icon-sm" variant={onion ? 'secondary' : 'ghost'} onClick={() => setOnion(!onion)} title="Onion skin (frame anterior translúcido)"><Layers /></Button>
+        <Button size="icon-sm" variant={onion ? 'secondary' : 'ghost'} onClick={() => setOnion(!onion)} title={tr('Onion skin (translucent previous frame)')}><Layers /></Button>
         <span className="mx-1 h-5 w-px bg-border" />
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit([{ op: 'flip_h' }])} title="Espelhar todos (ex.: andar para a esquerda)"><FlipHorizontal2 /> Espelhar</Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit([{ op: 'reverse' }])} title="Inverter ordem"><Undo2 /> Inverter</Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit([{ op: 'pingpong' }])} title="Vai e volta"><ArrowLeftRight /> Ping-pong</Button>
-        <Button size="sm" variant="ghost" disabled={busy || speed === 1} onClick={() => edit([{ op: 'fps', value: Math.round(d.fps * speed) }])} title="Salvar a velocidade da prévia">
-          Salvar {Math.round(d.fps * speed)}fps
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit([{ op: 'flip_h' }])} title={tr('Flip all (e.g. walk to the left)')}><FlipHorizontal2 />{' '}{tr('Flip')}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit([{ op: 'reverse' }])} title={tr('Reverse order')}><Undo2 />{' '}{tr('Reverse')}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit([{ op: 'pingpong' }])} title={tr('Ping-pong')}><ArrowLeftRight />{' '}{tr('Ping-pong')}</Button>
+        <Button size="sm" variant="ghost" disabled={busy || speed === 1} onClick={() => edit([{ op: 'fps', value: Math.round(d.fps * speed) }])} title={tr('Save the preview speed')}>
+          {tr('Save {round}fps', { round: Math.round(d.fps * speed) })}
         </Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit([{ op: 'loop', value: !d.loop }])}><Repeat /> {d.loop ? 'Loop' : 'Uma vez'}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit([{ op: 'loop', value: !d.loop }])}><Repeat /> {d.loop ? 'Loop' : tr('Once')}</Button>
         <div className="ml-auto flex items-center gap-1">
           {busy && <Loader2 className="size-4 animate-spin text-sky-500" />}
           <select className="rounded border bg-transparent px-1 py-0.5" value={z} onChange={(e) => setZoom(Number(e.target.value))}>
             {[...new Set([z, 0.5, 1, 2, 3, 4, 6, 8, 12])].sort((a, b) => a - b).map((v) => <option key={v} value={v}>{Math.round(v * 100)}%</option>)}
           </select>
-          <ExportDialog asset={asset} project={project} initial="2d.gif" trigger={<Button size="sm"><PackageOpen /> Exportar</Button>} />
+          <ExportDialog asset={asset} project={project} initial="2d.gif" trigger={<Button size="sm"><PackageOpen />{' '}{tr('Export')}</Button>} />
         </div>
       </div>
 
-      {/* palco */}
+      {/* stage */}
       <div
         ref={box}
         tabIndex={0}
@@ -157,11 +158,11 @@ export function AnimationViewer({ url, asset, project }: ViewerProps) {
           </div>
         </div>
         <div className="absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-[11px] text-white/80">
-          {d.size[0]}×{d.size[1]} · {n} frames · {d.loop ? 'loop' : 'uma vez'}{d.method ? ` · ${d.method}` : ''}{d.base ? ` · base ${d.base}` : ''}
+          {tr('{size}×{size2} · {n} frames · {loop}{value}{value2}', { size: d.size[0], size2: d.size[1], n, loop: d.loop ? 'loop' : tr('once'), value: d.method ? ` · ${d.method}` : '', value2: d.base ? ` · base ${d.base}` : '' })}
         </div>
       </div>
 
-      {/* tira de frames + ações do frame selecionado */}
+      {/* frame strip + actions for the selected frame */}
       <div className="border-t">
         <div className="flex gap-1.5 overflow-x-auto p-2">
           {urls.map((u, i) => (
@@ -173,24 +174,24 @@ export function AnimationViewer({ url, asset, project }: ViewerProps) {
               <div className={cn('flex size-16 items-center justify-center', checker)}>
                 <img src={u} className="max-h-full max-w-full" style={{ imageRendering: pixel ? 'pixelated' : 'auto' }} />
               </div>
-              <div className="px-1 tabular-nums">{i + 1} · {d.frames[i].duration}ms</div>
+              <div className="px-1 tabular-nums">{tr('{i} · {duration}ms', { i: i + 1, duration: d.frames[i].duration })}</div>
             </button>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-1 border-t px-2 py-1.5 text-xs">
-          <span className="mr-1 font-medium">Frame {sel + 1}</span>
-          <Button size="icon-sm" variant="ghost" disabled={busy || sel === 0} title="Mover para a esquerda" onClick={() => edit([{ op: 'move', frame: sel, to: sel - 1 }])}><ChevronLeft /></Button>
-          <Button size="icon-sm" variant="ghost" disabled={busy || sel === n - 1} title="Mover para a direita" onClick={() => edit([{ op: 'move', frame: sel, to: sel + 1 }])}><ChevronRight /></Button>
-          <Button size="icon-sm" variant="ghost" disabled={busy} title="Duplicar" onClick={() => edit([{ op: 'duplicate', frame: sel }])}><Copy /></Button>
-          <Button size="icon-sm" variant="ghost" disabled={busy || n < 2} title="Apagar" onClick={() => edit([{ op: 'delete', frames: [sel] }])}><Trash2 /></Button>
-          <Input className="h-7 w-20" type="number" min={10} step={10} value={dur} onChange={(e) => setDur(e.target.value)} title="Duração (ms)" />
+          <span className="mr-1 font-medium">{tr('Frame {sel}', { sel: sel + 1 })}</span>
+          <Button size="icon-sm" variant="ghost" disabled={busy || sel === 0} title={tr('Move left')} onClick={() => edit([{ op: 'move', frame: sel, to: sel - 1 }])}><ChevronLeft /></Button>
+          <Button size="icon-sm" variant="ghost" disabled={busy || sel === n - 1} title={tr('Move right')} onClick={() => edit([{ op: 'move', frame: sel, to: sel + 1 }])}><ChevronRight /></Button>
+          <Button size="icon-sm" variant="ghost" disabled={busy} title={tr('Duplicate')} onClick={() => edit([{ op: 'duplicate', frame: sel }])}><Copy /></Button>
+          <Button size="icon-sm" variant="ghost" disabled={busy || n < 2} title={tr('Delete')} onClick={() => edit([{ op: 'delete', frames: [sel] }])}><Trash2 /></Button>
+          <Input className="h-7 w-20" type="number" min={10} step={10} value={dur} onChange={(e) => setDur(e.target.value)} title={tr('Duration (ms)')} />
           <Button size="sm" variant="ghost" disabled={busy || !dur || Number(dur) === d.frames[sel].duration} onClick={() => edit([{ op: 'duration', frames: [sel], ms: Number(dur) }])}>ms</Button>
           <FrameEditDialog asset={asset} project={project} url={urls[sel]} pixel={pixel} frame={sel} onSaved={(path) => edit([{ op: 'replace', frame: sel, image: path }])}
-            trigger={<Button size="sm" variant="ghost" disabled={busy}><Pencil /> Pixels</Button>} />
+            trigger={<Button size="sm" variant="ghost" disabled={busy}><Pencil />{' '}{tr('Pixels')}</Button>} />
           <form className="ml-auto flex min-w-60 flex-1 items-center gap-1" onSubmit={(e) => { e.preventDefault(); submit('2d.anim_frame', { input_asset: asset.ref, frame: sel, instruction: aiText }) }}>
             <Sparkles className="size-4 shrink-0 text-amber-500" />
-            <Input className="h-7" value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Refazer este frame com IA (vazio = só corrigir), ex.: “perna esquerda mais alta”" />
-            <Button size="sm" type="submit" disabled={busy}>Refazer</Button>
+            <Input className="h-7" value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder={tr('Redo this frame with AI (empty = just fix it), e.g. “left leg higher”')} />
+            <Button size="sm" type="submit" disabled={busy}>{tr('Regenerate')}</Button>
           </form>
         </div>
       </div>
@@ -208,8 +209,8 @@ function FrameEditDialog({ asset, project, url, pixel, frame, onSaved, trigger }
       <DialogTrigger render={trigger} />
       <DialogContent className="flex h-[85vh] flex-col sm:max-w-5xl">
         <DialogHeader>
-          <DialogTitle>Editar frame {frame + 1}</DialogTitle>
-          <DialogDescription>Salvar substitui o frame e cria uma nova versão da animação.</DialogDescription>
+          <DialogTitle>{tr('Edit frame {frame}', { frame: frame + 1 })}</DialogTitle>
+          <DialogDescription>{tr('Saving replaces the frame and creates a new version of the animation.')}</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-hidden rounded border">
           {open && (
@@ -226,17 +227,17 @@ function FrameEditDialog({ asset, project, url, pixel, frame, onSaved, trigger }
   )
 }
 
-// ------------------------------------------------------------------ direções (2d.view)
+// ------------------------------------------------------------------ directions (2d.view)
 
 const VIEWS: { id: string; title: string }[] = [
-  { id: 'front', title: 'Frente' },
-  { id: 'back', title: 'Costas' },
-  { id: 'right', title: 'Direita' },
-  { id: 'left', title: 'Esquerda' },
-  { id: 'front_right', title: '3/4 dir.' },
-  { id: 'front_left', title: '3/4 esq.' },
-  { id: 'back_right', title: 'Costas 3/4 dir.' },
-  { id: 'back_left', title: 'Costas 3/4 esq.' },
+  { id: 'front', title: tr('Front') },
+  { id: 'back', title: tr('Rear') },
+  { id: 'right', title: tr('Right') },
+  { id: 'left', title: tr('Left') },
+  { id: 'front_right', title: tr('3/4 right') },
+  { id: 'front_left', title: tr('3/4 left') },
+  { id: 'back_right', title: tr('Back 3/4 right') },
+  { id: 'back_left', title: tr('Back 3/4 left') },
 ]
 
 export function ViewsPanel({ asset, project }: PanelProps) {
@@ -254,8 +255,8 @@ export function ViewsPanel({ asset, project }: PanelProps) {
     const [bslug, bv] = base.split('@v')
     return (
       <p className="text-xs text-muted-foreground">
-        Vista <b>{VIEWS.find((v) => v.id === view)?.title ?? view}</b> de{' '}
-        <Link className="underline" to={`/p/${project.slug}/a/${bslug}/${parseInt(bv, 10)}`}>{bslug}</Link>. Animações criadas aqui entram no sprite set do personagem.
+        {tr('View')}{' '}<b>{VIEWS.find((v) => v.id === view)?.title ?? view}</b>{' '}{tr('of')}{' '}
+        <Link className="underline" to={`/p/${project.slug}/a/${bslug}/${parseInt(bv, 10)}`}>{bslug}</Link>{tr('. Animations created here go into the character\'s sprite set.')}
       </p>
     )
   }
@@ -281,7 +282,7 @@ export function ViewsPanel({ asset, project }: PanelProps) {
         ) : (
           <button key={v.id} onClick={() => gen(v.id)} disabled={busyView !== null}
             className="flex aspect-square flex-col items-center justify-center gap-1 rounded border border-dashed text-[10px] text-muted-foreground hover:border-primary hover:text-foreground"
-            title={`Gerar vista ${v.title}`}>
+            title={tr('Generate {title} view', { title: v.title })}>
             {busyView === v.id ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
             {v.title}
           </button>
@@ -291,7 +292,7 @@ export function ViewsPanel({ asset, project }: PanelProps) {
   )
 }
 
-// ------------------------------------------------------------------ painel do sprite base
+// ------------------------------------------------------------------ base sprite panel
 
 export function AnimationsPanel({ asset, project }: PanelProps) {
   const anims = useQuery({
@@ -301,7 +302,7 @@ export function AnimationsPanel({ asset, project }: PanelProps) {
   const list = anims.data ?? []
   return (
     <div className="space-y-2">
-      {list.length === 0 && <p className="text-xs text-muted-foreground">Nenhuma animação. Crie a partir deste sprite: andar, atacar, pular…</p>}
+      {list.length === 0 && <p className="text-xs text-muted-foreground">{tr('No animations. Create one from this sprite: walk, attack, jump…')}</p>}
       <div className="grid grid-cols-3 gap-1.5">
         {list.map((a) => (
           <Link key={a.slug} to={`/p/${project.slug}/a/${a.slug}`} className="overflow-hidden rounded border text-[10px] hover:border-primary" title={a.prompt}>
@@ -313,9 +314,9 @@ export function AnimationsPanel({ asset, project }: PanelProps) {
         ))}
       </div>
       <div className="flex gap-1.5">
-        <NewAnimationDialog asset={asset} project={project} trigger={<Button size="sm" className="flex-1"><Plus /> Nova animação</Button>} />
+        <NewAnimationDialog asset={asset} project={project} trigger={<Button size="sm" className="flex-1"><Plus />{' '}{tr('New animation')}</Button>} />
         {list.length > 0 && (
-          <ExportDialog asset={asset} project={project} initial="2d.spriteset" trigger={<Button size="sm" variant="outline" title="Exportar sprite set (todas as animações)"><Film /></Button>} />
+          <ExportDialog asset={asset} project={project} initial="2d.spriteset" trigger={<Button size="sm" variant="outline" title={tr('Export sprite set (all animations)')}><Film /></Button>} />
         )}
       </div>
     </div>
@@ -348,8 +349,8 @@ export function NewAnimationDialog({ asset, project, trigger }: { asset: AssetVe
       <DialogTrigger render={trigger} />
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Nova animação de {asset.name || asset.slug}</DialogTitle>
-          <DialogDescription>O sprite atual ({asset.ref}) é o estado inicial; a IA muda pose, ângulo e gestos mantendo o personagem.</DialogDescription>
+          <DialogTitle>{tr('New animation for {name}', { name: asset.name || asset.slug })}</DialogTitle>
+          <DialogDescription>{tr('The current sprite ({ref}) is the starting state; the AI changes pose, angle and gestures while keeping the character.', { ref: asset.ref })}</DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-4"
@@ -360,7 +361,7 @@ export function NewAnimationDialog({ asset, project, trigger }: { asset: AssetVe
           }}
         >
           <div>
-            <Label className="mb-1.5">Movimento</Label>
+            <Label className="mb-1.5">{tr('Motion')}</Label>
             <div className="grid grid-cols-5 gap-1.5">
               {PRESETS.map((p) => (
                 <button key={p.id} type="button" onClick={() => pick(preset === p.id ? null : p.id)} title={p.hint}
@@ -372,34 +373,34 @@ export function NewAnimationDialog({ asset, project, trigger }: { asset: AssetVe
             </div>
           </div>
           <div className="grid gap-1.5">
-            <Label>Descreva a animação {preset ? <span className="font-normal text-muted-foreground">(opcional, complementa o preset)</span> : null}</Label>
+            <Label>{tr('Describe the animation')}{' '}{preset ? <span className="font-normal text-muted-foreground">{tr('(optional, complements the preset)')}</span> : null}</Label>
             <Textarea rows={2} value={prompt} onChange={(e) => setPrompt(e.target.value)}
-              placeholder="andando para a frente, de perfil, olhando para a direita" />
+              placeholder={tr('walking forward, side view, facing right')} />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label className="mb-1.5">Sprites (frames): {frames}</Label>
+              <Label className="mb-1.5">{tr('Sprites (frames): {frames}', { frames })}</Label>
               <Slider min={2} max={24} value={[frames]} onValueChange={(v) => setFrames(Array.isArray(v) ? v[0] : v)} />
             </div>
             <div>
-              <Label className="mb-1.5">Velocidade: {fps} fps</Label>
+              <Label className="mb-1.5">{tr('Speed: {fps} fps', { fps })}</Label>
               <Slider min={2} max={30} value={[fps]} onValueChange={(v) => setFps(Array.isArray(v) ? v[0] : v)} />
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-4">
-            <label className="flex items-center gap-2 text-sm"><Switch checked={loop} onCheckedChange={setLoop} /> Loop (volta ao início)</label>
+            <label className="flex items-center gap-2 text-sm"><Switch checked={loop} onCheckedChange={setLoop} />{' '}{tr('Loop (returns to the start)')}</label>
             <label className="flex items-center gap-2 text-sm">
-              Método
+              {tr('Method')}
               <select className="rounded-md border bg-transparent px-2 py-1 text-sm" value={method} onChange={(e) => setMethod(e.target.value)}>
                 <option value="auto">auto</option>
-                <option value="video">vídeo (Wan 2.2: movimento fluido)</option>
-                <option value="edit">pose a pose (Qwen: rápido, mais rígido)</option>
+                <option value="video">{tr('video (Wan 2.2: fluid motion)')}</option>
+                <option value="edit">{tr('pose to pose (Qwen: fast, stiffer)')}</option>
               </select>
             </label>
             <Input className="h-8 w-48" value={name} onChange={(e) => setName(e.target.value)} placeholder={`${asset.slug}-${preset ?? 'anim'}`} />
           </div>
           <DialogFooter>
-            <Button type="submit" disabled={busy || (!preset && !prompt.trim())}><Sparkles /> Gerar animação</Button>
+            <Button type="submit" disabled={busy || (!preset && !prompt.trim())}><Sparkles />{' '}{tr('Generate animation')}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

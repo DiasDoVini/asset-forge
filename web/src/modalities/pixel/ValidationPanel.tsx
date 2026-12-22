@@ -1,15 +1,16 @@
-// Lista de checagens dos validadores (✓/✗), eliminatórias em destaque. Clicar destaca pixels no canvas.
+// List of validator checks (✓/✗), knockout ones highlighted. Clicking highlights pixels on the canvas.
 import { Loader2 } from 'lucide-react'
 import type { PixelCheck, PixelReport } from '@/core/api'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { extractHighlight } from './render'
+import { tr } from '@/core/i18n'
 
 export function ReportBadge({ report }: { report: PixelReport }) {
   return report.ok ? (
-    <Badge className="bg-emerald-600 text-white">Passa nos validadores</Badge>
+    <Badge className="bg-emerald-600 text-white">{tr('Passes the validators')}</Badge>
   ) : (
-    <Badge variant="destructive">Reprovado</Badge>
+    <Badge variant="destructive">{tr('Failed')}</Badge>
   )
 }
 
@@ -32,15 +33,15 @@ export function ValidationPanel({ report, error, loading, selected, onSelect, cl
   return (
     <div className={cn('space-y-2 text-xs', className)}>
       <div className="flex flex-wrap items-center gap-2">
-        {report ? <ReportBadge report={report} /> : !error && <span className="text-muted-foreground">sem relatório</span>}
+        {report ? <ReportBadge report={report} /> : !error && <span className="text-muted-foreground">{tr('no report')}</span>}
         {report && (
           <span className="text-muted-foreground">
-            {checks.length - failed}/{checks.length} ok{failedElim > 0 && ` · ${failedElim} eliminatória(s)`}
+            {tr('{count}/{count2} ok', { count: checks.length - failed, count2: checks.length })}{failedElim > 0 && tr(' · {failedElim} knockout', { failedElim })}
           </span>
         )}
         {loading && <Loader2 className="ml-auto size-3.5 animate-spin text-muted-foreground" />}
       </div>
-      {error && <p className="rounded bg-red-950/60 p-1.5 text-red-200">Validação indisponível: {error}</p>}
+      {error && <p className="rounded bg-red-950/60 p-1.5 text-red-200">{tr('Validation unavailable: {error}', { error })}</p>}
       <ul className="space-y-1">
         {checks.map((c) => {
           const loc = onSelect && hasLocation(c)
@@ -57,13 +58,13 @@ export function ValidationPanel({ report, error, loading, selected, onSelect, cl
                   onSelect && 'hover:bg-muted/60',
                   sel && 'ring-1 ring-fuchsia-400',
                 )}
-                title={loc ? 'Clique para destacar no canvas' : undefined}
+                title={loc ? tr('Click to highlight on the canvas') : undefined}
               >
                 <span className={cn('mt-px w-3 shrink-0 font-bold', c.ok ? 'text-emerald-400' : 'text-red-400')}>{c.ok ? '✓' : '✗'}</span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1 font-mono font-medium">
                     {c.id}
-                    {c.elim && <span className={cn('rounded px-1 font-sans text-[9px] uppercase', c.ok ? 'bg-muted text-muted-foreground' : 'bg-red-500 text-white')}>eliminatória</span>}
+                    {c.elim && <span className={cn('rounded px-1 font-sans text-[9px] uppercase', c.ok ? 'bg-muted text-muted-foreground' : 'bg-red-500 text-white')}>{tr('knockout')}</span>}
                     {loc && <span className="ml-auto text-[10px] text-fuchsia-400">◎</span>}
                   </span>
                   {c.detail && <span className="block break-words text-muted-foreground">{c.detail}</span>}

@@ -1,4 +1,4 @@
-"""Índice SQLite (regenerável) para busca/listagem rápida. A verdade está nos asset.json em disco."""
+"""SQLite index (regenerable) for fast search/listing. The source of truth is the asset.json files on disk."""
 from __future__ import annotations
 
 import json
@@ -31,7 +31,7 @@ class AssetIndex:
         with self._conn() as c:
             c.executescript(_SCHEMA)
             cols = {r[1] for r in c.execute("PRAGMA table_info(versions)")}
-            if "base" not in cols:  # índices antigos
+            if "base" not in cols:  # old indexes
                 c.execute("ALTER TABLE versions ADD COLUMN base TEXT")
 
     def _conn(self) -> sqlite3.Connection:
@@ -66,7 +66,7 @@ class AssetIndex:
             c.execute("INSERT OR REPLACE INTO asset_meta VALUES (?,?,?)", (slug, folder or "", category))
 
     def folder_counts(self) -> dict[str, int]:
-        """{pasta: nº de assets} (só pastas com assets; "" = raiz)."""
+        """{folder: number of assets} (only folders with assets; "" = root)."""
         sql = ("SELECT COALESCE(am.folder, '') AS folder, COUNT(DISTINCT v.slug) AS n FROM versions v "
                "LEFT JOIN asset_meta am ON am.slug = v.slug GROUP BY COALESCE(am.folder, '')")
         with self._conn() as c:
@@ -75,7 +75,7 @@ class AssetIndex:
     def search(self, q: str = "", modality: str | None = None, kind: str | None = None,
                tag: str | None = None, all_versions: bool = False, base: str | None = None,
                folder: str | None = None, recursive: bool = False, category: str | None = None) -> list[dict]:
-        """Por padrão devolve só a última versão de cada asset, mais recentes primeiro."""
+        """By default returns only the latest version of each asset, most recent first."""
         where, args = [], []
         if q:
             where.append("(versions.slug LIKE ? OR name LIKE ? OR prompt LIKE ? OR tags LIKE ? OR am.folder LIKE ?)")
@@ -86,7 +86,7 @@ class AssetIndex:
             where.append("kind=?"); args.append(kind)
         if tag:
             where.append("tags LIKE ?"); args.append(f'%"{tag}"%')
-        if base:  # assets derivados de outro (ex.: animações de um personagem)
+        if base:  # assets derived from another (e.g. a character's animations)
             where.append("(base = ? OR base LIKE ?)"); args += [base, f"{base}@%"]
         if folder is not None:
             if folder == "":

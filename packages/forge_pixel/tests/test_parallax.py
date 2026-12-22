@@ -1,5 +1,5 @@
-"""parallax.py (camadas de fundo que repetem em x), check_tileable_x, check_parallax_stack, presets de
-spec e o pipeline pixel.parallax."""
+"""parallax.py (background layers that repeat in x), check_tileable_x, check_parallax_stack, spec presets and
+the pixel.parallax pipeline."""
 import numpy as np
 import pytest
 from PIL import Image
@@ -14,17 +14,17 @@ from forge_pixel.spec import PaletteSet, default_specs, spec_name_for_file
 COLS = ["#101010", "#202020", "#303030", "#404040", "#505050", "#7e1a2f"]
 
 
-# ---------------------------------------------------------------- geradores periódicos
+# ---------------------------------------------------------------- periodic generators
 
 def test_periodic_profile_is_seamless_and_deterministic():
     p = P.periodic_profile(640, 7)
     assert p.shape == (640,)
     assert np.array_equal(p, P.periodic_profile(640, 7))
     assert not np.array_equal(p, P.periodic_profile(640, 8))
-    # a "volta" (última -> primeira) é um passo comum, não um salto
+    # the "wrap-around" (last -> first) is a common step, not a jump
     steps = np.abs(np.diff(p))
     assert abs(p[0] - p[-1]) <= steps.max() + 1e-9
-    # ciclos fracionários quebrariam a emenda: recusados
+    # fractional cycles would break the seam: refused
     with pytest.raises(ValueError):
         P.periodic_profile(64, 1, ((1.5, 1.0),))
 
@@ -45,11 +45,11 @@ def test_banded_gradient_bands_and_wobble():
     assert g2[11, 1] == 0 and g2[12, 1] == 1 and g2[8, 3] == 1
 
 
-# ---------------------------------------------------------------- tela circular
+# ---------------------------------------------------------------- circular canvas
 
 def test_canvas_wraps_x_and_keeps_binary_alpha():
     cv = P.LayerCanvas(32, 8, COLS)
-    cv.rect(30, 2, 4, 2, "#303030")              # atravessa a borda direita
+    cv.rect(30, 2, 4, 2, "#303030")              # crosses the right edge
     a = np.asarray(cv.image())
     assert (a[2:4, 30:32, 3] == 255).all() and (a[2:4, 0:2, 3] == 255).all()
     assert set(np.unique(a[..., 3])) <= {0, 255}
@@ -59,7 +59,7 @@ def test_canvas_wraps_x_and_keeps_binary_alpha():
         cv.ci("#123456")
     cv2 = P.LayerCanvas(16, 16, COLS, fill="#101010")
     cv2.disc(8, 8, 3, "#505050")
-    cv2.disc(8, 8, 6, "#404040", only=["#101010"])     # halo não cobre o disco
+    cv2.disc(8, 8, 6, "#404040", only=["#101010"])     # halo does not cover the disc
     assert cv2.idx[8, 8] == cv2.ci("#505050") and cv2.idx[8, 3] == cv2.ci("#404040")
     assert cv2.used_colors() == ["#101010", "#404040", "#505050"]
 
@@ -78,12 +78,12 @@ def test_check_tileable_x_passes_periodic_and_fails_breaks():
     c = V.check_tileable_x(img)
     assert c.ok, c.detail
     assert c.data["alpha_mismatch_rows"] == 0
-    # rampa horizontal: cada coluna um tom, a emenda salta de claro para escuro
+    # horizontal ramp: each column one tone, the seam jumps from light to dark
     a = np.zeros((48, 128, 4), np.uint8)
     a[..., :3] = np.linspace(0, 255, 128).astype(np.uint8)[None, :, None]
     a[..., 3] = 255
     assert not V.check_tileable_x(a).ok
-    # silhueta que não fecha: metade direita alta, esquerda baixa
+    # silhouette that does not close: right half tall, left low
     b = np.asarray(img).copy()
     b[:, 120:, :3] = 255
     assert not V.check_tileable_x(b).ok
@@ -117,28 +117,28 @@ def test_check_parallax_stack_rules():
     assert c.ok, c.detail
     assert c.data["order"] == ["far", "mid", "near"]
     assert all(v > 0 for m in c.data["margins"].values() for v in m.values())
-    # ordem trocada: o distante mais contrastado que o próximo
+    # swapped order: the far one more contrasted than the near one
     bad = V.check_parallax_stack({"far": near, "mid": mid, "near": far}, [solid])
-    assert not bad.ok and "não cresce" in bad.detail
-    # croma igual entre camadas passa (não decrescente); croma que diminui reprova
+    assert not bad.ok and "does not grow" in bad.detail
+    # equal chroma between layers passes (non-decreasing); chroma that decreases fails
     grey_lo = layer((0x20, 0x20, 0x20), (0x28, 0x28, 0x28), 0.10)
     grey_hi = layer((0x20, 0x20, 0x20), (0x40, 0x40, 0x40), 0.30)
     same = V.check_parallax_stack([grey_lo, grey_hi], [solid])
     assert same.ok, same.detail
-    assert same.data["layers"]["camada 0"]["chroma"] == same.data["layers"]["camada 1"]["chroma"]
+    assert same.data["layers"]["layer 0"]["chroma"] == same.data["layers"]["layer 1"]["chroma"]
     less = V.check_parallax_stack([layer((0x1f, 0x20, 0x29), (0x24, 0x25, 0x36), 0.10), grey_hi], [solid])
-    assert not less.ok and "croma diminui" in less.detail
-    # camada mais clara que o sólido
+    assert not less.ok and "chroma decreases" in less.detail
+    # layer lighter than the solid
     bright = layer((0x8a, 0x8f, 0xa6), (0xb3, 0xb9, 0xd0), 0.5)
     assert not V.check_parallax_stack([far, bright], [solid]).ok
-    # transparência não conta: só os pixels opacos entram na medida
+    # transparency does not count: only opaque pixels enter the measurement
     tr = near.copy()
     tr[:20, :, 3] = 0
-    assert V.check_parallax_stack([far, tr], [solid]).data["layers"]["camada 1"]["contrast"] >= 0
+    assert V.check_parallax_stack([far, tr], [solid]).data["layers"]["layer 1"]["contrast"] >= 0
     assert not V.check_parallax_stack([], [solid]).ok
 
 
-# ---------------------------------------------------------------- spec e pranchas
+# ---------------------------------------------------------------- spec and sheets
 
 def test_parallax_specs_and_names():
     s = default_specs()
@@ -159,7 +159,7 @@ def test_composite_and_scroll_offsets_wrap():
     assert P.scroll_offsets(100, [0.08, 0.5]) == [-8, -50]
     frames = P.scroll_frames([far, near], [0.08, 0.5], [0, 10])
     assert len(frames) == 2 and frames[0].size == (128, 48)
-    # a coluna carmim anda 5 px para a esquerda (0,5 x 10), com volta
+    # the crimson column moves 5 px to the left (0.5 x 10), wrapping around
     a = np.asarray(frames[1])
     assert tuple(a[0, 123, :3]) == (0x7e, 0x1a, 0x2f)
     t = P.tile_x(far, 2)
@@ -188,7 +188,7 @@ def test_pixel_parallax_pipeline(tmp_path):
     assert "parallax_stack" in ex
     rep = (proj.store.files_of(av, "report"))
     assert any(f.name == "report.md" for f in rep)
-    # cor de outro grupo não emprestado reprova a paleta
+    # color from another, non-borrowed group fails the palette
     cv = P.LayerCanvas(640, 360, COLS, fill="#7e1a2f")
     av2 = run_pipeline(proj, "pixel.parallax", {"map": pmod.from_image(cv.image()).to_dict(),
                                                 "file_name": "bg_teste_far_v01.png", "borrow_groups": ["cenario/a"]})

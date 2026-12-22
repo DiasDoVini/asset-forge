@@ -1,5 +1,5 @@
-// Desenho em <canvas> do Pixel Studio (editor e viewer): xadrez, sprite, grade, overlay da spec,
-// destaques de checagens, seleção e cursor.
+// <canvas> drawing for Pixel Studio (editor and viewer): checkerboard, sprite, grid, spec overlay,
+// check highlights, selection and cursor.
 import type { PixelSpec } from '@/core/api'
 import { gridToImageData, pivotTopLeft, safeAreaTopLeft, type Grid, type Highlight } from './render'
 import type { Pt, Rect } from './tools'
@@ -13,7 +13,7 @@ const GOLD = '#ffd23f'
 
 let scratch: HTMLCanvasElement | null = null
 
-/** Canvas W×H com a grade (reaproveitado entre quadros). */
+/** W×H canvas with the grid (reused across frames). */
 export function gridCanvas(g: Grid): HTMLCanvasElement {
   scratch ??= document.createElement('canvas')
   if (scratch.width !== g.w) scratch.width = g.w
@@ -53,7 +53,7 @@ export function drawGridLines(ctx: CanvasRenderingContext2D, w: number, h: numbe
   }
 }
 
-/** Área segura (verde) e pivô (cruz carmesim, centro dourado). Spec com origem inferior esquerda. */
+/** Safe area (green) and pivot (crimson cross, golden center). Spec with bottom-left origin. */
 export function drawSpecOverlay(ctx: CanvasRenderingContext2D, spec: Pick<PixelSpec, 'pivot' | 'safe_area'>, h: number, v: View, show: { safe: boolean; pivot: boolean }) {
   const { z, ox, oy } = v
   if (show.safe && spec.safe_area) {
@@ -131,7 +131,7 @@ export function drawBorder(ctx: CanvasRenderingContext2D, w: number, h: number, 
   ctx.strokeRect(v.ox - 0.5, v.oy - 0.5, w * v.z + 1, h * v.z + 1)
 }
 
-/** Linha do eixo de espelho (centro X). */
+/** Mirror axis line (X center). */
 export function drawMirrorAxis(ctx: CanvasRenderingContext2D, w: number, h: number, v: View) {
   const x = v.ox + (w / 2) * v.z
   ctx.strokeStyle = 'rgba(56,189,248,0.7)'

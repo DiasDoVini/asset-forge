@@ -1,5 +1,5 @@
-// Tarefas de instalação/download em segundo plano (servidor): progresso, cancelar e log. Usado pela tela de
-// Instalação e pela aba Modelos das Opções.
+// Background install/download tasks (server): progress, cancel and log. Used by the Setup screen
+// and by the Models tab in Options.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, CircleX, Download, Loader2, X } from 'lucide-react'
@@ -7,10 +7,11 @@ import { toast } from 'sonner'
 import { api, type SetupTask } from '../api'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { tr } from '@/core/i18n'
 
 export const fmtBytes = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(b >= 1e10 ? 0 : 1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(0)} MB` : `${Math.max(0, b / 1e3).toFixed(0)} KB`)
 
-/** Lista de tarefas; enquanto houver alguma rodando, atualiza a cada segundo. */
+/** Task list; while any is running, refreshes every second. */
 export function useSetupTasks() {
   return useQuery({
     queryKey: ['setup-tasks'],
@@ -19,13 +20,13 @@ export function useSetupTasks() {
   })
 }
 
-/** Inicia a instalação de um item e avisa quando terminar (as consultas de estado são invalidadas). */
+/** Starts the installation of an item and notifies when it finishes (state queries are invalidated). */
 export function useInstall(after: string[][] = []) {
   const qc = useQueryClient()
   return async (item: string, title: string) => {
     try {
       await api.setupInstall(item)
-      toast.success(`${title}: iniciado`, { description: 'Acompanhe o progresso na lista.' })
+      toast.success(tr('{title}: started', { title }), { description: tr('Follow the progress in the list.') })
     } catch (e) {
       toast.error(`${title}: ${e instanceof Error ? e.message : e}`)
     }
@@ -46,12 +47,12 @@ export function TaskProgress({ task, compact = false }: { task: SetupTask; compa
         {running ? <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" /> : task.status === 'done' ? <CircleCheck className="size-3.5 shrink-0 text-emerald-500" /> : <CircleX className="size-3.5 shrink-0 text-red-400" />}
         {!compact && <span className="shrink-0 font-medium">{task.title}</span>}
         <span className="min-w-0 flex-1 truncate text-muted-foreground" title={task.message}>
-          {task.status === 'queued' ? 'na fila…' : task.message}
+          {task.status === 'queued' ? tr('queued…') : task.message}
         </span>
         {pct !== null && running && <span className="shrink-0 tabular-nums">{fmtBytes(task.done)} / {fmtBytes(task.total)} · {pct.toFixed(0)}%</span>}
-        <button className="shrink-0 underline-offset-2 hover:underline" onClick={() => setLog(!log)}>{log ? 'ocultar log' : 'log'}</button>
+        <button className="shrink-0 underline-offset-2 hover:underline" onClick={() => setLog(!log)}>{log ? tr('hide log') : 'log'}</button>
         {running && (
-          <Button size="icon-xs" variant="ghost" title="Cancelar" onClick={async () => { await api.setupCancel(task.id); qc.invalidateQueries({ queryKey: ['setup-tasks'] }) }}>
+          <Button size="icon-xs" variant="ghost" title={tr('Cancel')} onClick={async () => { await api.setupCancel(task.id); qc.invalidateQueries({ queryKey: ['setup-tasks'] }) }}>
             <X />
           </Button>
         )}
@@ -70,8 +71,8 @@ export function TaskProgress({ task, compact = false }: { task: SetupTask; compa
   )
 }
 
-/** Botão "Baixar/Instalar" que vira a barra de progresso da tarefa ativa do item. */
-export function InstallButton({ item, title, label = 'Baixar', tasks, onInstall, disabled }: {
+/** "Download/Install" button that turns into the progress bar of the item's active task. */
+export function InstallButton({ item, title, label = tr('Download'), tasks, onInstall, disabled }: {
   item: string
   title: string
   label?: string
@@ -84,7 +85,7 @@ export function InstallButton({ item, title, label = 'Baixar', tasks, onInstall,
   return (
     <div className="flex min-w-0 items-center gap-2">
       <Button size="sm" variant="outline" disabled={disabled} onClick={() => onInstall(item, title)}><Download /> {label}</Button>
-      {t && t.status !== 'done' && <span className="truncate text-xs text-red-400" title={t.message}>{t.status === 'cancelled' ? 'cancelado' : t.message}</span>}
+      {t && t.status !== 'done' && <span className="truncate text-xs text-red-400" title={t.message}>{t.status === 'cancelled' ? tr('cancelled') : t.message}</span>}
     </div>
   )
 }

@@ -1,58 +1,58 @@
-# Plano de polimento da UI (out/2026)
+# UI polish plan (Oct 2026)
 
-Análise feita por um subagente (Fable) com o app rodando a 1440×900, 760 e 420 px de largura e lendo `web/src`.
-A arquitetura de informação é sólida e o tema escuro é consistente. As lacunas são de polimento: estados de carregando
-e de erro, diálogos nativos do navegador, toolbar da galeria lotada, acessibilidade de botões só com ícone e
-inconsistências entre telas.
+Based on an analysis of the running app at 1440×900, 760 and 420 px wide and of `web/src`.
+The information architecture is solid and the dark theme is consistent. The gaps are polish: loading and error
+states, native browser dialogs, a crowded gallery toolbar, accessibility of icon-only buttons, and
+inconsistencies between screens.
 
-## Achados principais
+## Main findings
 
-1. **Estados de carregando e de erro.** Hoje são texto cru, sem forma de recuperar. "Carregando…" e o erro em vermelho
-   aparecem sem link de volta. Na galeria, a grade fica em branco antes de aparecer o estado vazio.
-2. **`window.confirm` e `window.prompt` em 17 lugares.** Quebram o tema e o foco por teclado.
-3. **Toolbar da galeria.** Ocupa 3 linhas a 1440 px e 5 linhas a 760 px.
-4. **Botões só com ícone sem nome acessível.** O `Tooltip` existe, mas não é usado. Controles que só aparecem no hover
-   não podem ser alcançados pelo teclado.
-5. **"Gerar" em tela estreita.** A lista de ~30 pipelines enterra o formulário.
-6. **Títulos de pipeline misturam inglês e português.**
-7. **Abas e segmentos.** São cinco implementações diferentes.
-8. **`<select>` nativo.** Estilizado de jeitos diferentes (alturas `h-7`, `h-8` e `h-9`).
-9. **Cabeçalhos de página.** Tamanhos, margens e larguras máximas não batem entre as telas.
-10. **Validação do formulário de geração.** É fraca ("falta: prompt" pequeno), e as descrições aparecem cortadas.
-11. **Progresso dos jobs.** Só é visível na página de jobs.
-12. **Rota padrão.** Não existe; uma URL desconhecida mostra a tela em branco.
-13. **Painel lateral do asset.** Não separa o que é só leitura do que é editável, e os inputs não têm label.
-14. **Controles só no hover.** Checkbox do card, ações de pasta e o pin.
-15. **Detalhes menores.**
-    - Texto de 10 a 11 px.
-    - O subtítulo da Home mostra um caminho de disco.
-    - A Home não tem estado vazio.
-    - Os toasts cobrem a linha do tempo do editor.
-    - Há um emoji no estado vazio.
+1. **Loading and error states.** Today they are raw text with no way to recover. "Loading…" and the red error
+   appear without a link back. In the gallery, the grid stays blank before the empty state shows up.
+2. **`window.confirm` and `window.prompt` in 17 places.** They break the theme and keyboard focus.
+3. **Gallery toolbar.** It takes 3 rows at 1440 px and 5 rows at 760 px.
+4. **Icon-only buttons without an accessible name.** `Tooltip` exists but is not used. Controls that only appear on
+   hover cannot be reached with the keyboard.
+5. **"Generate" on a narrow screen.** The list of ~30 pipelines buries the form.
+6. **Pipeline titles mix English and Portuguese.**
+7. **Tabs and segments.** There are five different implementations.
+8. **Native `<select>`.** Styled in different ways (heights `h-7`, `h-8` and `h-9`).
+9. **Page headers.** Sizes, margins and max widths do not match across screens.
+10. **Generate form validation.** It is weak (a small "missing: prompt"), and descriptions appear truncated.
+11. **Job progress.** It is only visible on the jobs page.
+12. **Default route.** There is none; an unknown URL shows a blank screen.
+13. **Asset side panel.** It does not separate what is read-only from what is editable, and inputs have no label.
+14. **Hover-only controls.** The card checkbox, folder actions and the pin.
+15. **Minor details.**
+    - Text of 10 to 11 px.
+    - The Home subtitle shows a disk path.
+    - Home has no empty state.
+    - Toasts cover the editor timeline.
+    - There is an emoji in the empty state.
 
-## Itens de trabalho
+## Work items
 
-- **W1** `PageState`: loading, erro (com Voltar e Tentar de novo) e vazio, em todas as páginas.
-- **W2** `ConfirmDialog` e `PromptDialog` (`useConfirm`) no lugar de `window.confirm/prompt`.
-- **W3** Toolbar da galeria reagrupada: busca, modalidade, botão Filtros recolhível, "Novo" em um menu e "Importar".
-- **W4** `aria-label` e `Tooltip` nos botões só com ícone; controles do hover visíveis com foco.
-- **W5** Primitivo `NativeSelect` único.
-- **W6** Gerar: seletor de pipeline responsivo, validação clara e descrições sem corte.
-- **W7** Indicador persistente de jobs ativos (progresso na barra lateral), com toast "Pronto" e botão Abrir.
-- **W8** Abas e segmentos unificados nos Tabs do Base UI.
-- **W9** `PageHeader` e grade de layout comum.
-- **W10** Painel do asset em seções: Organização, Detalhes (com labels e Salvar só quando há mudança) e Geração.
-- **W11** Rota padrão (404) e trilha Projeto › pasta › asset.
-- **W12** Títulos de pipeline em português no cliente.
-- **W13** Tamanho mínimo de texto de 12 px e toasts no topo.
+- **W1** `PageState`: loading, error (with Back and Retry) and empty, on every page.
+- **W2** `ConfirmDialog` and `PromptDialog` (`useConfirm`) in place of `window.confirm/prompt`.
+- **W3** Regrouped gallery toolbar: search, modality, a collapsible Filters button, "New" in a menu and "Import".
+- **W4** `aria-label` and `Tooltip` on icon-only buttons; hover controls visible on focus.
+- **W5** A single `NativeSelect` primitive.
+- **W6** Generate: responsive pipeline selector, clear validation and untruncated descriptions.
+- **W7** Persistent indicator of active jobs (progress in the sidebar), with a "Done" toast and an Open button.
+- **W8** Tabs and segments unified on the Base UI Tabs.
+- **W9** `PageHeader` and a common layout grid.
+- **W10** Asset panel in sections: Organization, Details (with labels and Save only when there are changes) and Generation.
+- **W11** Default route (404) and a Project › folder › asset breadcrumb.
+- **W12** Pipeline titles in Portuguese on the client.
+- **W13** Minimum text size of 12 px and toasts at the top.
 
-## Não mexer
+## Leave alone
 
-- Arquitetura da barra lateral.
-- Abas do projeto na URL e `?f=` da pasta.
-- Árvore de pastas com arrastar e soltar.
+- Sidebar architecture.
+- Project tabs in the URL and the folder's `?f=`.
+- Folder tree with drag and drop.
 - AssetPicker.
-- Cards de job (repetir, variação, editar e repetir).
-- Telas de Instalação e de Opções > ComfyUI.
-- Invalidação do cache por WebSocket.
-- Tokens do tema.
+- Job cards (retry, variation, edit and retry).
+- The Setup and Options > ComfyUI screens.
+- Cache invalidation over WebSocket.
+- Theme tokens.

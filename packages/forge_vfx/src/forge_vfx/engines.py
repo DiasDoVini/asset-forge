@@ -1,8 +1,8 @@
-"""Exportação de sistemas de partículas para engines.
+"""Particle system export to engines.
 
-Godot 4: cena .tscn com um CPUParticles2D por emissor (y para baixo: o y é invertido).
-Unity: o JSON + texturas + um script de editor (AssetForgeParticles.cs) que cria o GameObject com
-ParticleSystems pelo menu Tools ▸ Asset Forge ▸ Build Particle System (1 unidade = 100 px).
+Godot 4: .tscn scene with one CPUParticles2D per emitter (y points down: y is flipped).
+Unity: the JSON + textures + an editor script (AssetForgeParticles.cs) that creates the GameObject with
+ParticleSystems from the menu Tools ▸ Asset Forge ▸ Build Particle System (1 unit = 100 px).
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def _f(x: float) -> str:
 
 
 def _curve_points(em: Emitter) -> tuple[list[list[float]], float]:
-    """Pontos da curva de tamanho normalizados para 0..1 (Godot/Unity) + fator máximo."""
+    """Size curve points normalized to 0..1 (Godot/Unity) + maximum factor."""
     mx = max(1e-6, max(v for _, v in em.size_curve))
     return [[t, v / mx] for t, v in em.size_curve], mx
 
@@ -35,7 +35,7 @@ def _amount(em: Emitter, duration: float) -> int:
 
 
 def godot_tscn(ps: ParticleSystem, tex_paths: dict[str, str], res_dir: str) -> str:
-    """tex_paths: textura do emissor → nome do arquivo PNG; res_dir: pasta res:// onde ficam os PNGs."""
+    """tex_paths: emitter texture → PNG file name; res_dir: res:// folder where the PNGs go."""
     ext, subs, nodes = [], [], []
     tex_ids: dict[str, str] = {}
     for i, (tex, fname) in enumerate(sorted(tex_paths.items())):
@@ -218,7 +218,7 @@ public static class AssetForgeParticles
 
 
 def unity_json(ps: ParticleSystem) -> dict:
-    """JSON achatado para o JsonUtility do Unity (sem listas de listas)."""
+    """Flattened JSON for Unity's JsonUtility (no lists of lists)."""
     ems = []
     for em in ps.emitters:
         d = em.model_dump()

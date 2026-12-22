@@ -2,7 +2,7 @@ import * as React from "react"
 import { ChevronDown } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-/** <select> nativo com o visual dos outros controles (altura casando com Button size sm/default). */
+/** Native <select> styled like the other controls (height matching Button size sm/default). */
 function NativeSelect({
   className,
   size = "default",

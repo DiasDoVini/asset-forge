@@ -1,5 +1,5 @@
-"""Inimigos em N poses (aceite §C): preset enemy_skeleton, folha de poses (pose_sheet), silhueta de dano,
-e pipeline pixel.poses."""
+"""Enemies in N poses (acceptance §C): enemy_skeleton preset, pose sheet (pose_sheet), damage silhouette,
+and the pixel.poses pipeline."""
 import json
 import re
 from pathlib import Path
@@ -41,7 +41,7 @@ def project(tmp_path):
 def test_enemy_skeleton_preset():
     s = SPECS["enemy_skeleton"]
     assert s.kind == "enemy" and s.canvas == (40, 60) and s.pivot == (10, 0)
-    assert (s.pivot[0] / s.width, s.pivot[1] / s.height) == (0.25, 0.0)      # spritePivot do .meta
+    assert (s.pivot[0] / s.width, s.pivot[1] / s.height) == (0.25, 0.0)      # .meta spritePivot
     assert s.safe_area == (1, 0, 38, 59) and s.outline == "required" and s.check_anchor
     assert s.palette_group == "inimigo/esqueleto" and "danger" in s.tags
     assert spec_name_for_file("enemy_catacumba_esqueleto_v02_3.png") == "enemy_skeleton"
@@ -54,7 +54,7 @@ def test_enemy_skeleton_preset():
     assert not V.check_name("enemy_catacumba_esqueleto_v02_0_hit_x.png", s).ok
 
 
-# ---------------------------------------------------------------- folha e silhueta
+# ---------------------------------------------------------------- sheet and silhouette
 
 def _frame(x, w=12, h=16, color="#d9d0bf"):
     a = np.zeros((h, w, 4), np.uint8)
@@ -75,7 +75,7 @@ def test_pose_sheet_strip_and_grid():
     grid, gm = pose_sheet(imgs, columns=2, padding=1)
     assert grid.size == (25, 50) and gm["rows"] == 3 and gm["frames"][3]["rect"] == [13, 17, 12, 16]
     assert gm["frames"][0]["class"] is None
-    with pytest.raises(ValueError, match="mesmo canvas"):
+    with pytest.raises(ValueError, match="same canvas"):
         pose_sheet([_frame(0), _frame(0, w=10)])
 
 
@@ -92,7 +92,7 @@ def test_hit_silhouette_and_review_images():
 # ---------------------------------------------------------------- pipeline pixel.poses
 
 def _pose_map(arm_dx: int, eye: str = "R") -> dict:
-    """Bonequinho 12x16: corpo fixo, braço/arma que avança `arm_dx` px."""
+    """Little stick figure 12x16: fixed body, arm/weapon that advances `arm_dx` px."""
     rows = ["." * 12 for _ in range(16)]
     g = [list(r) for r in rows]
     for y in range(4, 15):
@@ -113,7 +113,7 @@ SPEC_SMALL = {"base": "enemy", "canvas": [12, 16], "pivot": [3, 0], "palette_gro
 
 def test_pixel_poses_pipeline(project):
     maps = [_pose_map(2), _pose_map(3), _pose_map(5), _pose_map(7)]
-    maps[1]["legend"]["b"] = "#dad0be"                               # fora da paleta: quantiza
+    maps[1]["legend"]["b"] = "#dad0be"                               # outside the palette: quantizes
     params = {"maps": maps, "classes": ["loco", "loco", "ataque", "ataque"], "labels": ["a", "b", "c", "d"],
               "spec": SPEC_SMALL, "prefix": "enemy_catacumba_teste_v02"}
     av = run_pipeline(project, "pixel.poses", params)
@@ -140,8 +140,8 @@ def test_pixel_poses_pipeline(project):
     assert set(rep["frames"]) == {f"enemy_catacumba_teste_v02_{i}.png" for i in range(4)}
     assert all(r["ok"] for r in rep["frames"].values()), [r["checks"] for r in rep["frames"].values() if not r["ok"]]
     pairs = {(p["from"], p["to"]) for c in rep["pose_set"]["checks"] if c["id"] == "pose_change" for p in c["data"]["pairs"]}
-    assert pairs == {(0, 1), (2, 3)}                                  # só dentro da classe
-    # determinismo: mesmas poses = mesmos bytes
+    assert pairs == {(0, 1), (2, 3)}                                  # only within the class
+    # determinism: same poses = same bytes
     av2 = run_pipeline(project, "pixel.poses", params)
     a = {f.name: f.read_bytes() for f in store.files_of(av, "part")}
     b = {f.name: f.read_bytes() for f in store.files_of(av2, "part")}
@@ -150,10 +150,10 @@ def test_pixel_poses_pipeline(project):
 
 
 def test_pixel_poses_rejects_bad_input(project):
-    with pytest.raises(ValueError, match="classes tem 1"):
+    with pytest.raises(ValueError, match="classes has 1"):
         run_pipeline(project, "pixel.poses", {"maps": [_pose_map(2), _pose_map(3)], "classes": ["a"],
                                               "spec": SPEC_SMALL})
-    with pytest.raises(ValueError, match="canvas da spec"):
+    with pytest.raises(ValueError, match="canvas of spec"):
         run_pipeline(project, "pixel.poses", {"maps": [_pose_map(2)], "spec": "enemy"})
 
 
@@ -167,24 +167,24 @@ def test_fx_alert_preset():
 
 
 def test_pose_set_cyclic_compares_last_to_first():
-    imgs = [_frame(0), _frame(1), _frame(2), _frame(9)]               # 2 -> 9 muda tudo; 9 -> 0 também
+    imgs = [_frame(0), _frame(1), _frame(2), _frame(9)]               # 2 -> 9 changes everything; 9 -> 0 too
     base = {c.id: c for c in V.check_pose_set(imgs[:3] + [_frame(3)], classes=["a"] * 4)}
     loop = {c.id: c for c in V.check_pose_set(imgs[:3] + [_frame(3)], classes=["a"] * 4, cyclic=["a"])}
     assert [(p["from"], p["to"]) for p in base["pose_change"].data["pairs"]] == [(0, 1), (1, 2), (2, 3)]
     assert [(p["from"], p["to"]) for p in loop["pose_change"].data["pairs"]][-1] == (3, 0)
     assert loop["pose_change"].data["cyclic"] == ["a"]
-    assert not loop["pose_change"].ok                                   # 3 -> 0 anda 3 px: mais de 60%
+    assert not loop["pose_change"].ok                                   # 3 -> 0 moves 3 px: more than 60%
     two = {c.id: c for c in V.check_pose_set(imgs[:2], classes=["a", "a"], cyclic=["a"])}
-    assert len(two["pose_change"].data["pairs"]) == 1                   # 2 quadros: o laço é o mesmo par
+    assert len(two["pose_change"].data["pairs"]) == 1                   # 2 frames: the loop is the same pair
 
 
 def _bat_map(wing_up: bool, head_extra: int = 0) -> dict:
-    """Voador 12x12: corpo fixo (x 4..7, y 2..9 de baixo) e uma asa que sobe ou desce."""
+    """Flyer 12x12: fixed body (x 4..7, y 2..9 from the bottom) and a wing that goes up or down."""
     g = [["."] * 12 for _ in range(12)]
     for y in range(2, 10):
         for x in range(4, 8):
             g[11 - y][x] = "b"
-    g[11 - 8][6] = "R"                                                  # olho em y=8
+    g[11 - 8][6] = "R"                                                  # eye at y=8
     for x in range(8, 8 + head_extra):
         g[11 - 8][x] = "b"
     for x in range(1, 4):
@@ -212,15 +212,15 @@ def test_pixel_poses_body_coherence(project):
     assert av.extra["pixel"]["body"]["box"] == [4, 1, 9, 10]
     meta = json.loads(next(f for f in project.store.files_of(av, "source") if f.name == "sheet.json").read_text("utf-8"))
     assert meta["animations"] == {"voo": [0, 1]} and meta["pivot"]["norm"] == [0.5, 0.5]
-    # cabeça 2 px mais larga numa pose do ciclo: a coerência do corpo reprova o conjunto
+    # head 2 px wider in one pose of the cycle: body coherence fails the set
     bad = run_pipeline(project, "pixel.poses", {**params, "maps": [_bat_map(True), _bat_map(False, head_extra=2)]})
     assert not bad.extra["validation"]["ok_all"] and bad.extra["validation"]["pose_set"]["body_head"] is False
-    # head_offsets aceita chaves em texto (JSON) e libera a pose à parte
+    # head_offsets accepts text keys (JSON) and releases the separate pose
     ok2 = run_pipeline(project, "pixel.poses", {**params, "maps": [_bat_map(True), _bat_map(False, head_extra=2)],
                                                 "body": {**BODY, "compare": [0, 1], "head_poses": [0],
                                                          "head_offsets": {"1": [0, 2]}}})
     assert ok2.extra["validation"]["pose_set"]["body_head"] is True
-    with pytest.raises(ValueError, match="reservada"):
+    with pytest.raises(ValueError, match="reserved"):
         run_pipeline(project, "pixel.poses", {**params, "sheet_meta": {"frames": []}})
-    with pytest.raises(ValueError, match="fora de 0..1"):
+    with pytest.raises(ValueError, match="outside 0..1"):
         run_pipeline(project, "pixel.poses", {**params, "body": {**BODY, "compare": [0, 5]}})

@@ -1,8 +1,9 @@
-"""Refinador de vídeo: o crítico vê 8 quadros ao longo do clipe."""
+"""Video refiner: the critic sees 8 frames across the clip."""
 from __future__ import annotations
 
 from PIL import Image
 
+from forge_core.i18n import tr
 from forge_core.refine import Action, ActionSpec, Brief, Preview, PreviewContext, Refiner, preview_from_image
 
 from . import ff
@@ -10,30 +11,30 @@ from . import ff
 
 class ClipRefiner(Refiner):
     id = "video.clip"
-    title = "Clipe de vídeo"
-    description = "Vídeo curto refinado até a ação e o visual atenderem o brief (avaliação por quadros ao longo do tempo)."
+    title = "Video clip"
+    description = "Short video refined until the action and the look meet the brief (review by frames over time)."
     default_criteria = [
-        "A ação pedida acontece de forma clara e na ordem certa",
-        "Personagens e objetos mantêm a identidade (sem deformar ou trocar de aparência)",
-        "Movimento natural, sem tremores, membros extras ou objetos surgindo do nada",
-        "Enquadramento e estilo coerentes com o brief",
+        "The requested action happens clearly and in the right order",
+        "Characters and objects keep their identity (no deforming or changing appearance)",
+        "Natural motion, no jitter, extra limbs or objects appearing out of nowhere",
+        "Framing and style consistent with the brief",
     ]
 
     def initial_action(self, brief: Brief) -> Action:
         if brief.references:
             return Action(pipeline="video.animate", params={"input_asset": "$reference", "prompt": brief.prompt},
-                          note="animar a referência")
-        return Action(pipeline="video.generate", params={"prompt": brief.prompt}, note="primeiro clipe a partir do texto")
+                          note=tr("animate the reference"))
+        return Action(pipeline="video.generate", params={"prompt": brief.prompt}, note=tr("first clip from the text"))
 
     def actions(self) -> list[ActionSpec]:
         return [
-            ActionSpec("video.generate", "gerar de novo (prompt mais específico sobre ação e câmera, outra seed/engine)",
-                       "prompt em inglês: sujeito + ação + câmera; engine wan14 para movimento mais fiel"),
-            ActionSpec("video.animate", "animar a partir de uma imagem (referência ou um quadro bom)", 'input_asset="$reference"'),
-            ActionSpec("video.regen_segment", "só um trecho está ruim: refazer entre dois tempos mantendo o resto",
-                       'input_asset="$current"; start/end em segundos; prompt do que deve acontecer'),
-            ActionSpec("video.extend", "o clipe está bom mas termina cedo", 'input_asset="$current"; prompt do que vem depois'),
-            ActionSpec("video.edit", "ajustes de montagem: cortar, velocidade, loop, fades", 'input_asset="$current"'),
+            ActionSpec("video.generate", tr("generate again (more specific prompt about action and camera, another seed/engine)"),
+                       tr("prompt in English: subject + action + camera; wan14 engine for more faithful motion")),
+            ActionSpec("video.animate", tr("animate from an image (reference or a good frame)"), 'input_asset="$reference"'),
+            ActionSpec("video.regen_segment", tr("only one segment is bad: redo between two times keeping the rest"),
+                       tr("input_asset=\"$current\"; start/end in seconds; prompt of what should happen")),
+            ActionSpec("video.extend", tr("the clip is good but ends too early"), tr("input_asset=\"$current\"; prompt of what comes next")),
+            ActionSpec("video.edit", tr("assembly adjustments: trim, speed, loop, fades"), 'input_asset="$current"'),
         ]
 
     def previews(self, ctx: PreviewContext) -> list[Preview]:
@@ -46,12 +47,12 @@ class ClipRefiner(Refiner):
         sheet = Image.new("RGB", (w * 4, h * 2))
         for i, f in enumerate(frames):
             sheet.paste(f.resize((w, h)), ((i % 4) * w, (i // 4) * h))
-        label = f"8 quadros ao longo de {info.duration:.1f}s (esq.→dir., cima→baixo), {info.width}x{info.height}"
+        label = tr("8 frames across {duration:.1f}s (left→right, top→bottom), {width}x{height}", duration=info.duration, width=info.width, height=info.height)
         return [preview_from_image(sheet, ctx, "frames.png", label)]
 
     def critic_guidance(self) -> str:
-        return ("Avalie continuidade entre os quadros: identidade do personagem, anatomia, objetos que somem ou surgem. "
-                "Se só uma parte do tempo falhar, prefira video.regen_segment naquele intervalo.")
+        return ("Evaluate continuity between the frames: character identity, anatomy, objects that vanish or appear. "
+                "If only one part of the timeline fails, prefer video.regen_segment on that interval.")
 
 
 REFINERS = [ClipRefiner()]

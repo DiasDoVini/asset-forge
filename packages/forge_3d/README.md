@@ -19,7 +19,7 @@ Run everything from the monorepo root: `uv run forge ...`. Every pipeline writes
 | `3d.bake_pbr` | no | textured mesh / animation | new version | complete the PBR set: normal map baked from the dense surface, uniform metallic/roughness where none exist; saves `basecolor/metallic/roughness/normal.png` |
 | `3d.skeleton` | no | mesh / skeleton animation | animation asset `<slug>-anim` | skinned skeleton: auto-fit Mixamo-compatible humanoid (neck/shoulders from the silhouette, hands from the arm mass, legs over the feet) or creature (spine, head, tail, one leg per foot, arched knees), or edited `joints`; skin weights by geodesic voxel distance + bone heat diffusion; skinned glTF (joints/weights/inverse bind matrices). Clips use the same format as part rigs (bone = part) |
 | `3d.texture_ai` | yes | generated mesh / animation | new version | `method: "hunyuan3d-paint"` (default in the GUI): Hunyuan3D-Paint 2.1 generates 6 consistent views from the source image and bakes them into the UVs (needs the dedicated instance + converted paint weights, see `comfy/`). `method: "project"`: projects the source image (camera found by silhouette matching) + back/side views generated with Qwen-Image-Edit; unseen areas take the nearest seen color |
-| `3d.apply_texture` | – | textured mesh / animation | new version | replace textures with painted images (`textures: {"model" or part: path}`) - used by the Pintar tab |
+| `3d.apply_texture` | – | textured mesh / animation | new version | replace textures with painted images (`textures: {"model" or part: path}`) - used by the Paint tab |
 | `3d.rig` | – | mesh (or animation) | new asset `<slug>-anim` (kind `animation`) | split into animatable parts by regions (box/cylinder/sphere) with pivots and hierarchy, `components`, add other assets as `props`; on an animation asset it splits more parts and keeps the clips (pass `-a <same slug>`) |
 | `3d.animate` | – | animation | new version | add/replace a clip: explicit `clip` keyframes, procedural `presets` (hinge, slide, spin, bob, recoil, shake, pulse), or a `prompt` planned by Claude (`@slug` mentions become props; reports missing parts) |
 | `3d.character` | yes | image / mesh | animation asset `<slug>-char` (+ `<slug>-char-base`, one mesh asset per extracted prop) | concept → animatable character: Qwen-Image-Edit redraws it in a T-pose copying the animation library's mannequin, without `remove` (weapons, held items, capes...), `loose_clothing` fitted/kept/removed; every `extract` item is redrawn alone and generated as its own 3D prop; the body is regenerated in 3D (`3d.image_to_3d`) and rigged as `3d.character_rig` |
@@ -67,8 +67,8 @@ uv run forge export chest-anim 3d.animation_glb -p my-game -o out/
 
 Prompt planning calls Claude (`claude-opus-5-5`, structured output) and needs `ANTHROPIC_API_KEY` or an
 `ant auth login` profile on the server. Exporters: `3d.animation_glb` (GLB with selected clips) and
-`3d.animation_media` (GIF/MP4/WebM from frames the web UI renders). The web UI has **Peças** (regions, pivots,
-props) and **Animar** (timeline, gizmo keyframes, presets, grab/release, AI prompt, export) tabs.
+`3d.animation_media` (GIF/MP4/WebM from frames the web UI renders). The web UI has **Parts** (regions, pivots,
+props) and **Animate** (timeline, gizmo keyframes, presets, grab/release, AI prompt, export) tabs.
 
 ## Characters
 
@@ -76,7 +76,7 @@ props) and **Animar** (timeline, gizmo keyframes, presets, grab/release, AI prom
 
 - **Animation library**: folders of GLB files with a skinned humanoid and animations - made for Quaternius'
   Universal Animation Library 1 and 2 (CC0, `Unreal-Godot/UAL*_Standard.glb`; `*_RM.glb` = root motion). Set the
-  folders in Options > Animações 3D (`settings.json` → `3d.animation_libraries`), `FORGE_ANIM_LIBRARY` or
+  folders in Options > 3D animations (`settings.json` → `3d.animation_libraries`), `FORGE_ANIM_LIBRARY` or
   `<data>/animations`. The first in-place library is also the T-pose mannequin shown to the image editor.
 - **Retargeting** (`geometry/retarget.py`) works on world rotations: each library bone's rotation away from its
   bind pose drives the matching bone, after lining up the character's rest bone directions with the library's

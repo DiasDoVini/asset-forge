@@ -1,7 +1,7 @@
 [project]
 name = "asset-forge"
 version = "0.1.0"
-description = "Gerador local de assets 2D/3D, áudio, VFX e vídeo para jogos (monorepo)"
+description = "Local generator of 2D/3D, audio, VFX and video assets for games (monorepo)"
 requires-python = ">=3.12"
 license = "MIT"
 dependencies = ["forge-core", "forge-2d", "forge-3d", "forge-audio", "forge-vfx", "forge-video", "forge-pixel"]

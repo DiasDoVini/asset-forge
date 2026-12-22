@@ -1,9 +1,10 @@
-// Texto em pixel art: fonte bitmap 3×5 embutida (sem dependências) e fontes pixel (Google Fonts, arquivo .ttf/.otf ou
-// do sistema) rasterizadas sem antialiasing: o alfa vira 0 ou 255, então só entra a cor escolhida.
+// Pixel art text: built-in 3×5 bitmap font (no dependencies) and pixel fonts (Google Fonts, .ttf/.otf file or
+// system) rasterized without antialiasing: alpha becomes 0 or 255, so only the chosen color is used.
 import type { RGBA } from './raster'
 import type { Img } from './selection'
+import { tr } from '@/core/i18n'
 
-// 3×5, linhas de cima para baixo (bits 4,2,1 = colunas esquerda→direita)
+// 3×5, rows from top to bottom (bits 4,2,1 = columns left→right)
 const G3x5: Record<string, number[]> = {
   A: [2, 5, 7, 5, 5], B: [6, 5, 6, 5, 6], C: [3, 4, 4, 4, 3], D: [6, 5, 5, 5, 6], E: [7, 4, 6, 4, 7], F: [7, 4, 6, 4, 4],
   G: [3, 4, 5, 5, 3], H: [5, 5, 7, 5, 5], I: [7, 2, 2, 2, 7], J: [1, 1, 1, 5, 2], K: [5, 5, 6, 5, 5], L: [4, 4, 4, 4, 7],
@@ -21,21 +22,21 @@ const G3x5: Record<string, number[]> = {
 }
 
 export type FontChoice =
-  | { kind: 'bitmap' } // 3×5 embutida
-  | { kind: 'css'; family: string } // Google Fonts / sistema / arquivo já carregado
+  | { kind: 'bitmap' } // built-in 3×5
+  | { kind: 'css'; family: string } // Google Fonts / system / already loaded file
 
 export const WEB_PIXEL_FONTS: { family: string; size: number; note: string }[] = [
-  { family: 'Silkscreen', size: 8, note: 'caixa alta, 8 px' },
+  { family: 'Silkscreen', size: 8, note: tr('all caps, 8 px') },
   { family: 'Pixelify Sans', size: 16, note: '16 px' },
-  { family: 'Press Start 2P', size: 8, note: 'estilo NES, 8 px' },
+  { family: 'Press Start 2P', size: 8, note: tr('NES style, 8 px') },
   { family: 'VT323', size: 16, note: 'terminal, 16 px' },
-  { family: 'Tiny5', size: 8, note: '5 px de altura' },
+  { family: 'Tiny5', size: 8, note: tr('5 px tall') },
   { family: 'Jersey 10', size: 10, note: '10 px' },
 ]
 
 const loaded = new Set<string>()
 
-/** Carrega uma fonte do Google Fonts (só na primeira vez). */
+/** Loads a font from Google Fonts (only the first time). */
 export async function loadWebFont(family: string, size: number): Promise<void> {
   if (!loaded.has(family)) {
     const link = document.createElement('link')
@@ -44,14 +45,14 @@ export async function loadWebFont(family: string, size: number): Promise<void> {
     document.head.appendChild(link)
     await new Promise<void>((res, rej) => {
       link.onload = () => res()
-      link.onerror = () => rej(new Error(`não consegui baixar a fonte ${family}`))
+      link.onerror = () => rej(new Error(tr('could not download font {family}', { family })))
     })
     loaded.add(family)
   }
   await document.fonts.load(`${size}px "${family}"`)
 }
 
-/** Registra uma fonte de arquivo (.ttf/.otf/.woff) e devolve o nome para usar. */
+/** Registers a font from a file (.ttf/.otf/.woff) and returns the name to use. */
 export async function loadFontFile(file: File): Promise<string> {
   const family = `AF ${file.name.replace(/\.[^.]+$/, '')}`
   const face = new FontFace(family, await file.arrayBuffer())
@@ -64,7 +65,7 @@ const stripAccents = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '')
 
 export type TextOpts = { font: FontChoice; size: number; color: RGBA; spacing: number; lineGap: number; scale: number }
 
-/** Rasteriza o texto (várias linhas) numa imagem recortada ao conteúdo. */
+/** Rasterizes the text (multiple lines) into an image cropped to the content. */
 export function renderText(text: string, o: TextOpts): Img | null {
   const lines = text.split('\n')
   if (o.font.kind === 'bitmap') {

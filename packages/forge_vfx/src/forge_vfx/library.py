@@ -1,9 +1,10 @@
-"""Biblioteca de shaders prontos (funcionam sem LLM) + seleção por palavras-chave e cores do prompt."""
+"""Library of ready-made shaders (work without an LLM) + selection by prompt keywords and colors."""
 from __future__ import annotations
 
 import re
 from typing import Any
 
+from forge_core.i18n import tr
 from .shaders import ShaderDef
 
 
@@ -22,7 +23,7 @@ def _t(name: str, description: str, keywords: list[str], code: str, uniforms: li
                        "uniforms": uniforms, "code": code.strip() + "\n", "template": name}
 
 
-_t("fire", "Chama de fogueira/tocha subindo, com núcleo quente.", ["fire", "flame", "torch", "burn", "fogo", "chama", "tocha", "fogueira", "inferno"], """
+_t("fire", "Rising campfire/torch flame with a hot core.", ["fire", "flame", "torch", "burn", "fogo", "chama", "tocha", "fogueira", "inferno"], """
 vec4 effect(vec2 uv) {
     float t = uTime * uSpeed;
     float n = fbm(vec2(uv.x * 3.0, uv.y * 2.0 - t * 1.8));
@@ -37,11 +38,11 @@ vec4 effect(vec2 uv) {
     col = mix(col, vec3(1.0, 1.0, 0.9), smoothstep(0.8, 1.0, heat));
     return vec4(col * uIntensity, body);
 }
-""", [_u("uColorInner", "color", [1.0, 0.82, 0.3, 1.0], label="Núcleo"), _u("uColorOuter", "color", [1.0, 0.25, 0.04, 1.0], label="Borda"),
-      _u("uSpeed", "float", 1.0, 0.0, 4.0, "Velocidade"), _u("uSize", "float", 1.0, 0.3, 1.6, "Largura"),
-      _u("uIntensity", "float", 1.2, 0.0, 3.0, "Intensidade")])
+""", [_u("uColorInner", "color", [1.0, 0.82, 0.3, 1.0], label="Core"), _u("uColorOuter", "color", [1.0, 0.25, 0.04, 1.0], label="Edge"),
+      _u("uSpeed", "float", 1.0, 0.0, 4.0, "Speed"), _u("uSize", "float", 1.0, 0.3, 1.6, "Width"),
+      _u("uIntensity", "float", 1.2, 0.0, 3.0, "Intensity")])
 
-_t("energy_shield", "Escudo/bolha de energia com borda brilhante, células e pulso.", ["shield", "barrier", "bubble", "force field", "forcefield", "escudo", "barreira", "bolha", "proteção"], """
+_t("energy_shield", "Energy shield/bubble with a glowing edge, cells and pulse.", ["shield", "barrier", "bubble", "force field", "forcefield", "escudo", "barreira", "bolha", "proteção"], """
 vec4 effect(vec2 uv) {
     vec2 p = (uv - 0.5) * 2.0;
     float r = length(p);
@@ -54,10 +55,10 @@ vec4 effect(vec2 uv) {
     vec3 col = uColor.rgb * (0.7 + rim * 0.8) + vec3(1.0) * wave * 0.3;
     return vec4(col, clamp(a * uIntensity, 0.0, 1.0));
 }
-""", [_u("uColor", "color", [0.3, 0.75, 1.0, 1.0], label="Cor"), _u("uCells", "float", 4.0, 1.0, 12.0, "Células"),
-      _u("uIntensity", "float", 1.0, 0.0, 3.0, "Intensidade")])
+""", [_u("uColor", "color", [0.3, 0.75, 1.0, 1.0], label="Color"), _u("uCells", "float", 4.0, 1.0, 12.0, "Cells"),
+      _u("uIntensity", "float", 1.0, 0.0, 3.0, "Intensity")])
 
-_t("portal", "Portal/vórtice girando com braços espirais e núcleo claro.", ["portal", "vortex", "warp", "wormhole", "swirl", "vórtice", "redemoinho", "teleporte", "fenda"], """
+_t("portal", "Spinning portal/vortex with spiral arms and a bright core.", ["portal", "vortex", "warp", "wormhole", "swirl", "vórtice", "redemoinho", "teleporte", "fenda"], """
 vec4 effect(vec2 uv) {
     vec2 pc = polar(uv);
     float r = pc.x * 2.0;
@@ -74,10 +75,10 @@ vec4 effect(vec2 uv) {
     float a = clamp(arms + core + rim + ring * 0.15, 0.0, 1.0) * smoothstep(1.0, 0.93, r);
     return vec4(col, a);
 }
-""", [_u("uColorA", "color", [0.45, 0.1, 0.9, 1.0], label="Cor externa"), _u("uColorB", "color", [0.2, 0.9, 1.0, 1.0], label="Cor interna"),
-      _u("uSpeed", "float", 1.5, 0.0, 6.0, "Velocidade"), _u("uTwist", "float", 1.2, 0.0, 4.0, "Torção")], duration=4.0)
+""", [_u("uColorA", "color", [0.45, 0.1, 0.9, 1.0], label="Outer color"), _u("uColorB", "color", [0.2, 0.9, 1.0, 1.0], label="Inner color"),
+      _u("uSpeed", "float", 1.5, 0.0, 6.0, "Speed"), _u("uTwist", "float", 1.2, 0.0, 4.0, "Twist")], duration=4.0)
 
-_t("magic_circle", "Círculo mágico girando com anéis, runas e hexagrama.", ["magic circle", "rune", "summon", "spell circle", "sigil", "círculo mágico", "runa", "invocação", "selo"], """
+_t("magic_circle", "Spinning magic circle with rings, runes and a hexagram.", ["magic circle", "rune", "summon", "spell circle", "sigil", "círculo mágico", "runa", "invocação", "selo"], """
 vec4 effect(vec2 uv) {
     vec2 p = (uv - 0.5) * 2.0;
     float r = length(p);
@@ -109,10 +110,10 @@ vec4 effect(vec2 uv) {
     float alpha = clamp((m + halo) * uIntensity * pulse, 0.0, 1.0) * step(r, 1.0);
     return vec4(mix(uColor.rgb, vec3(1.0), m * 0.35), alpha);
 }
-""", [_u("uColor", "color", [1.0, 0.75, 0.25, 1.0], label="Cor"), _u("uSpeed", "float", 0.6, 0.0, 3.0, "Rotação"),
-      _u("uIntensity", "float", 1.0, 0.0, 3.0, "Intensidade")], duration=4.0)
+""", [_u("uColor", "color", [1.0, 0.75, 0.25, 1.0], label="Color"), _u("uSpeed", "float", 0.6, 0.0, 3.0, "Rotation"),
+      _u("uIntensity", "float", 1.0, 0.0, 3.0, "Intensity")], duration=4.0)
 
-_t("lightning", "Raio/arco elétrico vertical com tremulação.", ["lightning", "electric", "thunder", "bolt", "zap", "shock", "raio", "elétrico", "trovão", "choque"], """
+_t("lightning", "Vertical electric bolt/arc with flicker.", ["lightning", "electric", "thunder", "bolt", "zap", "shock", "raio", "elétrico", "trovão", "choque"], """
 float boltDist(vec2 p, float seed, float t) {
     float x = 0.0;
     float amp = 0.2;
@@ -138,10 +139,10 @@ vec4 effect(vec2 uv) {
     float i = (core + g * 0.55 + g2 * 0.5) * fade * flash;
     return vec4(mix(uColor.rgb, vec3(1.0), core), clamp(i, 0.0, 1.0));
 }
-""", [_u("uColor", "color", [0.55, 0.75, 1.0, 1.0], label="Cor"), _u("uFlicker", "float", 14.0, 1.0, 40.0, "Trocas por segundo"),
-      _u("uWidth", "float", 1.0, 0.3, 4.0, "Espessura")], duration=1.0)
+""", [_u("uColor", "color", [0.55, 0.75, 1.0, 1.0], label="Color"), _u("uFlicker", "float", 14.0, 1.0, 40.0, "Switches per second"),
+      _u("uWidth", "float", 1.0, 0.3, 4.0, "Thickness")], duration=1.0)
 
-_t("plasma_orb", "Orbe de energia/plasma com veios e halo.", ["orb", "plasma", "energy ball", "fireball", "sphere", "core", "orbe", "esfera", "plasma", "bola de energia"], """
+_t("plasma_orb", "Energy/plasma orb with veins and a halo.", ["orb", "plasma", "energy ball", "fireball", "sphere", "core", "orbe", "esfera", "plasma", "bola de energia"], """
 vec4 effect(vec2 uv) {
     vec2 p = (uv - 0.5) * 2.0;
     float r = length(p);
@@ -156,10 +157,10 @@ vec4 effect(vec2 uv) {
     float a = clamp(body * 0.95 + halo + veins, 0.0, 1.0);
     return vec4(col, a);
 }
-""", [_u("uColorA", "color", [0.15, 0.4, 1.0, 1.0], label="Cor A"), _u("uColorB", "color", [0.6, 0.95, 1.0, 1.0], label="Cor B"),
-      _u("uRadius", "float", 0.55, 0.2, 0.9, "Raio"), _u("uSpeed", "float", 1.0, 0.0, 4.0, "Velocidade")])
+""", [_u("uColorA", "color", [0.15, 0.4, 1.0, 1.0], label="Color A"), _u("uColorB", "color", [0.6, 0.95, 1.0, 1.0], label="Color B"),
+      _u("uRadius", "float", 0.55, 0.2, 0.9, "Radius"), _u("uSpeed", "float", 1.0, 0.0, 4.0, "Speed")])
 
-_t("shockwave", "Onda de choque circular que expande e some (one-shot).", ["shockwave", "shock wave", "ring", "pulse", "impact wave", "nova", "onda de choque", "anel", "pulso", "impacto"], """
+_t("shockwave", "Circular shockwave that expands and fades (one-shot).", ["shockwave", "shock wave", "ring", "pulse", "impact wave", "nova", "onda de choque", "anel", "pulso", "impacto"], """
 vec4 effect(vec2 uv) {
     vec2 p = (uv - 0.5) * 2.0;
     float r = length(p);
@@ -173,10 +174,10 @@ vec4 effect(vec2 uv) {
     vec3 col = mix(uColor.rgb, vec3(1.0), ring * fade * 0.5);
     return vec4(col, clamp(a * uIntensity, 0.0, 1.0));
 }
-""", [_u("uColor", "color", [0.6, 0.85, 1.0, 1.0], label="Cor"), _u("uThickness", "float", 1.0, 0.2, 3.0, "Espessura"),
-      _u("uIntensity", "float", 1.2, 0.0, 3.0, "Intensidade")], one_shot=True, duration=0.8)
+""", [_u("uColor", "color", [0.6, 0.85, 1.0, 1.0], label="Color"), _u("uThickness", "float", 1.0, 0.2, 3.0, "Thickness"),
+      _u("uIntensity", "float", 1.2, 0.0, 3.0, "Intensity")], one_shot=True, duration=0.8)
 
-_t("explosion", "Explosão com bola de fogo e fumaça (one-shot).", ["explosion", "explode", "blast", "boom", "detonation", "grenade", "explosão", "explodir", "bomba", "detonação"], """
+_t("explosion", "Explosion with a fireball and smoke (one-shot).", ["explosion", "explode", "blast", "boom", "detonation", "grenade", "explosão", "explodir", "bomba", "detonação"], """
 vec4 effect(vec2 uv) {
     vec2 p = (uv - 0.5) * 2.0;
     float pr = uProgress;
@@ -194,10 +195,10 @@ vec4 effect(vec2 uv) {
     float alpha = body * (1.0 - smoothstep(0.6, 1.0, pr));
     return vec4(col * (0.7 + heat * 0.6), clamp(alpha, 0.0, 1.0));
 }
-""", [_u("uColorHot", "color", [1.0, 0.85, 0.3, 1.0], label="Núcleo"), _u("uColorFire", "color", [0.95, 0.35, 0.05, 1.0], label="Fogo"),
-      _u("uColorSmoke", "color", [0.18, 0.16, 0.15, 1.0], label="Fumaça")], blend="alpha", one_shot=True, duration=1.2)
+""", [_u("uColorHot", "color", [1.0, 0.85, 0.3, 1.0], label="Core"), _u("uColorFire", "color", [0.95, 0.35, 0.05, 1.0], label="Fire"),
+      _u("uColorSmoke", "color", [0.18, 0.16, 0.15, 1.0], label="Smoke")], blend="alpha", one_shot=True, duration=1.2)
 
-_t("dissolve", "Sprite se desintegrando com borda incandescente (one-shot, usa textura).", ["dissolve", "disintegrate", "burn away", "fade out", "death", "vanish", "dissolver", "desintegrar", "sumir", "morte"], """
+_t("dissolve", "Sprite disintegrating with a glowing edge (one-shot, uses texture).", ["dissolve", "disintegrate", "burn away", "fade out", "death", "vanish", "dissolver", "desintegrar", "sumir", "morte"], """
 vec4 effect(vec2 uv) {
     vec4 tex = sampleTex(uv);
     float n = fbm(uv * uScale);
@@ -207,10 +208,10 @@ vec4 effect(vec2 uv) {
     vec3 col = mix(tex.rgb, uEdgeColor.rgb * 1.6, band);
     return vec4(col, tex.a * alive);
 }
-""", [_u("uEdgeColor", "color", [1.0, 0.5, 0.1, 1.0], label="Borda"), _u("uEdgeWidth", "float", 0.06, 0.0, 0.3, "Largura da borda"),
-      _u("uScale", "float", 6.0, 1.0, 20.0, "Escala do ruído")], blend="alpha", mode="sprite", uses_texture=True, one_shot=True, duration=1.5)
+""", [_u("uEdgeColor", "color", [1.0, 0.5, 0.1, 1.0], label="Edge"), _u("uEdgeWidth", "float", 0.06, 0.0, 0.3, "Edge width"),
+      _u("uScale", "float", 6.0, 1.0, 20.0, "Noise scale")], blend="alpha", mode="sprite", uses_texture=True, one_shot=True, duration=1.5)
 
-_t("outline_glow", "Contorno brilhante pulsando em volta do sprite (seleção, buff, item raro).", ["outline", "glow", "highlight", "selected", "rare", "aura outline", "contorno", "brilho", "destaque", "selecionado", "raro"], """
+_t("outline_glow", "Pulsing glowing outline around the sprite (selection, buff, rare item).", ["outline", "glow", "highlight", "selected", "rare", "aura outline", "contorno", "brilho", "destaque", "selecionado", "raro"], """
 vec4 effect(vec2 uv) {
     vec4 tex = sampleTex(uv);
     vec2 px = vec2(uWidth) / uResolution;
@@ -224,10 +225,10 @@ vec4 effect(vec2 uv) {
     vec3 col = mix(uColor.rgb, tex.rgb, tex.a);
     return vec4(col, max(tex.a, outline * pulse));
 }
-""", [_u("uColor", "color", [1.0, 0.85, 0.2, 1.0], label="Cor"), _u("uWidth", "float", 4.0, 1.0, 16.0, "Espessura (px)"),
-      _u("uPulse", "float", 0.5, 0.0, 1.0, "Pulso")], blend="alpha", mode="sprite", uses_texture=True, duration=1.5708)
+""", [_u("uColor", "color", [1.0, 0.85, 0.2, 1.0], label="Color"), _u("uWidth", "float", 4.0, 1.0, 16.0, "Thickness (px)"),
+      _u("uPulse", "float", 0.5, 0.0, 1.0, "Pulse")], blend="alpha", mode="sprite", uses_texture=True, duration=1.5708)
 
-_t("hologram", "Holograma com linhas de varredura, tremulação e glitch (usa textura).", ["hologram", "holo", "glitch", "scanline", "projection", "ghost", "holograma", "projeção", "fantasma"], """
+_t("hologram", "Hologram with scan lines, flicker and glitch (uses texture).", ["hologram", "holo", "glitch", "scanline", "projection", "ghost", "holograma", "projeção", "fantasma"], """
 vec4 effect(vec2 uv) {
     float t = uTime;
     float g = step(0.9, hash11(floor(t * 12.0))) * (hash11(floor(uv.y * 30.0) + floor(t * 12.0)) - 0.5) * 0.08;
@@ -239,10 +240,10 @@ vec4 effect(vec2 uv) {
     vec3 col = uColor.rgb * (0.4 + lum * 1.2) * scan * flicker + uColor.rgb * band * 0.6;
     return vec4(col, tex.a * uOpacity * (0.6 + 0.4 * scan));
 }
-""", [_u("uColor", "color", [0.3, 0.9, 1.0, 1.0], label="Cor"), _u("uLines", "float", 60.0, 10.0, 200.0, "Linhas"),
-      _u("uOpacity", "float", 0.85, 0.0, 1.0, "Opacidade")], blend="alpha", mode="sprite", uses_texture=True)
+""", [_u("uColor", "color", [0.3, 0.9, 1.0, 1.0], label="Color"), _u("uLines", "float", 60.0, 10.0, 200.0, "Lines"),
+      _u("uOpacity", "float", 0.85, 0.0, 1.0, "Opacity")], blend="alpha", mode="sprite", uses_texture=True)
 
-_t("heal_aura", "Coluna de luz com brilhos subindo (cura, buff, regeneração).", ["heal", "healing", "regen", "buff", "aura", "holy", "blessing", "cura", "curar", "bênção", "sagrado", "regeneração"], """
+_t("heal_aura", "Column of light with sparkles rising (heal, buff, regeneration).", ["heal", "healing", "regen", "buff", "aura", "holy", "blessing", "cura", "curar", "bênção", "sagrado", "regeneração"], """
 vec4 effect(vec2 uv) {
     float t = uTime * uSpeed;
     float x = uv.x - 0.5;
@@ -262,10 +263,10 @@ vec4 effect(vec2 uv) {
     vec3 col = mix(uColor.rgb, vec3(1.0), clamp(sp * twinkle, 0.0, 1.0) * 0.6);
     return vec4(col, clamp(i * uIntensity, 0.0, 1.0));
 }
-""", [_u("uColor", "color", [0.4, 1.0, 0.5, 1.0], label="Cor"), _u("uSpeed", "float", 1.0, 0.0, 4.0, "Velocidade"),
-      _u("uIntensity", "float", 1.0, 0.0, 3.0, "Intensidade")])
+""", [_u("uColor", "color", [0.4, 1.0, 0.5, 1.0], label="Color"), _u("uSpeed", "float", 1.0, 0.0, 4.0, "Speed"),
+      _u("uIntensity", "float", 1.0, 0.0, 3.0, "Intensity")])
 
-_t("smoke", "Coluna de fumaça/névoa subindo.", ["smoke", "fog", "mist", "steam", "dust cloud", "vapor", "fumaça", "névoa", "neblina", "poeira"], """
+_t("smoke", "Rising smoke/fog column.", ["smoke", "fog", "mist", "steam", "dust cloud", "vapor", "fumaça", "névoa", "neblina", "poeira"], """
 vec4 effect(vec2 uv) {
     vec2 p = (uv - vec2(0.5, 0.3)) * vec2(2.0, 1.6);
     float t = uTime * uSpeed;
@@ -276,10 +277,10 @@ vec4 effect(vec2 uv) {
     vec3 col = mix(uColor.rgb * 0.6, uColor.rgb, n);
     return vec4(col, d);
 }
-""", [_u("uColor", "color", [0.62, 0.62, 0.66, 1.0], label="Cor"), _u("uSpeed", "float", 0.4, 0.0, 2.0, "Velocidade"),
-      _u("uDensity", "float", 1.0, 0.0, 2.0, "Densidade")], blend="alpha", duration=5.0)
+""", [_u("uColor", "color", [0.62, 0.62, 0.66, 1.0], label="Color"), _u("uSpeed", "float", 0.4, 0.0, 2.0, "Speed"),
+      _u("uDensity", "float", 1.0, 0.0, 2.0, "Density")], blend="alpha", duration=5.0)
 
-_t("water_caustics", "Água com cáusticas animadas (fundo/superfície).", ["water", "caustics", "ocean", "pool", "underwater", "river", "água", "cáusticas", "oceano", "piscina", "rio"], """
+_t("water_caustics", "Water with animated caustics (background/surface).", ["water", "caustics", "ocean", "pool", "underwater", "river", "água", "cáusticas", "oceano", "piscina", "rio"], """
 // distance to the border between the two nearest cells (F2 - F1): thin bright network
 float cellEdge(vec2 p, float t) {
     vec2 i = floor(p);
@@ -307,11 +308,11 @@ vec4 effect(vec2 uv) {
     vec3 col = mix(uDeep.rgb, uShallow.rgb, 0.5 + w.x) + vec3(c) * uShine;
     return vec4(col, 1.0);
 }
-""", [_u("uDeep", "color", [0.02, 0.2, 0.35, 1.0], label="Fundo"), _u("uShallow", "color", [0.05, 0.5, 0.65, 1.0], label="Raso"),
-      _u("uScale", "float", 5.0, 1.0, 20.0, "Escala"), _u("uSpeed", "float", 1.0, 0.0, 4.0, "Velocidade"),
-      _u("uShine", "float", 0.8, 0.0, 2.0, "Brilho")], blend="alpha", mode="fullscreen", duration=4.0)
+""", [_u("uDeep", "color", [0.02, 0.2, 0.35, 1.0], label="Background"), _u("uShallow", "color", [0.05, 0.5, 0.65, 1.0], label="Shallow"),
+      _u("uScale", "float", 5.0, 1.0, 20.0, "Scale"), _u("uSpeed", "float", 1.0, 0.0, 4.0, "Speed"),
+      _u("uShine", "float", 0.8, 0.0, 2.0, "Glow")], blend="alpha", mode="fullscreen", duration=4.0)
 
-_t("sparkles", "Estrelinhas cintilando (tesouro, magia, poeira mágica).", ["sparkle", "sparkles", "twinkle", "stars", "glitter", "fairy", "treasure", "brilhos", "estrelas", "cintilar", "purpurina", "fada", "tesouro"], """
+_t("sparkles", "Twinkling little stars (treasure, magic, magic dust).", ["sparkle", "sparkles", "twinkle", "stars", "glitter", "fairy", "treasure", "brilhos", "estrelas", "cintilar", "purpurina", "fada", "tesouro"], """
 vec4 effect(vec2 uv) {
     float t = uTime * uSpeed;
     float i = 0.0;
@@ -330,21 +331,21 @@ vec4 effect(vec2 uv) {
     float edge = smoothstep(0.5, 0.35, length(uv - 0.5));
     return vec4(mix(uColor.rgb, vec3(1.0), clamp(i - 0.5, 0.0, 1.0)), clamp(i * edge, 0.0, 1.0));
 }
-""", [_u("uColor", "color", [1.0, 0.85, 0.35, 1.0], label="Cor"), _u("uDensity", "float", 0.35, 0.05, 1.0, "Densidade"),
-      _u("uSpeed", "float", 1.0, 0.0, 4.0, "Velocidade")], duration=3.1416)
+""", [_u("uColor", "color", [1.0, 0.85, 0.35, 1.0], label="Color"), _u("uDensity", "float", 0.35, 0.05, 1.0, "Density"),
+      _u("uSpeed", "float", 1.0, 0.0, 4.0, "Speed")], duration=3.1416)
 
-_t("hit_flash", "Flash de dano no sprite com tremida (one-shot, usa textura).", ["hit", "damage", "hurt", "flash", "impact flash", "dano", "acerto", "machucar", "piscar"], """
+_t("hit_flash", "Damage flash on the sprite with a shake (one-shot, uses texture).", ["hit", "damage", "hurt", "flash", "impact flash", "dano", "acerto", "machucar", "piscar"], """
 vec4 effect(vec2 uv) {
     float k = 1.0 - uProgress;
     vec2 shake = (hash22(vec2(floor(uProgress * 20.0), 1.0)) - 0.5) * uShake * k * 0.04;
     vec4 tex = sampleTex(uv + shake);
     return vec4(mix(tex.rgb, uColor.rgb, k * k), tex.a);
 }
-""", [_u("uColor", "color", [1.0, 1.0, 1.0, 1.0], label="Cor do flash"), _u("uShake", "float", 1.0, 0.0, 4.0, "Tremida")],
+""", [_u("uColor", "color", [1.0, 1.0, 1.0, 1.0], label="Flash color"), _u("uShake", "float", 1.0, 0.0, 4.0, "Shake")],
    blend="alpha", mode="sprite", uses_texture=True, one_shot=True, duration=0.35)
 
 
-# ---------------------------------------------------------------- seleção por prompt
+# ---------------------------------------------------------------- selection by prompt
 
 COLOR_WORDS: dict[str, list[float]] = {
     "red": [1.0, 0.15, 0.1], "vermelho": [1.0, 0.15, 0.1], "vermelha": [1.0, 0.15, 0.1], "crimson": [0.8, 0.05, 0.15],
@@ -392,7 +393,7 @@ def prompt_colors(prompt: str) -> list[list[float]]:
 
 def from_template(name: str, prompt: str = "", colors: list[list[float]] | None = None) -> ShaderDef:
     if name not in TEMPLATES:
-        raise ValueError(f"template desconhecido: {name} (tem: {', '.join(TEMPLATES)})")
+        raise ValueError(tr("unknown template: {name} (available: {TEMPLATES})", name=name, TEMPLATES=', '.join(TEMPLATES)))
     t = dict(TEMPLATES[name])
     t.pop("keywords")
     sd = ShaderDef(**t)
@@ -402,7 +403,7 @@ def from_template(name: str, prompt: str = "", colors: list[list[float]] | None 
         values = {}
         for u, c in zip(slots, cols):
             values[u.name] = list(c[:3]) + [1.0]
-        if len(cols) == 1 and len(slots) > 1:  # uma cor só: deriva a 2ª mais clara
+        if len(cols) == 1 and len(slots) > 1:  # a single color: derive the 2nd, lighter one
             c = cols[0]
             values[slots[1].name] = [min(1.0, x * 0.5 + 0.5) for x in c[:3]] + [1.0]
         sd = sd.with_values(values)

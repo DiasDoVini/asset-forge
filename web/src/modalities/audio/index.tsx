@@ -5,56 +5,57 @@ import { ExportDialog } from '@/core/components/ExportDialog'
 import { useJobNav } from '@/core/useJobNav'
 import { Button } from '@/components/ui/button'
 import { AudioViewer, audioContext, decode } from './AudioViewer'
+import { tr } from '@/core/i18n'
 
 type Stats = { duration: number; sample_rate: number; channels: number; peak_db: number; rms_db: number; lufs: number; clipped: number }
 
 function AudioInfoPanel({ asset, project }: PanelProps) {
   const st = asset.extra?.audio as Stats | undefined
   const spec = asset.files.find((f) => f.path === 'spectrogram.png')
-  const { submit, busy } = useJobNav(project, 'Gerando variações…')
+  const { submit, busy } = useJobNav(project, tr('Generating variations…'))
   const ex = asset.extra ?? {}
   const rows: [string, unknown][] = [
-    ['Tipo', ex.sound_type ?? asset.kind],
+    [tr('Type'), ex.sound_type ?? asset.kind],
     ['BPM', ex.bpm],
-    ['Tom', ex.key],
-    ['Loop', ex.loop ? 'sim' : null],
+    [tr('Key'), ex.key],
+    ['Loop', ex.loop ? tr('yes') : null],
     ['Preset', ex.preset],
-    ['Modelo', ex.model],
+    [tr('Model'), ex.model],
   ]
   return (
     <div className="space-y-3 text-xs">
       {st ? (
         <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-          <span className="text-muted-foreground">Duração</span><span>{st.duration.toFixed(2)} s</span>
-          <span className="text-muted-foreground">Loudness</span><span>{st.lufs} LUFS</span>
-          <span className="text-muted-foreground">Pico</span><span className={st.peak_db > -0.1 ? 'text-amber-400' : ''}>{st.peak_db} dBFS</span>
-          <span className="text-muted-foreground">Formato</span><span>{st.sample_rate} Hz · {st.channels === 1 ? 'mono' : 'estéreo'}</span>
+          <span className="text-muted-foreground">{tr('Duration')}</span><span>{st.duration.toFixed(2)} s</span>
+          <span className="text-muted-foreground">{tr('Loudness')}</span><span>{tr('{lufs} LUFS', { lufs: st.lufs })}</span>
+          <span className="text-muted-foreground">{tr('Peak')}</span><span className={st.peak_db > -0.1 ? 'text-amber-400' : ''}>{st.peak_db} dBFS</span>
+          <span className="text-muted-foreground">{tr('Format')}</span><span>{tr('{sample_rate} Hz · {channels}', { sample_rate: st.sample_rate, channels: st.channels === 1 ? 'mono' : tr('stereo') })}</span>
           {rows.filter(([, v]) => v != null && v !== '').map(([k, v]) => [
             <span key={k} className="text-muted-foreground">{k}</span>,
             <span key={k + 'v'} className="truncate">{String(v)}</span>,
           ])}
         </div>
       ) : (
-        <p className="text-muted-foreground">Sem estatísticas (arquivo importado). Qualquer edição as calcula.</p>
+        <p className="text-muted-foreground">{tr('No stats (imported file). Any edit computes them.')}</p>
       )}
-      {spec && <img src={spec.url} alt="espectrograma" className="w-full rounded" title="espectrograma (agudos em cima)" />}
+      {spec && <img src={spec.url} alt={tr('spectrogram')} className="w-full rounded" title={tr('spectrogram (high frequencies on top)')} />}
       <div className="flex flex-wrap gap-2">
-        <ExportDialog asset={asset} project={project} initial="audio.file" trigger={<Button size="sm"><PackageOpen /> Exportar</Button>} />
+        <ExportDialog asset={asset} project={project} initial="audio.file" trigger={<Button size="sm"><PackageOpen />{' '}{tr('Export')}</Button>} />
         <Button
           size="sm"
           variant="outline"
           disabled={busy}
-          title="3 variações parecidas (áudio → áudio)"
+          title={tr('3 similar variations (audio → audio)')}
           onClick={() => submit('audio.variation', { input_asset: `${asset.slug}@v${String(asset.version).padStart(3, '0')}`, strength: 0.35, variations: 3 })}
         >
-          <Shuffle /> Variações
+          <Shuffle />{' '}{tr('Variations')}
         </Button>
       </div>
     </div>
   )
 }
 
-/** Thumbnail para áudios sem waveform.png (importados): ícone + play no hover. */
+/** Thumbnail for audio without waveform.png (imported): icon + play on hover. */
 function AudioThumb({ url }: ThumbnailProps) {
   const [playing, setPlaying] = useState(false)
   const src = useRef<AudioBufferSourceNode | null>(null)
@@ -86,9 +87,9 @@ function AudioThumb({ url }: ThumbnailProps) {
 
 registerModality({
   name: 'audio',
-  title: 'Áudio',
+  title: tr('Audio'),
   icon: AudioLines,
   viewers: [{ id: 'audio', match: (f) => f.role === 'primary' && f.mime.startsWith('audio/'), component: AudioViewer, priority: 10 }],
   thumbnail: AudioThumb,
-  panels: [{ id: 'audio-info', title: 'Áudio', placement: 'inspector', component: AudioInfoPanel }],
+  panels: [{ id: 'audio-info', title: tr('Audio'), placement: 'inspector', component: AudioInfoPanel }],
 })

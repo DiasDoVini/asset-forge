@@ -1,7 +1,7 @@
 [project]
 name = "forge-video"
 version = "0.1.0"
-description = "Asset Forge Vídeo: text/image → vídeo (Wan 2.2), estender, regenerar trechos, editor com marcações"
+description = "Asset Forge Video: text/image → video (Wan 2.2), extend, regenerate sections, editor with markers"
 requires-python = ">=3.12"
 dependencies = ["forge-core", "forge-2d", "numpy>=2.0", "pillow>=10"]
 

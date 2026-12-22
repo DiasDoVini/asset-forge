@@ -1,5 +1,5 @@
-// Editor leve de imagem/sprite: lápis, borracha, conta-gotas, espelhar/girar e pintura de
-// máscara para "editar região com IA" (2d.edit com mask). Salvar cria nova versão do asset.
+// Lightweight image/sprite editor: pencil, eraser, eyedropper, flip/rotate and mask painting
+// for "edit region with AI" (2d.edit with mask). Saving creates a new asset version.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -12,14 +12,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { cn } from '@/lib/utils'
+import { tr } from '@/core/i18n'
 
 type Tool = 'pencil' | 'eraser' | 'picker' | 'mask'
 
 export type ImageEditorProps = PanelProps & {
-  /** Edita outra imagem (ex.: um frame de animação) em vez do arquivo primário do asset. */
+  /** Edits another image (e.g. an animation frame) instead of the asset's primary file. */
   sourceUrl?: string
   pixel?: boolean
-  /** Substitui o "Salvar versão" padrão (upload como nova versão do asset). */
+  /** Replaces the default "Save version" (upload as a new asset version). */
   onSaveBlob?: (blob: Blob) => Promise<void>
   hideAi?: boolean
 }
@@ -46,7 +47,7 @@ export function ImageEditor({ asset, project, sourceUrl, pixel, onSaveBlob, hide
   const nav = useNavigate()
   const isPixel = pixel ?? (asset.kind === 'sprite' || Math.max(size.w, size.h) <= 256)
 
-  // carrega a imagem
+  // loads the image
   useEffect(() => {
     const img = new Image()
     img.crossOrigin = 'anonymous'
@@ -198,7 +199,7 @@ export function ImageEditor({ asset, project, sourceUrl, pixel, onSaveBlob, hide
         filename: file.path.split('/').pop(),
       })
       qc.invalidateQueries({ queryKey: ['versions', project.slug, asset.slug] })
-      toast.success(`Salvo como ${v.ref}`)
+      toast.success(tr('Saved as {ref}', { ref: v.ref }))
       nav(`/p/${project.slug}/a/${v.slug}/${v.version}`)
     } catch (e) {
       toast.error(String(e))
@@ -219,12 +220,12 @@ export function ImageEditor({ asset, project, sourceUrl, pixel, onSaveBlob, hide
     try {
       let params: Record<string, unknown> = { input_asset: asset.ref, instruction }
       if (dirty) {
-        // edições manuais pendentes viram uma versão antes da edição com IA
+        // pending manual edits become a version before the AI edit
         const v = await api.uploadAsset(project.slug, await blob(canvas.current!), { asset: asset.slug, parent: asset.ref, modality: asset.modality, kind: asset.kind })
         params.input_asset = v.ref
       }
       if (hasMask()) {
-        // máscara binária branco/preto na resolução da imagem
+        // binary white/black mask at the image resolution
         const m = document.createElement('canvas')
         m.width = size.w
         m.height = size.h
@@ -239,7 +240,7 @@ export function ImageEditor({ asset, project, sourceUrl, pixel, onSaveBlob, hide
         params = { ...params, mask: up.path }
       }
       const job = await api.submitJob({ project: project.slug, pipeline: '2d.edit', params })
-      toast.success(`Edição com IA na fila (${job.id})`, { description: 'A nova versão aparece no histórico ao terminar.' })
+      toast.success(tr('AI edit queued ({id})', { id: job.id }), { description: tr('The new version appears in the history when it finishes.') })
       setInstruction('')
     } catch (e) {
       toast.error(String(e))
@@ -249,10 +250,10 @@ export function ImageEditor({ asset, project, sourceUrl, pixel, onSaveBlob, hide
   }
 
   const tools: { id: Tool; icon: React.ReactNode; label: string }[] = [
-    { id: 'pencil', icon: <Brush />, label: 'Lápis (B)' },
-    { id: 'eraser', icon: <Eraser />, label: 'Borracha (E)' },
-    { id: 'picker', icon: <Pipette />, label: 'Conta-gotas (I)' },
-    { id: 'mask', icon: <SquareDashedMousePointer />, label: 'Máscara p/ IA (M)' },
+    { id: 'pencil', icon: <Brush />, label: tr('Pencil (B)') },
+    { id: 'eraser', icon: <Eraser />, label: tr('Eraser (E)') },
+    { id: 'picker', icon: <Pipette />, label: tr('Eyedropper (I)') },
+    { id: 'mask', icon: <SquareDashedMousePointer />, label: tr('AI mask (M)') },
   ]
 
   useEffect(() => {
@@ -273,24 +274,24 @@ export function ImageEditor({ asset, project, sourceUrl, pixel, onSaveBlob, hide
         {tools.map((t) => (
           <Button key={t.id} size="icon-sm" variant={tool === t.id ? 'secondary' : 'ghost'} title={t.label} onClick={() => setTool(t.id)}>{t.icon}</Button>
         ))}
-        <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="mx-1 size-7 cursor-pointer rounded border bg-transparent" title="Cor" />
+        <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="mx-1 size-7 cursor-pointer rounded border bg-transparent" title={tr('Color')} />
         <div className="flex w-36 items-center gap-2 px-2 text-xs text-muted-foreground">
           <span className="w-8 tabular-nums">{brush}px</span>
           <Slider min={1} max={isPixel ? 8 : 128} value={[brush]} onValueChange={(v) => setBrush(Array.isArray(v) ? v[0] : v)} />
         </div>
         <span className="mx-1 h-5 w-px bg-border" />
-        <Button size="icon-sm" variant="ghost" title="Espelhar horizontal" onClick={() => transform('flipH')}><FlipHorizontal2 /></Button>
-        <Button size="icon-sm" variant="ghost" title="Espelhar vertical" onClick={() => transform('flipV')}><FlipVertical2 /></Button>
-        <Button size="icon-sm" variant="ghost" title="Girar 90°" onClick={() => transform('rot')}><RotateCw /></Button>
-        <Button size="icon-sm" variant="ghost" title="Desfazer (Ctrl+Z)" onClick={() => doUndo(undo, redo)}><Undo2 /></Button>
-        <Button size="icon-sm" variant="ghost" title="Refazer (Ctrl+Y)" onClick={() => doUndo(redo, undo)}><Redo2 /></Button>
-        <Button size="sm" variant="ghost" onClick={() => mask.current!.getContext('2d')!.clearRect(0, 0, size.w, size.h)}>Limpar máscara</Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Flip horizontal')} onClick={() => transform('flipH')}><FlipHorizontal2 /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Flip vertical')} onClick={() => transform('flipV')}><FlipVertical2 /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Rotate 90°')} onClick={() => transform('rot')}><RotateCw /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Undo (Ctrl+Z)')} onClick={() => doUndo(undo, redo)}><Undo2 /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Redo (Ctrl+Y)')} onClick={() => doUndo(redo, undo)}><Redo2 /></Button>
+        <Button size="sm" variant="ghost" onClick={() => mask.current!.getContext('2d')!.clearRect(0, 0, size.w, size.h)}>{tr('Clear mask')}</Button>
         <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {size.w}×{size.h}
           <select className="rounded border bg-transparent px-1 py-0.5" value={zoom} onChange={(e) => setZoom(Number(e.target.value))}>
             {[...new Set([zoom, 0.25, 0.5, 1, 2, 4, 8, 16, 24])].sort((a, b) => a - b).map((z) => <option key={z} value={z}>{Math.round(z * 100)}%</option>)}
           </select>
-          <Button size="sm" onClick={save} disabled={!dirty || busy}><Save /> Salvar versão</Button>
+          <Button size="sm" onClick={save} disabled={!dirty || busy}><Save />{' '}{tr('Save version')}</Button>
         </div>
       </div>
 
@@ -319,8 +320,8 @@ export function ImageEditor({ asset, project, sourceUrl, pixel, onSaveBlob, hide
         }}
       >
         <Sparkles className="size-4 shrink-0 text-amber-500" />
-        <Input value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Editar com IA: “troque a lâmina por fogo”. Pinte uma máscara (M) para limitar a região." />
-        <Button type="submit" size="sm" disabled={busy || !instruction.trim()}>Editar com IA</Button>
+        <Input value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder={tr('Edit with AI: “replace the blade with fire”. Paint a mask (M) to limit the region.')} />
+        <Button type="submit" size="sm" disabled={busy || !instruction.trim()}>{tr('Edit with AI')}</Button>
       </form>}
     </div>
   )

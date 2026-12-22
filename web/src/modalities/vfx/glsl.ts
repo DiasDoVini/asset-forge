@@ -1,6 +1,7 @@
-// Runtime WebGL2 dos shaders do Asset Forge. Monta o mesmo GLSL ES 3.00 que o servidor (forge_vfx.shaders.glsl_es),
-// com o prelude compartilhado direto do pacote Python.
+// WebGL2 runtime for Asset Forge shaders. Assembles the same GLSL ES 3.00 as the server (forge_vfx.shaders.glsl_es),
+// with the shared prelude taken straight from the Python package.
 import prelude from '../../../../packages/forge_vfx/src/forge_vfx/glsl/prelude.glsl?raw'
+import { tr } from '@/core/i18n'
 
 export type Uniform = { name: string; type: 'float' | 'color' | 'vec2' | 'bool'; default: number[]; min?: number | null; max?: number | null; label?: string }
 export type ShaderDef = {
@@ -59,7 +60,7 @@ void main() {
 
 export type CompileResult = { ok: true } | { ok: false; error: string }
 
-/** Renderizador de um shader num canvas. Recompila quando o código muda; uniforms são trocados a cada quadro. */
+/** Renderer of a shader on a canvas. Recompiles when the code changes; uniforms are updated every frame. */
 export class ShaderRunner {
   gl: WebGL2RenderingContext
   prog: WebGLProgram | null = null
@@ -71,7 +72,7 @@ export class ShaderRunner {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
     const gl = canvas.getContext('webgl2', { premultipliedAlpha: false, alpha: true, preserveDrawingBuffer: true })
-    if (!gl) throw new Error('WebGL2 indisponível neste navegador')
+    if (!gl) throw new Error(tr('WebGL2 unavailable in this browser'))
     this.gl = gl
     const buf = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, buf)
@@ -86,7 +87,7 @@ export class ShaderRunner {
       gl.shaderSource(o, s)
       gl.compileShader(o)
       if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(o) ?? 'erro'
+        const log = gl.getShaderInfoLog(o) ?? tr('error')
         gl.deleteShader(o)
         throw new Error(log)
       }
@@ -100,14 +101,14 @@ export class ShaderRunner {
       gl.attachShader(p, fs)
       gl.bindAttribLocation(p, 0, 'aPos')
       gl.linkProgram(p)
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'erro de link')
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? tr('link error'))
       if (this.prog) gl.deleteProgram(this.prog)
       this.prog = p
       this.locs.clear()
       return { ok: true }
     } catch (e) {
-      // linhas relativas ao código do efeito
-      const msg = String((e as Error).message).replace(/\0/g, '').replace(/0:(\d+):/g, (_, n) => `linha ${Math.max(1, Number(n) - offset)}:`)
+      // lines relative to the effect code
+      const msg = String((e as Error).message).replace(/\0/g, '').replace(/0:(\d+):/g, (_, n) => tr('line {max}:', { max: Math.max(1, Number(n) - offset) }))
       return { ok: false, error: msg }
     }
   }

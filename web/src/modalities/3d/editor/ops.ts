@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { tr } from '@/core/i18n'
 
 // Editor-side operations. Everything lives in the viewer's Y-up world space, which is exactly the
 // space 3d.edit applies its operations in, so what you see is what the server computes.
@@ -69,7 +70,7 @@ export function defaultTool(kind: Tool["kind"], center: THREE.Vector3, size: num
     case "primitive":
       return { id: newId(), kind, position: p, quaternion: IDENTITY_Q, shape: "cylinder", mode: "subtract", scale: [s * 0.2, s * 1.2, s * 0.2] }
     case "text":
-      return { id: newId(), kind, position: p, quaternion: IDENTITY_Q, text: "TEXTO", mode: "add", height: s * 0.12, depth: s * 0.03 }
+      return { id: newId(), kind, position: p, quaternion: IDENTITY_Q, text: tr('TEXT'), mode: "add", height: s * 0.12, depth: s * 0.03 }
     case "mirror":
       return { id: newId(), kind, axis: "x", origin: center.x, mode: "symmetrize_positive" }
     case "mesh":

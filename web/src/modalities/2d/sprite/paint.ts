@@ -1,22 +1,23 @@
-// Motor de pintura do editor de sprite (Fase 2): pincéis, inks, simetria, pixel-perfect, formas (elipse, curva,
-// polígono, contorno), balde contíguo/global com tolerância e gradiente com dithering.
+// Painting engine of the sprite editor (Phase 2): brushes, inks, symmetry, pixel-perfect, shapes (ellipse, curve,
+// polygon, outline), contiguous/global bucket with tolerance and gradient with dithering.
 //
-// Modelo: um traço (ou forma) vira um CONJUNTO de pixels; o ink é aplicado uma vez por pixel contra a imagem de antes
-// do traço (`base`). Assim, passar duas vezes pelo mesmo pixel num traço com alfa não escurece (como no Aseprite), e o
-// pixel-perfect pode reescrever o caminho a cada movimento.
+// Model: a stroke (or shape) becomes a SET of pixels; the ink is applied once per pixel against the image from before
+// the stroke (`base`). So passing twice over the same pixel in a stroke with alpha does not darken it (as in Aseprite), and
+// pixel-perfect can rewrite the path on every move.
 import { linePoints, type Pt } from '@/modalities/pixel/tools'
 import type { RGBA } from './raster'
+import { tr } from '@/core/i18n'
 
-// ---------------------------------------------------------------- pincel
+// ---------------------------------------------------------------- brush
 
 export type BrushShape = 'square' | 'circle' | 'hline' | 'vline'
 
 export const BRUSH_SHAPES: { id: BrushShape; title: string }[] = [
-  { id: 'square', title: 'Quadrado' }, { id: 'circle', title: 'Círculo' },
-  { id: 'hline', title: 'Linha horizontal' }, { id: 'vline', title: 'Linha vertical' },
+  { id: 'square', title: tr('Square') }, { id: 'circle', title: tr('Circle') },
+  { id: 'hline', title: tr('Horizontal line') }, { id: 'vline', title: tr('Vertical line') },
 ]
 
-/** Deslocamentos do pincel em torno do ponto (tamanho par puxa para cima/esquerda, como no Aseprite). */
+/** Brush offsets around the point (even size pulls up/left, as in Aseprite). */
 export function brushOffsets(shape: BrushShape, size: number): Pt[] {
   if (size <= 1) return [[0, 0]]
   const r0 = -Math.floor((size - 1) / 2)
@@ -39,11 +40,11 @@ export function brushOffsets(shape: BrushShape, size: number): Pt[] {
   return out
 }
 
-// ---------------------------------------------------------------- simetria
+// ---------------------------------------------------------------- symmetry
 
-export type Symmetry = { mode: 'none' | 'h' | 'v' | 'both'; x: number; y: number } // x/y: eixo em coordenadas de borda (8 = entre o px 7 e o 8)
+export type Symmetry = { mode: 'none' | 'h' | 'v' | 'both'; x: number; y: number } // x/y: axis in edge coordinates (8 = between px 7 and 8)
 
-/** Espelha os pontos: 'h' espelha na horizontal (eixo vertical em x), 'v' na vertical (eixo horizontal em y). */
+/** Mirrors the points: 'h' mirrors horizontally (vertical axis at x), 'v' vertically (horizontal axis at y). */
 export function mirror(pts: Pt[], s: Symmetry): Pt[] {
   if (s.mode === 'none') return pts
   const out = [...pts]
@@ -57,9 +58,9 @@ export function mirror(pts: Pt[], s: Symmetry): Pt[] {
   return out
 }
 
-// ---------------------------------------------------------------- caminho
+// ---------------------------------------------------------------- path
 
-/** Liga os pontos do mouse em linhas contínuas (sem buracos). */
+/** Connects the mouse points with continuous lines (no gaps). */
 export function polyline(points: Pt[]): Pt[] {
   if (points.length === 0) return []
   const out: Pt[] = [points[0]]
@@ -70,7 +71,7 @@ export function polyline(points: Pt[]): Pt[] {
   return out
 }
 
-/** Pixel-perfect: remove os "cotovelos" em L de traços de 1 px (o pixel do meio quando os vizinhos se tocam na diagonal). */
+/** Pixel-perfect: removes the L-shaped "elbows" from 1 px strokes (the middle pixel when the neighbors touch diagonally). */
 export function pixelPerfect(path: Pt[]): Pt[] {
   const out: Pt[] = []
   for (const p of path) {
@@ -88,7 +89,7 @@ export function pixelPerfect(path: Pt[]): Pt[] {
   return out
 }
 
-/** Estabilizador ("corda"): o pincel só anda quando o mouse se afasta mais que `dist` px dele. */
+/** Stabilizer ("rope"): the brush only moves when the mouse gets farther than `dist` px from it. */
 export function stabilize(prev: [number, number], target: [number, number], dist: number): [number, number] {
   if (dist <= 0) return target
   const dx = target[0] - prev[0]
@@ -99,7 +100,7 @@ export function stabilize(prev: [number, number], target: [number, number], dist
   return [prev[0] + dx * k, prev[1] + dy * k]
 }
 
-// ---------------------------------------------------------------- formas
+// ---------------------------------------------------------------- shapes
 
 export function rectPoints(a: Pt, b: Pt, filled: boolean): Pt[] {
   const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0])
@@ -110,7 +111,7 @@ export function rectPoints(a: Pt, b: Pt, filled: boolean): Pt[] {
   return pts
 }
 
-/** Elipse inscrita no retângulo a–b (algoritmo de ponto médio, simétrica nos dois eixos, sem pixels duplos). */
+/** Ellipse inscribed in rectangle a–b (midpoint algorithm, symmetric on both axes, no double pixels). */
 export function ellipsePoints(a: Pt, b: Pt, filled: boolean): Pt[] {
   const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0])
   const y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1])
@@ -120,7 +121,7 @@ export function ellipsePoints(a: Pt, b: Pt, filled: boolean): Pt[] {
   const cy = (y0 + y1) / 2
   const rx = w / 2
   const ry = h / 2
-  // por linha: o intervalo [xl, xr] que fica dentro da elipse
+  // per row: the interval [xl, xr] that lies inside the ellipse
   const span = (y: number): [number, number] | null => {
     const dy = (y - cy) / (ry + 0.5)
     if (Math.abs(dy) > 1) return null
@@ -140,7 +141,7 @@ export function ellipsePoints(a: Pt, b: Pt, filled: boolean): Pt[] {
       for (let x = r[0]; x <= r[1]; x++) pts.push([x, y])
       continue
     }
-    // contorno: pixels da linha que não estão cobertos pelas linhas vizinhas (fecha as laterais sem degraus vazados)
+    // outline: row pixels not covered by the neighboring rows (closes the sides with no gaps in the steps)
     const up = rows[i - 1]
     const dn = rows[i + 1]
     for (let x = r[0]; x <= r[1]; x++) {
@@ -152,7 +153,7 @@ export function ellipsePoints(a: Pt, b: Pt, filled: boolean): Pt[] {
   return pts
 }
 
-/** Curva de Bézier cúbica a → b com controles c1, c2, amostrada densa e ligada em linhas. */
+/** Cubic Bézier curve a → b with controls c1, c2, densely sampled and joined with lines. */
 export function bezierPoints(a: Pt, c1: Pt, c2: Pt, b: Pt): Pt[] {
   const len = Math.hypot(c1[0] - a[0], c1[1] - a[1]) + Math.hypot(c2[0] - c1[0], c2[1] - c1[1]) + Math.hypot(b[0] - c2[0], b[1] - c2[1])
   const n = Math.max(2, Math.ceil(len * 2))
@@ -169,7 +170,7 @@ export function bezierPoints(a: Pt, c1: Pt, c2: Pt, b: Pt): Pt[] {
   return pixelPerfect(polyline(raw))
 }
 
-/** Polígono preenchido (regra par-ímpar pelos centros dos pixels) + o contorno, para não perder pontas finas. */
+/** Filled polygon (even-odd rule over pixel centers) + the outline, so thin tips are not lost. */
 export function polygonPoints(vertices: Pt[]): Pt[] {
   if (vertices.length === 0) return []
   if (vertices.length < 3) return polyline(vertices)
@@ -195,17 +196,17 @@ export function polygonPoints(vertices: Pt[]): Pt[] {
 export type Ink = 'simple' | 'alpha' | 'copy' | 'lock_alpha' | 'shading'
 
 export const INKS: { id: Ink; title: string; hint: string }[] = [
-  { id: 'simple', title: 'Simples', hint: 'cor opaca substitui; com alfa, mistura; alfa 0 apaga' },
-  { id: 'alpha', title: 'Composição alfa', hint: 'sempre mistura pela transparência da cor' },
-  { id: 'copy', title: 'Copiar alfa+cor', hint: 'substitui o pixel pela cor exata, inclusive o alfa' },
-  { id: 'lock_alpha', title: 'Travar alfa', hint: 'só troca a cor onde já há pixel; mantém a transparência' },
-  { id: 'shading', title: 'Sombreamento', hint: 'troca cada cor pela vizinha na rampa da paleta (esquerdo: próxima, direito: anterior)' },
+  { id: 'simple', title: tr('Simple'), hint: tr('opaque color replaces; with alpha, blends; alpha 0 erases') },
+  { id: 'alpha', title: tr('Alpha compositing'), hint: tr('always blends by the color\'s transparency') },
+  { id: 'copy', title: tr('Copy alpha+color'), hint: tr('replaces the pixel with the exact color, alpha included') },
+  { id: 'lock_alpha', title: tr('Lock alpha'), hint: tr('only changes the color where there is already a pixel; keeps the transparency') },
+  { id: 'shading', title: tr('Shading'), hint: tr('swaps each color for its neighbor on the palette ramp (left: next, right: previous)') },
 ]
 
 export type InkOpts = {
   ink: Ink
-  color: RGBA | null // null = apagar
-  ramp?: RGBA[] // shading: cores em ordem (escuro → claro, ou como na paleta)
+  color: RGBA | null // null = erase
+  ramp?: RGBA[] // shading: colors in order (dark → light, or as in the palette)
   rampStep?: 1 | -1
 }
 
@@ -221,7 +222,7 @@ function blendOver(dst: Uint8ClampedArray, i: number, c: RGBA) {
   dst[i + 3] = Math.round(ra * 255)
 }
 
-/** Aplica o ink nos pixels (índices y*w+x) lendo de `base` e escrevendo em `out` (que começa como cópia de base). */
+/** Applies the ink to the pixels (indices y*w+x) reading from `base` and writing to `out` (which starts as a copy of base). */
 export function applyInk(base: Uint8ClampedArray, out: Uint8ClampedArray, pixels: Iterable<number>, o: InkOpts) {
   const ramp = o.ramp ?? []
   for (const p of pixels) {
@@ -266,15 +267,15 @@ export function applyInk(base: Uint8ClampedArray, out: Uint8ClampedArray, pixels
   }
 }
 
-// ---------------------------------------------------------------- traço → pixels
+// ---------------------------------------------------------------- stroke → pixels
 
 export type StrokeOpts = {
   w: number; h: number; brush: BrushShape; size: number; symmetry: Symmetry
-  /** modo tiled: o traço que sai por uma borda volta pela outra */
+  /** tiled mode: a stroke leaving through one edge comes back through the other */
   wrap?: 'none' | 'x' | 'y' | 'both'
 }
 
-/** Pontos do caminho → índices de pixel (pincel + simetria + recorte ao canvas). */
+/** Path points → pixel indices (brush + symmetry + clipping to the canvas). */
 export function coverage(path: Pt[], o: StrokeOpts, useBrush = true): Set<number> {
   const offs = useBrush ? brushOffsets(o.brush, o.size) : ([[0, 0]] as Pt[])
   const stamped: Pt[] = []
@@ -290,17 +291,17 @@ export function coverage(path: Pt[], o: StrokeOpts, useBrush = true): Set<number
   return set
 }
 
-// ---------------------------------------------------------------- balde
+// ---------------------------------------------------------------- bucket
 
 export type FillOpts = { contiguous: boolean; tolerance: number; diagonal?: boolean }
 
 const dist = (d: Uint8ClampedArray, i: number, r: number, g: number, b: number, a: number) => {
-  // transparente conta como uma cor só (ignora o RGB escondido)
+  // transparent counts as a single color (ignores the hidden RGB)
   if (d[i + 3] === 0 && a === 0) return 0
   return Math.max(Math.abs(d[i] - r), Math.abs(d[i + 1] - g), Math.abs(d[i + 2] - b), Math.abs(d[i + 3] - a))
 }
 
-/** Pixels a pintar pelo balde. `sample` é onde se compara a cor (a camada ou a composição de todas). */
+/** Pixels to be painted by the bucket. `sample` is where the color is compared (the layer or the composite of all). */
 export function fillRegion(sample: Uint8ClampedArray, w: number, h: number, x: number, y: number, o: FillOpts): Set<number> {
   const out = new Set<number>()
   if (x < 0 || y < 0 || x >= w || y >= h) return out
@@ -334,7 +335,7 @@ export function fillRegion(sample: Uint8ClampedArray, w: number, h: number, x: n
   return out
 }
 
-// ---------------------------------------------------------------- gradiente
+// ---------------------------------------------------------------- gradient
 
 export type GradientOpts = { kind: 'linear' | 'radial'; dither: 'none' | 'bayer2' | 'bayer4' | 'bayer8'; from: RGBA; to: RGBA }
 
@@ -352,7 +353,7 @@ const BAYER: Record<string, number[][]> = {
   })(),
 }
 
-/** Gradiente de a até b nos pixels dados. Com dithering, cada pixel recebe só uma das duas cores (pixel art). */
+/** Gradient from a to b over the given pixels. With dithering, each pixel gets only one of the two colors (pixel art). */
 export function gradientInto(out: Uint8ClampedArray, base: Uint8ClampedArray, w: number, pixels: Iterable<number>, a: Pt, b: Pt, o: GradientOpts) {
   const vx = b[0] - a[0]
   const vy = b[1] - a[1]

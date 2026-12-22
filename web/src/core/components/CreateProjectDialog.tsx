@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { tr } from '@/core/i18n'
 
 export function CreateProjectDialog({ trigger }: { trigger: ReactElement }) {
   const [open, setOpen] = useState(false)
@@ -34,8 +35,8 @@ export function CreateProjectDialog({ trigger }: { trigger: ReactElement }) {
       <DialogTrigger render={trigger} />
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Novo projeto</DialogTitle>
-          <DialogDescription>O estilo do projeto é aplicado a toda geração (2D e 3D). Dá para refinar depois na aba Estilo.</DialogDescription>
+          <DialogTitle>{tr('New project')}</DialogTitle>
+          <DialogDescription>{tr('The project style is applied to every generation (2D and 3D). You can refine it later in the Style tab.')}</DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-4"
@@ -45,19 +46,19 @@ export function CreateProjectDialog({ trigger }: { trigger: ReactElement }) {
           }}
         >
           <div className="grid gap-1.5">
-            <Label htmlFor="pname">Nome</Label>
-            <Input id="pname" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Meu Jogo" />
+            <Label htmlFor="pname">{tr('Name')}</Label>
+            <Input id="pname" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('My Game')} />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="pstyle">Estilo visual</Label>
-            <Textarea id="pstyle" rows={3} value={style} onChange={(e) => setStyle(e.target.value)} placeholder="16-bit pixel art, dark fantasy, muted palette, top-down view" />
+            <Label htmlFor="pstyle">{tr('Visual style')}</Label>
+            <Textarea id="pstyle" rows={3} value={style} onChange={(e) => setStyle(e.target.value)} placeholder={tr('16-bit pixel art, dark fantasy, muted palette, top-down view')} />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="pdesc">Descrição</Label>
-            <Input id="pdesc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="opcional" />
+            <Label htmlFor="pdesc">{tr('Description')}</Label>
+            <Input id="pdesc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={tr('optional')} />
           </div>
           <DialogFooter>
-            <Button type="submit" disabled={!name.trim() || create.isPending}>Criar</Button>
+            <Button type="submit" disabled={!name.trim() || create.isPending}>{tr('Create')}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

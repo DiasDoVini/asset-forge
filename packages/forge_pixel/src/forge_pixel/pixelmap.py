@@ -1,20 +1,20 @@
-"""Formato "pixel map": sprite como texto (mapa ASCII + legenda), no estilo do art/tools/gen-parts.js.
+""""Pixel map" format: sprite as text (ASCII map + legend), in the style of art/tools/gen-parts.js.
 
     {
       "format": "asset-forge-pixelmap/1",
       "width": 8, "height": 12,
       "legend": {"C": "#7e1a2f", "d": "#4f0f1e", "r": "#a8324a"},
-      "rows": ["........", "...dCr..", ...],         # de cima para baixo: exatamente `height` linhas de `width` chars
-      "layers": [{"x0": 3, "y_top": 9, "rows": ["dCr", "dCr"]}],   # opcional; y contado de BAIXO para cima
+      "rows": ["........", "...dCr..", ...],         # top to bottom: exactly `height` rows of `width` chars
+      "layers": [{"x0": 3, "y_top": 9, "rows": ["dCr", "dCr"]}],   # optional; y counted from the BOTTOM up
       "outline": {"auto": true, "color": "#0b0a12"},
-      "side": null,          # null | "R" | "L" (L = mesma forma 22% mais escura, menos o contorno)
+      "side": null,          # null | "R" | "L" (L = same shape 22% darker, minus the outline)
       "shade_L": 0.78
     }
 
-'.' e ' ' são transparentes. Cor da legenda: "#rrggbb" (opaca) ou "#rrggbbaa" (alfa parcial declarado, só para
-assets translúcidos como a água do aceite §8). `rows` pode ser vazio (ou omitido) quando o desenho vem só de `layers`;
-as camadas são aplicadas por cima das linhas, na ordem. O contorno automático pinta de `outline.color`
-todo pixel transparente 4-adjacente a um preenchido, dentro do canvas (igual ao `outline()` do gen-parts.js).
+'.' and ' ' are transparent. Legend color: "#rrggbb" (opaque) or "#rrggbbaa" (declared partial alpha, only for
+translucent assets like the acceptance §8 water). `rows` may be empty (or omitted) when the drawing comes only from
+`layers`; the layers are applied on top of the rows, in order. The automatic outline paints with `outline.color`
+every transparent pixel 4-adjacent to a filled one, inside the canvas (same as `outline()` in gen-parts.js).
 """
 from __future__ import annotations
 
@@ -25,19 +25,20 @@ import numpy as np
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
+from forge_core.i18n import tr
 from .palette import hex_to_rgb, js_round, rgb_to_hex
 from .raster import outline_ring, to_image, to_rgba
 from .spec import OUTLINE_COLOR, norm_hex
 
 FORMAT = "asset-forge-pixelmap/1"
 TRANSPARENT = {".", " "}
-# caracteres usados por from_image (o contorno recebe 'k', como no gen-parts.js)
+# characters used by from_image (the outline gets 'k', as in gen-parts.js)
 CHAR_POOL = ("kabcdefghijlmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
              "!#$%&*+-/:;<=>?@^_~=|()[]{}<>,'\"`")
 
 
 def norm_color(c: str) -> str:
-    """'#ABCDEF' -> '#abcdef'; '#ABCDEF80' -> '#abcdef80' (alfa); '#rrggbbff' vira '#rrggbb'."""
+    """'#ABCDEF' -> '#abcdef'; '#ABCDEF80' -> '#abcdef80' (alpha); '#rrggbbff' becomes '#rrggbb'."""
     s = str(c).strip().lower()
     if len(s.lstrip("#")) == 8:
         rgb, a = norm_hex("#" + s.lstrip("#")[:6]), s.lstrip("#")[6:]
@@ -47,7 +48,7 @@ def norm_color(c: str) -> str:
 
 
 def color_alpha(c: str) -> tuple[str, int]:
-    """'#rrggbb[aa]' -> ('#rrggbb', alfa 0..255)."""
+    """'#rrggbb[aa]' -> ('#rrggbb', alpha 0..255)."""
     c = norm_color(c)
     return (c[:7], int(c[7:9], 16)) if len(c) == 9 else (c, 255)
 
@@ -55,7 +56,7 @@ def color_alpha(c: str) -> tuple[str, int]:
 class PixelMapError(ValueError):
     def __init__(self, errors: list[str]):
         self.errors = errors
-        super().__init__("pixel map inválido:\n- " + "\n- ".join(errors))
+        super().__init__(tr("invalid pixel map:\n- ") + "\n- ".join(errors))
 
 
 class OutlineCfg(BaseModel):
@@ -67,7 +68,7 @@ class OutlineCfg(BaseModel):
 class Layer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     x0: int
-    y_top: int = Field(..., description="y da 1ª linha, contado de baixo para cima (como layer() do gen-parts.js)")
+    y_top: int = Field(..., description="y of the 1st row, counted from the bottom up (like layer() in gen-parts.js)")
     rows: list[str]
 
 
@@ -94,82 +95,82 @@ class PixelMap(BaseModel):
         return json.dumps(self.to_dict(), ensure_ascii=False, indent=1)
 
 
-# ---------------------------------------------------------------- parse / validação
+# ---------------------------------------------------------------- parse / validation
 
 def validate_map(data: dict[str, Any] | PixelMap) -> list[str]:
-    """Lista de erros legíveis (vazia = ok). Linhas e colunas são numeradas a partir de 0."""
+    """List of readable errors (empty = ok). Rows and columns are numbered from 0."""
     errs: list[str] = []
     if isinstance(data, PixelMap):
         data = data.model_dump()
     if not isinstance(data, dict):
-        return ["o pixel map deve ser um objeto JSON"]
+        return [tr("the pixel map must be a JSON object")]
     fmt = data.get("format", FORMAT)
     if fmt != FORMAT:
-        errs.append(f"format deve ser {FORMAT!r} (veio {fmt!r})")
+        errs.append(tr("format must be {FORMAT!r} (got {fmt!r})", FORMAT=FORMAT, fmt=fmt))
     w, h = data.get("width"), data.get("height")
     if not isinstance(w, int) or not isinstance(h, int) or w < 1 or h < 1:
-        errs.append(f"width/height devem ser inteiros ≥ 1 (veio {w!r} x {h!r})")
+        errs.append(tr("width/height must be integers ≥ 1 (got {w!r} x {h!r})", w=w, h=h))
         return errs
     if w > 1024 or h > 1024:
-        errs.append(f"canvas grande demais para pixel map: {w}x{h} (máx. 1024)")
+        errs.append(tr("canvas too large for a pixel map: {w}x{h} (max. 1024)", w=w, h=h))
     legend = data.get("legend") or {}
     if not isinstance(legend, dict) or not legend:
-        errs.append("legend deve ser um objeto {char: '#rrggbb'} não vazio")
+        errs.append(tr("legend must be a non-empty {char: '#rrggbb'} object"))
         legend = {}
     for k, v in legend.items():
         if len(k) != 1:
-            errs.append(f"legenda: chave {k!r} deve ter exatamente 1 caractere")
+            errs.append(tr("legend: key {k!r} must be exactly 1 character", k=k))
         elif k in TRANSPARENT:
-            errs.append(f"legenda: {k!r} é reservado para transparente")
+            errs.append(tr("legend: {k!r} is reserved for transparent", k=k))
         try:
             norm_color(v)
         except (ValueError, TypeError):
-            errs.append(f"legenda: cor de {k!r} inválida: {v!r} (use #rrggbb ou #rrggbbaa)")
+            errs.append(tr("legend: invalid color for {k!r}: {v!r} (use #rrggbb or #rrggbbaa)", k=k, v=v))
     outline = data.get("outline") or {}
     if isinstance(outline, dict) and outline.get("color") is not None:
         try:
             norm_hex(outline["color"])
         except (ValueError, TypeError):
-            errs.append(f"outline.color inválida: {outline['color']!r}")
+            errs.append(tr("invalid outline.color: {color!r}", color=outline['color']))
     rows = data.get("rows") or []
     layers = data.get("layers") or []
     if not rows and not layers:
-        errs.append("o mapa precisa de rows (ou de layers)")
+        errs.append(tr("the map needs rows (or layers)"))
     if rows:
         if not isinstance(rows, list) or not all(isinstance(r, str) for r in rows):
-            errs.append("rows deve ser uma lista de strings")
+            errs.append(tr("rows must be a list of strings"))
             rows = []
         elif len(rows) != h:
-            errs.append(f"rows tem {len(rows)} linhas; height = {h}")
+            errs.append(tr("rows has {count} rows; height = {h}", count=len(rows), h=h))
         for i, r in enumerate(rows):
             if len(r) != w:
-                errs.append(f"linha {i}: {len(r)} caracteres; width = {w}")
+                errs.append(tr("row {i}: {count} characters; width = {w}", i=i, count=len(r), w=w))
             for j, ch in enumerate(r):
                 if ch not in TRANSPARENT and ch not in legend:
-                    errs.append(f"linha {i}, coluna {j}: caractere {ch!r} fora da legenda")
+                    errs.append(tr("row {i}, column {j}: character {ch!r} not in the legend", i=i, j=j, ch=ch))
     for n, lay in enumerate(layers):
         if not isinstance(lay, dict) or "rows" not in lay or "x0" not in lay or "y_top" not in lay:
-            errs.append(f"layers[{n}]: precisa de x0, y_top e rows")
+            errs.append(tr("layers[{n}]: needs x0, y_top and rows", n=n))
             continue
         for i, r in enumerate(lay["rows"]):
             for j, ch in enumerate(r):
                 if ch not in TRANSPARENT and ch not in legend:
-                    errs.append(f"layers[{n}] linha {i}, coluna {j}: caractere {ch!r} fora da legenda")
+                    errs.append(tr("layers[{n}] row {i}, column {j}: character {ch!r} not in the legend", n=n, i=i, j=j, ch=ch))
     side = data.get("side")
     if side not in (None, "L", "R"):
-        errs.append(f"side deve ser null, 'L' ou 'R' (veio {side!r})")
+        errs.append(tr("side must be null, 'L' or 'R' (got {side!r})", side=side))
     return errs
 
 
 def parse(data: dict[str, Any] | str | PixelMap) -> PixelMap:
-    """Valida e devolve o PixelMap (aceita dict, string JSON ou PixelMap). Levanta PixelMapError."""
+    """Validates and returns the PixelMap (accepts a dict, a JSON string or a PixelMap). Raises PixelMapError."""
     if isinstance(data, PixelMap):
         data = data.model_dump()
     if isinstance(data, str):
         try:
             data = json.loads(data)
         except json.JSONDecodeError as e:
-            raise PixelMapError([f"JSON inválido: {e}"]) from None
+            raise PixelMapError([tr("invalid JSON: {e}", e=e)]) from None
     errs = validate_map(data)
     if errs:
         raise PixelMapError(errs)
@@ -187,7 +188,7 @@ def parse(data: dict[str, Any] | str | PixelMap) -> PixelMap:
 # ---------------------------------------------------------------- render
 
 def char_grid(pm: PixelMap) -> np.ndarray:
-    """Grade (H, W) de caracteres; '' = transparente. Camadas por cima das linhas, recortadas no canvas."""
+    """(H, W) grid of characters; '' = transparent. Layers on top of the rows, clipped to the canvas."""
     g = np.full((pm.height, pm.width), "", dtype="<U1")
     for i, r in enumerate(pm.rows):
         for j, ch in enumerate(r):
@@ -206,8 +207,8 @@ def char_grid(pm: PixelMap) -> np.ndarray:
 
 
 def render(pm: PixelMap | dict[str, Any], side: Literal["L", "R"] | None = None, outline: bool | None = None) -> Image.Image:
-    """Desenha o mapa em RGBA (alfa binário, salvo cores "#rrggbbaa" da legenda). side=None usa pm.side;
-    outline=None usa pm.outline.auto."""
+    """Draws the map as RGBA (binary alpha, except "#rrggbbaa" legend colors). side=None uses pm.side;
+    outline=None uses pm.outline.auto."""
     pm = parse(pm) if not isinstance(pm, PixelMap) else pm
     g = char_grid(pm)
     arr = np.zeros((pm.height, pm.width, 4), np.uint8)
@@ -228,7 +229,7 @@ def render(pm: PixelMap | dict[str, Any], side: Literal["L", "R"] | None = None,
 
 
 def shade_side(img: Image.Image, factor: float = 0.78, keep: str | None = OUTLINE_COLOR) -> Image.Image:
-    """Lado de trás (_L): multiplica RGB por `factor` (Math.round, como o gen-parts.js), menos a cor `keep`."""
+    """Back side (_L): multiplies RGB by `factor` (Math.round, like gen-parts.js), except the `keep` color."""
     arr = to_rgba(img)
     op = arr[..., 3] > 0
     keep_m = np.zeros_like(op)
@@ -240,13 +241,13 @@ def shade_side(img: Image.Image, factor: float = 0.78, keep: str | None = OUTLIN
     return to_image(arr)
 
 
-# ---------------------------------------------------------------- imagem -> mapa
+# ---------------------------------------------------------------- image -> map
 
 def from_image(img: Image.Image, legend_hint: dict[str, str] | None = None, outline_color: str = OUTLINE_COLOR,
                alpha_threshold: int = 128) -> PixelMap:
-    """Converte um PNG em pixel map editável. Cada cor distinta recebe um caractere em ordem estável
-    (primeira aparição, de cima para baixo e da esquerda para a direita). `legend_hint` ({char: hex})
-    reaproveita os caracteres de uma legenda existente. O contorno já está no desenho: outline.auto = False."""
+    """Converts a PNG into an editable pixel map. Each distinct color gets a character in stable order
+    (first appearance, top to bottom and left to right). `legend_hint` ({char: hex})
+    reuses the characters of an existing legend. The outline is already in the drawing: outline.auto = False."""
     arr = to_rgba(img)
     h, w = arr.shape[:2]
     op = arr[..., 3] >= alpha_threshold
@@ -255,7 +256,7 @@ def from_image(img: Image.Image, legend_hint: dict[str, str] | None = None, outl
         by_hex.setdefault(norm_color(col), ch)
     used = set(by_hex.values())
     oc = norm_hex(outline_color)
-    # 'k' fica reservado para o contorno (se a legenda dada não o usar)
+    # 'k' stays reserved for the outline (if the given legend doesn't use it)
     if oc not in by_hex and "k" not in used:
         by_hex[oc] = "k"
         used.add("k")
@@ -269,33 +270,33 @@ def from_image(img: Image.Image, legend_hint: dict[str, str] | None = None, outl
                 line.append(".")
                 continue
             hx = rgb_to_hex(arr[y, x, :3])
-            if arr[y, x, 3] < 255:                         # alfa parcial (água): entra na cor da legenda
+            if arr[y, x, 3] < 255:                         # partial alpha (water): goes into the legend color
                 hx = f"{hx}{int(arr[y, x, 3]):02x}"
             ch = by_hex.get(hx)
             if ch is None:
                 if not pool:
-                    raise PixelMapError([f"cores demais para um pixel map ({len(by_hex) + 1}+)"])
+                    raise PixelMapError([tr("too many colors for a pixel map ({count}+)", count=len(by_hex) + 1)])
                 ch = pool.pop(0)
                 by_hex[hx] = ch
             legend[ch] = hx
             line.append(ch)
         rows.append("".join(line))
-    if not legend:  # imagem vazia: legenda mínima válida
+    if not legend:  # empty image: minimal valid legend
         legend = {"k": oc}
     return PixelMap(width=w, height=h, legend=legend, rows=rows, outline=OutlineCfg(auto=False, color=oc))
 
 
-# ---------------------------------------------------------------- utilidades
+# ---------------------------------------------------------------- utilities
 
 def flatten(pm: PixelMap) -> PixelMap:
-    """Mapa equivalente só com `rows` (camadas aplicadas)."""
+    """Equivalent map with only `rows` (layers applied)."""
     g = char_grid(pm)
     rows = ["".join(c or "." for c in r) for r in g]
     return pm.model_copy(update={"rows": rows, "layers": []})
 
 
 def mirror_map(pm: PixelMap, axis: Literal["x", "y"] = "x") -> PixelMap:
-    """Espelha horizontalmente (x) ou verticalmente (y). Camadas são achatadas antes."""
+    """Mirrors horizontally (x) or vertically (y). Layers are flattened first."""
     f = flatten(pm)
     rows = [r[::-1] for r in f.rows] if axis == "x" else list(reversed(f.rows))
     return f.model_copy(update={"rows": rows})

@@ -1,7 +1,7 @@
-"""LoRAs de uma Soul: ficam em <soul>/loras/ (vão junto no .soul) e são expostas ao ComfyUI em
-<models>/loras/souls/<soul>/ (hardlink no mesmo disco, cópia se não der).
+"""LoRAs of a Soul: they live in <soul>/loras/ (they travel with the .soul) and are exposed to ComfyUI at
+<models>/loras/souls/<soul>/ (hardlink on the same disk, copy if that fails).
 
-Cada LoRA cobre categorias da Soul e guarda o formato de prompt/canvas com que foi treinada:
+Each LoRA covers Soul categories and keeps the prompt/canvas format it was trained with:
     {"name": "item", "file": "trr_item_v2.safetensors", "categories": ["Item", "Armor", "Acc", "Buff"],
      "base": "sd_xl_base_1.0.safetensors", "template": "trrsprite, item, {prompt}", "negative": "...",
      "cell_px": 32, "guide": false, "strength": 1.0, "sampler": "dpmpp_2m", "scheduler": "karras",
@@ -14,6 +14,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from ..i18n import tr
 from .library import Soul
 
 DEFAULT_NEGATIVE = "blurry, smooth, gradient, photo, realistic, 3d, text, watermark, multiple objects"
@@ -22,11 +23,11 @@ DEFAULT_NEGATIVE = "blurry, smooth, gradient, photo, realistic, 3d, text, waterm
 def comfy_models_dir() -> Path:
     env = os.environ.get("FORGE_MODELS_DIR")
     p = Path(env) if env else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Comfy-Desktop" / "ComfyUI-Shared" / "models"
-    return p.resolve()  # caminho real: mkdir através de junction falha no Windows
+    return p.resolve()  # real path: mkdir through a junction fails on Windows
 
 
 def comfy_name(soul: Soul, file: str) -> str:
-    """Nome da LoRA como o ComfyUI a lista (subpasta com separador do SO)."""
+    """Name of the LoRA as ComfyUI lists it (subfolder with the OS separator)."""
     return os.path.join("souls", soul.id, file)
 
 
@@ -34,18 +35,18 @@ def _link_or_copy(src: Path, dst: Path) -> str:
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():
         if dst.stat().st_size == src.stat().st_size:
-            return "existente"
+            return "existing"
         dst.unlink()
     try:
         os.link(src.resolve(), dst)
         return "hardlink"
     except OSError:
         shutil.copy2(src, dst)
-        return "cópia"
+        return tr("copy")
 
 
 def expose(soul: Soul, models_dir: Path | None = None) -> list[str]:
-    """Garante que todas as LoRAs da Soul estejam visíveis ao ComfyUI."""
+    """Ensures all the Soul's LoRAs are visible to ComfyUI."""
     root = (models_dir or comfy_models_dir()) / "loras"
     out = []
     for lr in soul.manifest.loras:
@@ -59,7 +60,7 @@ def add_lora(soul: Soul, src: Path, *, name: str, categories: list[str], templat
              cell_px: int = 32, guide: bool = False, negative: str = DEFAULT_NEGATIVE, strength: float = 1.0,
              sampler: str = "dpmpp_2m", scheduler: str = "karras", steps: int = 30, cfg: float = 7.0,
              chroma: str = "#ff00ff", models_dir: Path | None = None, notes: str = "") -> dict[str, Any]:
-    """Copia a LoRA para a Soul, registra no manifesto e expõe ao ComfyUI."""
+    """Copies the LoRA into the Soul, records it in the manifest and exposes it to ComfyUI."""
     src = Path(src)
     if not src.exists():
         raise FileNotFoundError(src)
@@ -76,7 +77,7 @@ def add_lora(soul: Soul, src: Path, *, name: str, categories: list[str], templat
 
 
 def lora_for(soul: Soul, category: str | None) -> dict[str, Any] | None:
-    """LoRA cuja lista de categorias cobre a categoria (prefixo, sem caixa)."""
+    """LoRA whose category list covers the category (prefix, case-insensitive)."""
     if not category:
         return None
     c = category.lower()
@@ -88,7 +89,7 @@ def lora_for(soul: Soul, category: str | None) -> dict[str, Any] | None:
 
 def import_captions(soul: Soul, captions: dict[str, str], categories: list[str] | None = None,
                     overwrite: bool = False) -> int:
-    """Mescla legendas {nome do catálogo (ou stem do arquivo): descrição} no índice."""
+    """Merges captions {catalog name (or file stem): description} into the index."""
     entries = soul.entries()
     by_key: dict[str, list[dict[str, Any]]] = {}
     for e in entries:

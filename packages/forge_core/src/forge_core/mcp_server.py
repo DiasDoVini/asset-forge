@@ -1,8 +1,8 @@
-"""Servidor MCP (stdio). Registre no Claude Code com:
+"""MCP server (stdio). Register it in Claude Code with:
 
-    claude mcp add asset-forge -- uv run --directory "<raiz do monorepo>" forge mcp
+    claude mcp add asset-forge -- uv run --directory "<monorepo root>" forge mcp
 
-Os resultados de geração incluem uma miniatura da imagem para o agente ver o que foi criado.
+Generation results include an image thumbnail so the agent can see what was created.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import Any
 
 from mcp.server.mcpserver import Image, MCPServer
 
+from .i18n import tr
 from .config import get_settings
 from .pipeline import get_registry
 from .project import ProjectRegistry, Style
@@ -21,38 +22,38 @@ from .project import ProjectRegistry, Style
 
 def _run(project, pipeline: str, params: dict[str, Any], *, asset: str | None = None, name: str | None = None,
          tags: list[str] | None = None, on_log=None, folder: str | None = None, category: str | None = None):
-    """Roda o pipeline num subprocesso, como o servidor: cada job carrega o código atual (o processo do MCP vive o
-    tempo da sessão do agente e ficaria com o código de quando abriu) e um crash nativo não derruba o MCP."""
+    """Runs the pipeline in a subprocess, like the server: each job loads the current code (the MCP process lives for the
+    agent's session and would keep the code from when it opened) and a native crash does not take MCP down."""
     from .worker import WorkerRequest, describe_exit, run_isolated
 
     res = run_isolated(WorkerRequest(str(project.root), pipeline, params, asset, name, tags or [], None, folder, category),
                        on_log=on_log)
     if res.ref is None:
-        if res.reserved:  # worker morreu no meio: recolhe a versão incompleta
+        if res.reserved:  # worker died midway: collect the incomplete version
             project.store.sweep_incomplete(only=res.reserved)
-        raise RuntimeError(res.error or f"falha no worker ({describe_exit(res.exitcode)})")
+        raise RuntimeError(res.error or tr("worker failure ({describe_exit})", describe_exit=describe_exit(res.exitcode)))
     return project.store.get(res.ref)
 
 
 mcp = MCPServer(
     "asset-forge",
     instructions=(
-        "Asset Forge gera e edita assets 2D/3D, áudio (SFX, música, sons retrô), VFX (shaders, partículas) e vídeo (Wan 2.2: gerar, animar, estender, regenerar trechos, editar) para jogos localmente (ComfyUI). "
-        "Fluxo: list_projects/create_project -> get_project (leia style.system_prompt e siga-o ao escrever prompts) "
-        "-> list_pipelines -> run_pipeline. Assets são referenciados como 'slug' ou 'slug@v003'; "
-        "use input_asset nos params para editar/derivar de um asset existente (edições gravam nova versão "
-        "do mesmo asset; para uma variação separada passe asset='<slug-novo>'). Organize com pastas/categorias "
-        "(list_folders, organize_assets). Para resultados exigentes use a geração avançada (list_refiners, "
-        "refine_start, refine_review): gere, avalie as prévias e peça ajustes até ficar bom. O estilo do projeto "
-        "é aplicado automaticamente pelos pipelines; descreva só o conteúdo no prompt. "
-        "VFX: você pode escrever o shader você mesmo (vfx.shader com code = GLSL 'vec4 effect(vec2 uv)' + uniform_defs; "
-        "o servidor compila e devolve o erro por linha) ou o sistema de partículas (vfx.particles com definition = JSON). "
-        "Áudio: audio.sfx/audio.music precisam dos modelos baixados; audio.retro (sfxr) e audio.edit rodam em CPU. "
-        "Projetos marcados como +18 (nsfw) não enviam prévias ao agente e só o usuário pode alterar esse modo. "
-        "Creator Souls (list_souls, soul_search, attach_soul) trazem estilo e referências de uma coleção: com uma Soul "
-        "anexada, prefira 2d.soul para gerar no estilo dela. "
-        "Pixel art exata (canvas/pivô/paleta travados): pixel_config → escreva um pixel map → run_pipeline pixel.map "
-        "(ou pixel.fit para encaixar uma imagem) → leia extra.validation / pixel_validate até passar."
+        "Asset Forge generates and edits 2D/3D assets, audio (SFX, music, retro sounds), VFX (shaders, particles) "
+        "and video (Wan 2.2: generate, animate, extend, regenerate segments, edit) for games locally (ComfyUI). "
+        "Flow: list_projects/create_project -> get_project (read style.system_prompt and follow it when writing "
+        "prompts) -> list_pipelines -> run_pipeline. Assets are referenced as 'slug' or 'slug@v003'; use input_asset "
+        "in params to edit/derive from an existing asset (edits save a new version of the same asset; for a separate "
+        "variation pass asset='<new-slug>'). Organize with folders/categories (list_folders, organize_assets). For "
+        "demanding results use advanced generation (list_refiners, refine_start, refine_review): generate, evaluate "
+        "the previews and ask for adjustments until it is good. The project style is applied automatically by the "
+        "pipelines; describe only the content in the prompt. VFX: you can write the shader yourself (vfx.shader with "
+        "code = GLSL 'vec4 effect(vec2 uv)' + uniform_defs; the server compiles it and returns the error per line) "
+        "or the particle system (vfx.particles with definition = JSON). Audio: audio.sfx/audio.music need the models "
+        "downloaded; audio.retro (sfxr) and audio.edit run on CPU. Projects marked 18+ (nsfw) do not send previews "
+        "to the agent and only the user can change this mode. Creator Souls (list_souls, soul_search, attach_soul) "
+        "bring the style and references of a collection: with a Soul attached, prefer 2d.soul to generate in its "
+        "style. Exact pixel art (locked canvas/pivot/palette): pixel_config → write a pixel map → run_pipeline "
+        "pixel.map (or pixel.fit to fit an image) → read extra.validation / pixel_validate until it passes."
     ),
 )
 
@@ -78,7 +79,7 @@ def _thumb(path: Path, max_side: int = 512) -> Image | None:
         im = PILImage.open(path)
         im.load()
         w, h = im.size
-        if max(w, h) < 256:  # pixel art pequena: amplia sem suavizar para ficar legível
+        if max(w, h) < 256:  # small pixel art: upscale without smoothing to stay legible
             k = max(1, 256 // max(w, h))
             im = im.resize((w * k, h * k), PILImage.NEAREST)
         else:
@@ -94,9 +95,9 @@ def _with_preview(project, av, include_image: bool = True) -> list[Any]:
     from .content import is_nsfw
 
     out: list[Any] = [json.dumps(_asset_view(project, av), ensure_ascii=False, indent=2)]
-    if is_nsfw(project):  # projeto +18: o agente não recebe imagens
+    if is_nsfw(project):  # 18+ project: the agent does not receive images
         include_image = False
-        out.append("(projeto +18: prévias não são enviadas ao agente; veja na UI)")
+        out.append("(18+ project: previews are not sent to the agent; see them in the UI)")
     if include_image:
         pv = av.preview()
         if pv:
@@ -108,7 +109,7 @@ def _with_preview(project, av, include_image: bool = True) -> list[Any]:
 
 @mcp.tool()
 def list_projects() -> list[dict[str, Any]]:
-    """Lista projetos (slug, nome, estilo)."""
+    """Lists projects (slug, name, style)."""
     return [p.summary() for p in _projects().list()]
 
 
@@ -116,8 +117,8 @@ def list_projects() -> list[dict[str, Any]]:
 def create_project(slug: str, name: str = "", description: str = "", style_prompt: str = "",
                    negative_prompt: str = "", system_prompt: str = "", palette: list[str] | None = None,
                    modality_settings: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Cria um projeto. style_prompt é anexado a toda geração; system_prompt orienta agentes ao escrever prompts;
-    palette (hex) força as cores no pixelizer; modality_settings ex.: {"2d": {"size": 64, "pixel_art": true}}."""
+    """Creates a project. style_prompt is appended to every generation; system_prompt guides agents when writing prompts;
+    palette (hex) forces the colors in the pixelizer; modality_settings e.g.: {"2d": {"size": 64, "pixel_art": true}}."""
     style = Style(prompt=style_prompt, negative=negative_prompt, system_prompt=system_prompt, palette=palette or [])
     p = _projects().create(slug, name=name or slug, description=description, style=style, **(modality_settings or {}))
     return p.summary()
@@ -125,13 +126,13 @@ def create_project(slug: str, name: str = "", description: str = "", style_promp
 
 @mcp.tool()
 def get_project(project: str) -> dict[str, Any]:
-    """Configuração completa do projeto (estilo global e blocos por modalidade)."""
+    """Full project configuration (global style and per-modality blocks)."""
     return _projects().resolve(project).summary()
 
 
 @mcp.tool()
 def update_project(project: str, values: dict[str, Any]) -> dict[str, Any]:
-    """Altera o project.yaml por caminho pontuado, ex.: {"style.prompt": "...", "2d.size": 32}."""
+    """Changes project.yaml by dotted path, e.g. {"style.prompt": "...", "2d.size": 32}."""
     p = _projects().resolve(project)
     for k, v in values.items():
         p.set_value(k, v)
@@ -140,14 +141,14 @@ def update_project(project: str, values: dict[str, Any]) -> dict[str, Any]:
 
 @mcp.tool()
 def add_reference(project: str, file_path: str) -> dict[str, Any]:
-    """Copia uma imagem para refs/ do projeto e a adiciona às referências de estilo."""
+    """Copies an image into the project's refs/ and adds it to the style references."""
     p = _projects().resolve(project)
     return {"ref": p.add_ref(Path(file_path)), "refs": p.config.style.refs}
 
 
 @mcp.tool()
 def list_pipelines(modality: str | None = None) -> list[dict[str, Any]]:
-    """Pipelines disponíveis com o JSON schema dos parâmetros."""
+    """Available pipelines with the JSON schema of the parameters."""
     reg = get_registry()
     return [p.describe() for p in reg.pipelines.values() if not modality or p.modality == modality]
 
@@ -157,18 +158,18 @@ async def run_pipeline_tool(project: str, pipeline: str, params: dict[str, Any] 
                             asset: str | None = None, name: str | None = None,
                             tags: list[str] | None = None, include_image: bool = True,
                             folder: str | None = None, category: str | None = None) -> list[Any]:
-    """Executa um pipeline (ex.: "2d.text2d") e devolve a nova versão (arquivos + miniatura).
-    params segue o schema de list_pipelines; params.input_asset = "slug" ou "slug@v003" usa um asset como entrada.
+    """Runs a pipeline (e.g. "2d.text2d") and returns the new version (files + thumbnail).
+    params follows the schema from list_pipelines; params.input_asset = "slug" or "slug@v003" uses an asset as input.
 
-    ONDE O RESULTADO É GRAVADO:
-    - Pipelines com same_asset=true (2d.edit, 2d.enhance, 2d.remove_bg, 2d.pixelize, 2d.anim_edit...) gravam por
-      padrão uma NOVA VERSÃO do asset de entrada — certo para correções/ajustes do mesmo asset.
-    - Para uma variação DERIVADA (outra pose, close-up, outro objeto a partir deste), passe `asset` com um slug
-      novo (ex.: asset="saint-germain-pose-sentado"): cria um asset separado, com parent = entrada e mesma
-      pasta/categoria da entrada.
-    - Pipelines com same_asset=false (text2d, image2d, animate, view...) sempre criam asset novo; `asset` só
-      escolhe o nome (se o slug já existir, vira nova versão dele).
-    folder/category organizam o asset (padrão: herda da entrada)."""
+    WHERE THE RESULT IS SAVED:
+    - Pipelines with same_asset=true (2d.edit, 2d.enhance, 2d.remove_bg, 2d.pixelize, 2d.anim_edit...) save by
+      default a NEW VERSION of the input asset — right for corrections/adjustments of the same asset.
+    - For a DERIVED variation (another pose, close-up, another object from this one), pass `asset` with a new
+      slug (e.g. asset="royal-knight-sitting-pose"): creates a separate asset, with parent = input and the same
+      folder/category as the input.
+    - Pipelines with same_asset=false (text2d, image2d, animate, view...) always create a new asset; `asset` only
+      chooses the name (if the slug already exists, it becomes a new version of it).
+    folder/category organize the asset (default: inherits from the input)."""
     from .jobstore import record_direct_run
 
     p = _projects().resolve(project)
@@ -181,7 +182,7 @@ async def run_pipeline_tool(project: str, pipeline: str, params: dict[str, Any] 
 
 @mcp.tool()
 def list_jobs(project: str | None = None, failed_only: bool = False, limit: int = 20) -> list[dict[str, Any]]:
-    """Histórico de jobs (UI, CLI e MCP) com parâmetros e erro — use para repetir algo que falhou."""
+    """Job history (UI, CLI and MCP) with parameters and error — use it to repeat something that failed."""
     from .jobstore import default_store
 
     rows = default_store().list(project=project, status="error,cancelled" if failed_only else None, limit=limit)
@@ -193,12 +194,12 @@ def list_jobs(project: str | None = None, failed_only: bool = False, limit: int 
 @mcp.tool(structured_output=False)
 async def retry_job(job_id: str, params: dict[str, Any] | None = None, new_seed: bool = False,
                     include_image: bool = True) -> list[Any]:
-    """Repete um job do histórico com os mesmos parâmetros; `params` sobrescreve campos; new_seed=True gera variação."""
+    """Repeats a job from the history with the same parameters; `params` overrides fields; new_seed=True generates a variation."""
     from .jobstore import default_store, record_direct_run
 
     old = default_store().get(job_id)
     if not old:
-        raise ValueError(f"job não encontrado: {job_id}")
+        raise ValueError(tr("job not found: {job_id}", job_id=job_id))
     req = old["request"]
     merged = {**req.get("params", {}), **(params or {})}
     if new_seed:
@@ -216,8 +217,8 @@ async def retry_job(job_id: str, params: dict[str, Any] | None = None, new_seed:
 def list_assets(project: str, query: str = "", modality: str | None = None, kind: str | None = None,
                 tag: str | None = None, base: str | None = None, folder: str | None = None,
                 recursive: bool = True, category: str | None = None) -> list[dict[str, Any]]:
-    """Lista a última versão de cada asset (busca em nome/prompt/tags). base="knight" lista os
-    derivados de outro asset, ex.: as animações de um personagem (kind="animation")."""
+    """Lists the latest version of each asset (search in name/prompt/tags). base="knight" lists the
+    derivatives of another asset, e.g. a character's animations (kind="animation")."""
     p = _projects().resolve(project)
     rows = p.store.search(q=query, modality=modality, kind=kind, tag=tag, base=base, folder=folder,
                           recursive=recursive, category=category)
@@ -229,7 +230,7 @@ def list_assets(project: str, query: str = "", modality: str | None = None, kind
 
 @mcp.tool(structured_output=False)
 def get_asset(project: str, ref: str, include_image: bool = True, all_versions: bool = False) -> list[Any]:
-    """Metadados e arquivos de um asset (ref = slug ou slug@v003), com miniatura."""
+    """Metadata and files of an asset (ref = slug or slug@v003), with thumbnail."""
     p = _projects().resolve(project)
     if all_versions:
         return [json.dumps([_asset_view(p, v) for v in p.store.versions(ref.split("@")[0])], ensure_ascii=False, indent=2)]
@@ -239,8 +240,8 @@ def get_asset(project: str, ref: str, include_image: bool = True, all_versions: 
 @mcp.tool()
 def export_asset(project: str, ref: str, exporter: str | None = None, params: dict[str, Any] | None = None,
                  out_dir: str | None = None) -> dict[str, Any]:
-    """Exporta um asset sem criar versão (ex.: "2d.gif", "2d.sheet" com JSON Aseprite, "2d.frames").
-    Sem `exporter`, lista os exportadores aplicáveis com seus parâmetros. Devolve os caminhos gerados."""
+    """Exports an asset without creating a version (e.g. "2d.gif", "2d.sheet" with Aseprite JSON, "2d.frames").
+    Without `exporter`, lists the applicable exporters with their parameters. Returns the generated paths."""
     from .export import run_export
 
     p = _projects().resolve(project)
@@ -255,13 +256,13 @@ def import_file(project: str, file_path: str, asset: str | None = None, modality
                 kind: str | None = None, tags: list[str] | None = None, folder: str | None = None,
                 category: str | None = None, name: str | None = None,
                 options: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Importa um arquivo local como asset (novo, ou nova versão de `asset`). modality/kind são
-    inferidos pela extensão se omitidos (malhas -> 3d/mesh, imagens -> 2d/image). Formatos com importer são
-    convertidos: .aseprite/.ase, GIF/APNG/WebP animado, folha de sprites em grade (`options`: columns, rows,
-    cell_width, cell_height, margin, spacing, fps...), áudio (waveform), vídeo (poster), partículas JSON...
-    `list_import_formats` mostra as opções de cada um.
-    Passe `asset` (slug, ex.: "saint-germain-concept") — recomendado. Sem ele o slug vem do nome do arquivo, ou da
-    pasta de origem quando o nome é genérico (image.png, ComfyUI_0001_.png). `name` é o nome de exibição."""
+    """Imports a local file as an asset (new, or a new version of `asset`). modality/kind are
+    inferred from the extension if omitted (meshes -> 3d/mesh, images -> 2d/image). Formats with an importer are
+    converted: .aseprite/.ase, animated GIF/APNG/WebP, grid sprite sheet (`options`: columns, rows,
+    cell_width, cell_height, margin, spacing, fps...), audio (waveform), video (poster), JSON particles...
+    `list_import_formats` shows each one's options.
+    Pass `asset` (slug, e.g. "royal-knight-concept") — recommended. Without it the slug comes from the file name, or from the
+    source folder when the name is generic (image.png, ComfyUI_0001_.png). `name` is the display name."""
     p = _projects().resolve(project)
     av = p.store.import_file(Path(file_path), slug=asset, modality=modality, kind=kind, tags=tags,
                              folder=folder, category=category, name=name or "", options=options)
@@ -270,13 +271,13 @@ def import_file(project: str, file_path: str, asset: str | None = None, modality
 
 @mcp.tool()
 def list_import_formats() -> list[dict[str, Any]]:
-    """Formatos importáveis por `import_file`: id do importer, extensões, modalidade e schema das opções."""
+    """Formats importable by `import_file`: importer id, extensions, modality and options schema."""
     return [i.describe() for i in get_registry().importers.values()]
 
 
 @mcp.tool()
 def tag_asset(project: str, ref: str, tags: list[str], name: str | None = None, notes: str | None = None) -> dict[str, Any]:
-    """Adiciona tags (e opcionalmente nome/notas) a uma versão."""
+    """Adds tags (and optionally name/notes) to a version."""
     p = _projects().resolve(project)
     av = p.store.get(ref)
     av = p.store.update_meta(av.ref, tags=sorted(set(av.tags) | set(tags)), name=name, notes=notes)
@@ -285,7 +286,7 @@ def tag_asset(project: str, ref: str, tags: list[str], name: str | None = None, 
 
 @mcp.tool()
 def list_folders(project: str) -> dict[str, Any]:
-    """Pastas do projeto (com nº de assets) e categorias disponíveis (id, nome, cor)."""
+    """Project folders (with number of assets) and available categories (id, name, color)."""
     p = _projects().resolve(project)
     counts = p.store.folder_counts()
     paths = sorted(set(p.config.folders) | {f for f in counts if f}, key=str.lower)
@@ -296,8 +297,8 @@ def list_folders(project: str) -> dict[str, Any]:
 @mcp.tool()
 def organize_assets(project: str, slugs: list[str], folder: str | None = None, category: str | None = None,
                     clear_category: bool = False) -> list[dict[str, Any]]:
-    """Move assets para uma pasta (ex.: "Personagens/Cavaleiro"; "" = raiz) e/ou define a categoria
-    (id de list_folders.categories). Use para agrupar tudo de um mesmo personagem/objeto."""
+    """Moves assets to a folder (e.g. "Characters/Knight"; "" = root) and/or sets the category
+    (id from list_folders.categories). Use it to group everything of the same character/object."""
     from .project import normalize_folder
 
     p = _projects().resolve(project)
@@ -310,7 +311,7 @@ def organize_assets(project: str, slugs: list[str], folder: str | None = None, c
     return out
 
 
-# ---- geração avançada (laço gerar -> avaliar -> ajustar) ------------------
+# ---- advanced generation (generate -> evaluate -> adjust loop) ------------------
 
 def _refine_out(project, s, include_images: bool = True) -> list[Any]:
     from .refine import session_dir, session_view
@@ -326,17 +327,17 @@ def _refine_out(project, s, include_images: bool = True) -> list[Any]:
         for pv in it.previews[:6]:
             img = _thumb(session_dir(project, s.id) / pv.path, 768)
             if img:
-                out += [f"prévia — {pv.label}", img]
+                out += [f"preview — {pv.label}", img]
     if s.status == "awaiting_review":
-        out.append("PRÓXIMO PASSO: avalie as prévias contra o brief e chame refine_review (verdict accept, ou "
-                   "revise/restart com next_pipeline + next_params do catálogo em list_refiners).")
+        out.append("NEXT STEP: evaluate the previews against the brief and call refine_review (verdict accept, or "
+                   "revise/restart with next_pipeline + next_params from the catalog in list_refiners).")
     return out
 
 
 @mcp.tool()
 def list_refiners() -> dict[str, Any]:
-    """Refinadores da geração avançada (ex.: "2d.asset", "3d.model") com o catálogo de ações de ajuste
-    e o schema de cada uma. Também diz se o crítico automático (Claude API) está disponível."""
+    """Advanced generation refiners (e.g. "2d.asset", "3d.model") with the catalog of adjustment actions
+    and each one's schema. Also says whether the automatic critic (Claude API) is available."""
     from .critic import api_available
 
     ok, why = api_available()
@@ -350,11 +351,11 @@ async def refine_start(project: str, refiner: str, prompt: str, references: list
                        critic: str = "agent", title: str = "", asset: str | None = None,
                        folder: str | None = None, category: str | None = None,
                        options: dict[str, Any] | None = None) -> list[Any]:
-    """Inicia uma geração avançada: gera, avalia e refina até ficar satisfatório.
-    critic="agent" (padrão): VOCÊ é o crítico — esta chamada roda a 1ª iteração e devolve as prévias; avalie e
-    chame refine_review até aceitar. critic="api": o Claude via API avalia sozinho em segundo plano (precisa de
-    credencial); acompanhe com refine_status. references: imagens (slug@vN ou caminhos). Cada iteração vira uma
-    versão do mesmo asset."""
+    """Starts an advanced generation: generates, evaluates and refines until satisfactory.
+    critic="agent" (default): YOU are the critic — this call runs the 1st iteration and returns the previews; evaluate and
+    call refine_review until you accept. critic="api": Claude via API evaluates on its own in the background (needs
+    credentials); follow with refine_status. references: images (slug@vN or paths). Each iteration becomes a
+    version of the same asset."""
     import threading
 
     from .refine import Brief, RefineEngine
@@ -368,7 +369,7 @@ async def refine_start(project: str, refiner: str, prompt: str, references: list
     if critic == "api":
         threading.Thread(target=eng.run_until_pause, args=(s.id,), daemon=True).start()
         return [json.dumps({"id": s.id, "asset": s.asset, "status": "running",
-                            "next": "use refine_status(project, id) para acompanhar"}, ensure_ascii=False)]
+                            "next": "use refine_status(project, id) to follow along"}, ensure_ascii=False)]
     s = await asyncio.to_thread(eng.step, s.id)
     return _refine_out(p, s)
 
@@ -377,10 +378,10 @@ async def refine_start(project: str, refiner: str, prompt: str, references: list
 async def refine_review(project: str, session_id: str, score: float, verdict: str, summary: str = "",
                         issues: list[str] | None = None, next_pipeline: str | None = None,
                         next_params: dict[str, Any] | None = None, note: str = "") -> list[Any]:
-    """Avalia a última iteração e (se não aceitar) já executa a próxima. verdict: "accept" encerra;
-    "revise" ajusta a partir do resultado ("$current" como input_asset); "restart" gera de novo (use "$reference").
-    next_pipeline/next_params: uma ação do catálogo do refinador; placeholders "$current", "$best",
-    "$reference", "$references". Devolve as novas prévias."""
+    """Evaluates the last iteration and (if not accepting) already runs the next one. verdict: "accept" ends;
+    "revise" adjusts from the result ("$current" as input_asset); "restart" generates again (use "$reference").
+    next_pipeline/next_params: an action from the refiner's catalog; placeholders "$current", "$best",
+    "$reference", "$references". Returns the new previews."""
     from .refine import Action, RefineEngine, Review
 
     p = _projects().resolve(project)
@@ -395,7 +396,7 @@ async def refine_review(project: str, session_id: str, score: float, verdict: st
 
 @mcp.tool(structured_output=False)
 def refine_status(project: str, session_id: str, include_images: bool = True) -> list[Any]:
-    """Estado de uma sessão de geração avançada (iterações, notas, problemas, prévias da última iteração)."""
+    """State of an advanced generation session (iterations, notes, issues, previews of the last iteration)."""
     from .refine import load_session
 
     p = _projects().resolve(project)
@@ -404,7 +405,7 @@ def refine_status(project: str, session_id: str, include_images: bool = True) ->
 
 @mcp.tool()
 def refine_list(project: str) -> list[dict[str, Any]]:
-    """Sessões de geração avançada do projeto (mais recentes primeiro)."""
+    """The project's advanced generation sessions (most recent first)."""
     from .refine import list_sessions
 
     p = _projects().resolve(project)
@@ -415,7 +416,7 @@ def refine_list(project: str) -> list[dict[str, Any]]:
 
 @mcp.tool()
 def refine_cancel(project: str, session_id: str) -> dict[str, Any]:
-    """Cancela uma sessão (mantém as versões já geradas)."""
+    """Cancels a session (keeps the versions already generated)."""
     from .refine import RefineEngine
 
     s = RefineEngine(_projects().resolve(project)).cancel(session_id)
@@ -426,7 +427,7 @@ def refine_cancel(project: str, session_id: str) -> dict[str, Any]:
 
 @mcp.tool()
 def list_souls() -> list[dict[str, Any]]:
-    """Creator Souls da biblioteca (pacotes de referência com estilo derivado) e em quais projetos estão anexadas."""
+    """Library Creator Souls (reference packs with derived style) and which projects they are attached to."""
     from .souls import get_library
 
     attached: dict[str, list[str]] = {}
@@ -441,8 +442,8 @@ def list_souls() -> list[dict[str, Any]]:
 @mcp.tool(structured_output=False)
 def soul_search(query: str, soul: str | None = None, project: str | None = None, k: int = 4,
                 include_images: bool = True) -> list[Any]:
-    """Busca referências numa Soul (ou nas Souls anexadas ao projeto). Cada resultado tem `ref` (soul:<id>/<ref>),
-    que pode ir em reference_assets / input_asset de qualquer pipeline (ex.: 2d.image2d, 2d.edit, 2d.soul)."""
+    """Searches references in a Soul (or in the Souls attached to the project). Each result has `ref` (soul:<id>/<ref>),
+    which can go in reference_assets / input_asset of any pipeline (e.g. 2d.image2d, 2d.edit, 2d.soul)."""
     from .souls import get_library, soul_context
 
     if soul:
@@ -450,7 +451,7 @@ def soul_search(query: str, soul: str | None = None, project: str | None = None,
     elif project:
         pairs = soul_context(_projects().resolve(project))
     else:
-        raise ValueError("informe soul ou project")
+        raise ValueError(tr("provide soul or project"))
     out: list[Any] = []
     for s, _ in pairs:
         res = s.retrieve(query, k)
@@ -467,7 +468,7 @@ def soul_search(query: str, soul: str | None = None, project: str | None = None,
 
 @mcp.tool()
 def attach_soul(project: str, soul: str, strength: float = 0.8) -> dict[str, Any]:
-    """Anexa uma Creator Soul ao projeto (estilo + paleta + referências automáticas). strength 0..1."""
+    """Attaches a Creator Soul to the project (style + palette + automatic references). strength 0..1."""
     p = _projects().resolve(project)
     p.attach_soul(soul, strength)
     return {"project": p.slug, "souls": [s.model_dump() for s in p.config.souls]}
@@ -477,8 +478,8 @@ def attach_soul(project: str, soul: str, strength: float = 0.8) -> dict[str, Any
 
 @mcp.tool()
 def pixel_config(project: str) -> dict[str, Any]:
-    """Paleta travada (core + grupos) e specs de asset (canvas, pivô a partir do canto INFERIOR esquerdo, área
-    segura, contorno, limites) do projeto. Use antes de escrever um pixel map para pixel.map."""
+    """Locked palette (core + groups) and asset specs (canvas, pivot from the BOTTOM-left corner, safe
+    area, outline, limits) of the project. Use before writing a pixel map for pixel.map."""
     from forge_pixel import config
 
     p = _projects().resolve(project)
@@ -486,16 +487,16 @@ def pixel_config(project: str) -> dict[str, Any]:
     return {"palette": {"core": pal.core, "groups": pal.groups},
             "specs": {k: s.model_dump(mode="json") for k, s in config.load_specs(p).items()},
             "pixel_map_format": {"format": "asset-forge-pixelmap/1", "width": "W", "height": "H",
-                                 "legend": {"k": "#0b0a12"}, "rows": "H strings de W chars, de cima para baixo; '.' = transparente",
+                                 "legend": {"k": "#0b0a12"}, "rows": "H strings of W chars, top to bottom; '.' = transparent",
                                  "outline": {"auto": True, "color": "#0b0a12"}, "side": "null|L|R", "shade_L": 0.78}}
 
 
 @mcp.tool()
 def pixel_validate(project: str, asset: str, spec: str | None = None, references: list[str] | None = None,
                    material: str | None = None, tags: list[str] | None = None, autotile: bool = False) -> str:
-    """Roda os validadores do Pixel Studio num asset (canvas, alfa binário, paleta, contorno, ilhas, área segura,
-    âncora, tileável, cores, cobertura, nome, par L/R, cor do material, regras por tag) e devolve o relatório em
-    markdown. autotile=True valida um conjunto do pixel.autotile (16 máscaras: emendas e mapa de teste)."""
+    """Runs the Pixel Studio validators on an asset (canvas, binary alpha, palette, outline, islands, safe area,
+    anchor, tileable, colors, coverage, name, L/R pair, material color, per-tag rules) and returns the report in
+    markdown. autotile=True validates a pixel.autotile set (16 masks: seams and test map)."""
     from forge_pixel.api import validate_asset, validate_autotile_asset
 
     p = _projects().resolve(project)

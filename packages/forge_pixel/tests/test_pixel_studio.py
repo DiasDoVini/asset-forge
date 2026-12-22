@@ -49,7 +49,7 @@ def from_rows(rows, legend, outline=False):
 
 
 def limb_map(side=None):
-    """Segmento de membro como no gen-parts.js: layer(3, 9, ['dCr' x6, 'Ggg'])."""
+    """Limb segment as in gen-parts.js: layer(3, 9, ['dCr' x6, 'Ggg'])."""
     return {"format": "asset-forge-pixelmap/1", "width": 8, "height": 12,
             "legend": {"C": "#7e1a2f", "d": "#4f0f1e", "r": "#a8324a", "G": "#e8b45a"},
             "layers": [{"x0": 3, "y_top": 9, "rows": ["dCr"] * 6 + ["GGG"]}],
@@ -76,9 +76,9 @@ def test_parse_errors_have_row_and_col():
     with pytest.raises(pm.PixelMapError) as e:
         pm.parse({"width": 3, "height": 2, "legend": {"a": "#fff"}, "rows": ["a.a", "aXa"]})
     msg = str(e.value)
-    assert "linha 1, coluna 1" in msg and "'X'" in msg
-    assert "cor de 'a' inválida" in msg
-    with pytest.raises(pm.PixelMapError, match="rows tem 1 linhas"):
+    assert "row 1, column 1" in msg and "'X'" in msg
+    assert "invalid color for 'a'" in msg
+    with pytest.raises(pm.PixelMapError, match="rows has 1 rows"):
         pm.parse({"width": 2, "height": 2, "legend": {"a": "#ffffff"}, "rows": ["aa"]})
 
 
@@ -89,7 +89,7 @@ def test_shade_side_is_78_percent_except_outline():
     assert (a[..., 3] == b[..., 3]).all()
     ok = V.check_lr_pair(left, r)
     assert ok.ok, ok.detail
-    # mesma regra do gen-parts.js: Math.round(c * 0.78)
+    # same rule as gen-parts.js: Math.round(c * 0.78)
     assert darken("#7e1a2f") == "#621425"
     k = (a[..., :3] == hex_to_rgb(K)).all(-1) & (a[..., 3] > 0)
     assert (b[k, :3] == hex_to_rgb(K)).all()
@@ -110,7 +110,7 @@ def test_render_is_deterministic():
     assert a.tobytes() == b.tobytes()
 
 
-# ---------------------------------------------------------------- paleta
+# ---------------------------------------------------------------- palette
 
 def test_oklab_and_quantize():
     assert np.allclose(rgb_to_oklab(np.array([255, 255, 255]))[0], 1.0, atol=1e-3)
@@ -143,9 +143,9 @@ def test_specs_table_and_overrides():
     assert PAL.allowed("teste/carmim") >= {K, "#7e1a2f"} and PAL.allowed(None) == set(PAL.core)
 
 
-# ---------------------------------------------------------------- validadores (passa / falha)
+# ---------------------------------------------------------------- validators (pass / fail)
 
-# carmim e ouro do teste só passam na regra de cor com as tags vania (carmim) e noble (ouro)
+# the test's crimson and gold only pass the color rule with the tags vania (crimson) and noble (gold)
 TAGS = ["vania", "noble"]
 LIMB = SPECS["limb"].model_copy(update={"palette_group": "teste/carmim", "tags": TAGS})
 
@@ -157,7 +157,7 @@ def good_limb():
 def test_full_validation_passes_on_good_limb():
     rep = V.validate(good_limb(), LIMB, PAL, name="part_test_arm_up_R_v01.png")
     assert rep.ok, rep.to_markdown()
-    assert "APROVADO" in rep.to_markdown()
+    assert "PASSED" in rep.to_markdown()
 
 
 def test_canvas():
@@ -186,13 +186,13 @@ def test_outline_required():
     a = arr(good_limb()).copy()
     assert V.check_outline(a, LIMB).ok
     hole = a.copy()
-    hole[1, 3, :3] = hex_to_rgb("#4f0f1e")            # contorno do topo trocado por cor de corpo
+    hole[1, 3, :3] = hex_to_rgb("#4f0f1e")            # top outline replaced by a body color
     c = V.check_outline(hole, LIMB)
     assert not c.ok and c.data["missing"] >= 1
     thick = a.copy()
     ring = pm.outline_ring(thick[..., 3] > 0)
     thick[ring, :3] = hex_to_rgb(K)
-    thick[ring, 3] = 255                              # 2ª camada de contorno
+    thick[ring, 3] = 255                              # 2nd outline layer
     c = V.check_outline(thick, LIMB)
     assert not c.ok and c.data["thick"] > 0
 
@@ -207,7 +207,7 @@ def test_outline_none_rejects_ring():
 def test_islands_and_sparkles():
     a = arr(good_limb()).copy()
     assert V.check_islands(a, LIMB).ok
-    a[11, 0] = (255, 255, 255, 255)                    # pixel solto no canto
+    a[11, 0] = (255, 255, 255, 255)                    # loose pixel in the corner
     c = V.check_islands(a, LIMB)
     assert not c.ok and c.data["islands"] == [(0, 0)]
     assert V.check_islands(a, LIMB.model_copy(update={"sparkle_colors": ["#ffffff"]})).ok
@@ -216,7 +216,7 @@ def test_islands_and_sparkles():
 def test_safe_area():
     a = arr(good_limb()).copy()
     assert V.check_safe_area(a, LIMB).ok
-    a[11, 4] = (*hex_to_rgb(K), 255)                   # y=0: abaixo da área (1,2,6,9)
+    a[11, 4] = (*hex_to_rgb(K), 255)                   # y=0: below the area (1,2,6,9)
     c = V.check_safe_area(a, LIMB)
     assert not c.ok and c.data["pixels"] == [(4, 0)]
 
@@ -224,7 +224,7 @@ def test_safe_area():
 def test_anchor():
     assert V.check_anchor(arr(good_limb()), LIMB).ok
     m = limb_map()
-    m["layers"][0]["y_top"] = 6                       # segmento 3 px abaixo do pivô
+    m["layers"][0]["y_top"] = 6                       # segment 3 px below the pivot
     c = V.check_anchor(arr(pm.render(m)), LIMB)
     assert not c.ok and c.data["distance"] > 1
 
@@ -244,17 +244,17 @@ def test_tileable_noise_passes_hard_seam_fails():
     assert V.check_tileable(noise, spec).ok
     assert V.validate(noise, spec, PAL, name="tile_catacumba_pedra_v01.png").ok
     seam = noise.copy()
-    seam[:, 15, :3] = np.minimum(255, seam[:, 15, :3].astype(int) + 120).astype(np.uint8)  # só a última coluna destoa
+    seam[:, 15, :3] = np.minimum(255, seam[:, 15, :3].astype(int) + 120).astype(np.uint8)  # only the last column differs
     assert not V.check_tileable(seam, spec).ok
     grad = noise.copy()
-    grad[..., :3] = np.clip(np.arange(16)[None, :, None] * 12 + 20, 0, 255).astype(np.uint8)  # degradê
+    grad[..., :3] = np.clip(np.arange(16)[None, :, None] * 12 + 20, 0, 255).astype(np.uint8)  # gradient
     assert not V.check_tileable(grad, spec).ok
     framed = noise.copy()
     framed[:, 0, :3] = 250
-    framed[:, 15, :3] = 250                           # "grade" visível nas bordas
+    framed[:, 15, :3] = 250                           # visible "grid" at the edges
     assert not V.check_tileable(framed, spec).ok
     top = SPECS["tile_top"]
-    assert V.check_tileable(grad.transpose(1, 0, 2).copy(), top).ok   # degradê vertical: só x é exigido
+    assert V.check_tileable(grad.transpose(1, 0, 2).copy(), top).ok   # vertical gradient: only x is required
 
 
 def test_opaque_and_max_colors():
@@ -298,7 +298,7 @@ def test_lr_pair_fails_on_wrong_shade_and_mask():
     a = arr(moved).copy()
     a[11, 0] = (0, 0, 0, 255)
     assert V.check_lr_pair(a, r).data["mask_diff"] == 1
-    # paleta do lado L aceita os tons a 78%
+    # the L side palette accepts the 78% tones
     assert V.check_palette(arr(moved), LIMB, PAL, side="L").ok
     assert not V.check_palette(arr(moved), LIMB, PAL, side="R").ok
 
@@ -313,7 +313,7 @@ def test_nine_slice_and_cumulative_and_pose_set():
     panel[:, -8:, :3] = hex_to_rgb("#e8b45a")
     assert V.check_nine_slice(panel, (8, 8, 8, 8)).ok
     bad = panel.copy()
-    bad[8:16, 8:16, :3] = np.clip(np.arange(8)[None, :, None] * 30, 0, 255)   # miolo em degradê: emenda
+    bad[8:16, 8:16, :3] = np.clip(np.arange(8)[None, :, None] * 30, 0, 255)   # gradient core: seam
     assert not V.check_nine_slice(bad, (8, 8, 8, 8)).ok
     assert not V.check_nine_slice(panel, (12, 8, 12, 8)).ok
 
@@ -333,16 +333,16 @@ def test_nine_slice_and_cumulative_and_pose_set():
     assert checks["same_canvas"].ok and checks["ground_line"].ok and checks["pose_palette"].ok
     lifted = np.roll(a, -1, axis=0)
     assert not {c.id: c for c in V.check_pose_set([a, lifted])}["ground_line"].ok
-    assert not {c.id: c for c in V.check_pose_set([a, a])}["pose_change"].ok   # pose repetida
+    assert not {c.id: c for c in V.check_pose_set([a, a])}["pose_change"].ok   # repeated pose
 
 
-# ---------------------------------------------------------------- §7: specs ajustadas, material, espessura, cor
+# ---------------------------------------------------------------- §7: adjusted specs, material, thickness, color
 
 ICON = SPECS["icon"]
 
 
 def icon(rows, legend):
-    """Ícone 16x16 a partir de linhas (14x14 no miolo) com contorno automático."""
+    """16x16 icon from rows (14x14 core) with automatic outline."""
     full = ["." * 16] + ["." + r.ljust(14, ".") + "." for r in rows] + ["." * 16] * (15 - len(rows))
     return arr(from_rows(full, legend, outline=True))
 
@@ -376,25 +376,25 @@ def test_material_copper_pass_and_fail():
     good = icon(SOLID, COPPER)
     c = V.check_material_color(good, ICON, "copper")
     assert c.ok and c.elim and c.data["ratio"] >= 0.6, c.detail
-    blue = icon(SOLID, {"a": "#2d4a7a", "b": "#3a5fa0", "c": "#f6c690"})          # "cobre" azul
+    blue = icon(SOLID, {"a": "#2d4a7a", "b": "#3a5fa0", "c": "#f6c690"})          # blue "copper"
     c = V.check_material_color(blue, ICON, "copper")
     assert not c.ok and c.data["forbidden_px"] and c.data["coords"] == "top-left"
     x, y = c.data["forbidden_px"][0]
     assert blue[y, x, 3] == 255 and tuple(blue[y, x, :3]) in {hex_to_rgb("#2d4a7a"), hex_to_rgb("#3a5fa0")}
-    # sem material: ignorado; material sem regra: ignorado
+    # no material: ignored; material without a rule: ignored
     assert V.check_material_color(good, ICON, None).skipped
     assert V.check_material_color(good, ICON, "stone").skipped
-    # a spec também pode declarar o material
+    # the spec can also declare the material
     assert not V.check_material_color(blue, ICON.model_copy(update={"material": "copper"})).ok
 
 
 def test_material_iron_soul_wood():
-    stone = "#45475c"                                    # escuro-neutro: base, não entra nos destaques
+    stone = "#45475c"                                    # dark-neutral: base, does not enter the highlights
     iron = icon(["sssssssss", "sbbbbbbbs", "sbcccccbs", "sbbbbbbbs", "sssssssss"],
                 {"s": stone, "b": "#b3b9d0", "c": "#6b7089"})
     assert V.check_material_color(iron, ICON, "iron").ok
     rusty = icon(["sssssssss", "sbbbbbbbs", "sbcccccbs", "sbbbbbbbs", "sssssssss"],
-                 {"s": stone, "b": "#b3b9d0", "c": "#e89a55"})          # cobre claro no "ferro"
+                 {"s": stone, "b": "#b3b9d0", "c": "#e89a55"})          # light copper on "iron"
     c = V.check_material_color(rusty, ICON, "iron")
     assert not c.ok and len(c.data["forbidden_px"]) == 5
     soul = icon(["sssssssss", "sbbbbbbbs", "sbcccccbs", "sbbbbbbbs", "sssssssss"],
@@ -402,9 +402,9 @@ def test_material_iron_soul_wood():
     assert V.check_material_color(soul, ICON, "soul").ok
     dim = icon(["sssssssss", "sbbbbbbbs", "sbbbbbbbs", "sssssssss"], {"s": stone, "b": "#2f8aa0"})   # V 63%
     c = V.check_material_color(dim, ICON, "soul")
-    assert not c.ok and "brilho" in c.detail
+    assert not c.ok and "without glow" in c.detail
     gold = icon(["sssssssss", "sbbbbbbbs", "sgggggggs", "sbbbbbbbs", "sssssssss"],
-                {"s": stone, "b": "#5fd0d8", "g": "#e8b45a"})            # ouro em 30% dos destaques
+                {"s": stone, "b": "#5fd0d8", "g": "#e8b45a"})            # gold in 30% of the highlights
     c = V.check_material_color(gold, ICON, "soul")
     assert not c.ok and c.data["gold_ratio"] > 0.15 and c.data["gold_px"]
     wood = icon(SOLID, {"a": "#6f4f36", "b": "#8f6a48", "c": "#7b5c45"})
@@ -416,22 +416,22 @@ def test_thickness_solid_dotted_and_thin():
     good = icon(SOLID, COPPER)
     c = V.check_thickness(good, ICON)
     assert c.ok and c.elim and c.data["blocks"] >= 3
-    # pontilhado: nenhuma cor encosta em si mesma (nem na diagonal)
+    # dotted: no color touches itself (not even diagonally)
     dotted = icon(["abababab", "cdcdcdcd", "abababab", "cdcdcdcd"],
                   {"a": "#e89a55", "b": "#a85a28", "c": "#f6c690", "d": "#7a3a18"})
     c = V.check_thickness(dotted, ICON)
     assert not c.ok and c.data["lonely_ratio"] > 0.15 and c.data["lonely_px"]
     x, y = c.data["lonely_px"][0]
     assert dotted[y, x, 3] == 255
-    # brilhos declarados não contam como soltos
+    # declared highlights do not count as loose
     spark = ICON.model_copy(update={"sparkle_colors": ["#e89a55", "#a85a28", "#f6c690", "#7a3a18"]})
     assert V.check_thickness(dotted, spark).data["lonely"] == 0
     thin = icon(["a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a"], {"a": "#e89a55"})
     c = V.check_thickness(thin, ICON)
-    assert not c.ok and c.data["blocks"] == 0 and "fino" in c.detail
-    # parte do personagem: só aviso
+    assert not c.ok and c.data["blocks"] == 0 and "thin" in c.detail
+    # character part: warning only
     assert not V.check_thickness(thin, SPECS["limb"].model_copy(update={"canvas": (16, 16)})).elim
-    # cabo diagonal de 2 px (cores em faixas diagonais) + cabeça sólida passa
+    # 2 px diagonal handle (colors in diagonal bands) + solid head passes
     pick = icon(["aaaaaaaa", "abbbbbba", "aaaaaaaa", "....cd", "...cd", "..cd", ".cd", "cd"],
                 {"a": "#e89a55", "b": "#a85a28", "c": "#8f6a48", "d": "#6f4f36"})
     assert V.check_thickness(pick, ICON).ok
@@ -452,16 +452,16 @@ def test_color_rules_crimson_and_gold_need_tags():
     for tag in ("soul", "reward", "noble", "fire", "light"):
         assert V.check_color_rules(gold, ICON, [tag.upper()]).ok
     assert V.check_color_rules(gold, ICON.model_copy(update={"tags": ["reward"]})).ok
-    # o contorno #0b0a12 e cores neutras não contam
+    # the #0b0a12 outline and neutral colors do not count
     assert V.check_color_rules(icon(SOLID, {"a": "#45475c", "b": "#5a5d7a", "c": "#b3b9d0"}), ICON).ok
 
 
 def test_color_rules_soul_tag_allows_crimson_of_offensive_soul():
-    # alma ofensiva: carmim é a cor do tipo; a tag soul basta (sem danger)
+    # offensive soul: crimson is the type's color; the soul tag is enough (no danger)
     crim = icon(SOLID, {"a": "#c2263f", "b": "#7e1a2f", "c": "#ff8a96"})
     c = V.check_color_rules(crim, ICON, ["soul"])
     assert c.ok and c.data["crimson"] > 0, c.detail
-    assert not V.check_color_rules(crim, ICON, ["reward"]).ok   # ouro de recompensa não libera carmim
+    assert not V.check_color_rules(crim, ICON, ["reward"]).ok   # reward gold does not unlock crimson
 
 
 def test_validate_runs_new_checks_with_material_and_tags():
@@ -479,14 +479,14 @@ def test_pose_classes_compare_only_same_class():
     base = pm.render(limb_map())
     a = arr(base).copy()
 
-    def step(x, src, dst):                             # recolore uma cor (≈ 13% do corpo)
+    def step(x, src, dst):                             # recolors one color (≈ 13% of the body)
         y = x.copy()
         y[(x[..., :3] == src).all(-1) & (x[..., 3] > 0), :3] = dst
         return y
 
     b = step(a, hex_to_rgb("#4f0f1e"), hex_to_rgb("#a8324a"))
     c = a.copy()
-    c[..., :3] = 255 - c[..., :3]                      # "golpe": outra cor em tudo
+    c[..., :3] = 255 - c[..., :3]                      # "strike": another color everywhere
     c[..., 3] = a[..., 3]
     d = step(c, tuple(255 - v for v in hex_to_rgb("#4f0f1e")), tuple(255 - v for v in hex_to_rgb("#a8324a")))
     flat = {x.id: x for x in V.check_pose_set([a, b, c, d])}
@@ -499,11 +499,11 @@ def test_pose_classes_compare_only_same_class():
     assert V.pose_class_groups(3, {"voo": [0, 2]}) == {"voo": [0, 2], "#1": [1]}
     with pytest.raises(ValueError):
         V.check_pose_set([a, b], classes=["x"])
-    # voador: centro de massa só dentro da classe
+    # flyer: center of mass only within the class
     up = np.zeros_like(a)
-    up[:-3] = a[3:]                                    # 3 px acima (sem dar a volta)
+    up[:-3] = a[3:]                                    # 3 px above (without wrapping around)
     assert not {x.id: x for x in V.check_pose_set([a, up], mode="flyer")}["center_of_mass"].ok
-    assert {x.id: x for x in V.check_pose_set([a, up], mode="flyer", classes=["voo", "repouso"])}["center_of_mass"].ok
+    assert {x.id: x for x in V.check_pose_set([a, up], mode="flyer", classes=["flying", "rest"])}["center_of_mass"].ok
 
 
 def test_cumulative_only_dark_core():
@@ -513,16 +513,16 @@ def test_cumulative_only_dark_core():
     s1[7, 5] = hi
     s2 = s1.copy()
     s2[9, 7:11] = core
-    s2[7, 5] = 0                                       # o reflexo some: permitido
-    s2[8, 4] = hi                                      # ...mas o núcleo vira reflexo: não
+    s2[7, 5] = 0                                       # the highlight disappears: allowed
+    s2[8, 4] = hi                                      # ...but the core becomes a reflection: no
     c = V.check_cumulative([s1, s2])
     assert not c.ok and c.data["lost"][0]["px"] == [[4, 8]]
     s2[8, 4] = core
-    s2[6, 9] = hi                                      # reflexo novo em outro lugar
+    s2[6, 9] = hi                                      # new reflection elsewhere
     c = V.check_cumulative([s1, s2])
     assert c.ok and c.data["core_colors"] == ["#0b0a12"], c.detail
-    assert not V.check_cumulative([s1, s1]).ok         # estágio repetido
-    assert not V.check_cumulative([s1, s2], core_colors=["#9a96b8"]).ok   # núcleo declarado = o reflexo
+    assert not V.check_cumulative([s1, s1]).ok         # repeated stage
+    assert not V.check_cumulative([s1, s2], core_colors=["#9a96b8"]).ok   # declared core = the reflection
 
 
 def test_pipelines_store_material_and_tags(project, tmp_path):
@@ -531,7 +531,7 @@ def test_pipelines_store_material_and_tags(project, tmp_path):
     av = run_pipeline(project, "pixel.map", params)
     assert av.extra["pixel"]["material"] == "copper" and av.extra["pixel"]["tags"] == TAGS
     assert "material_color" in av.extra["validation"]["checks"]
-    # edição herda material e tags
+    # edit inherits material and tags
     av2 = run_pipeline(project, "pixel.map", {"input_asset": av.ref})
     assert av2.extra["pixel"]["material"] == "copper" and av2.extra["pixel"]["tags"] == TAGS
     rep = validate_asset(project, av.ref)
@@ -547,7 +547,7 @@ def test_pipelines_store_material_and_tags(project, tmp_path):
 # ---------------------------------------------------------------- fit
 
 def ai_render(size=512, kind="limb"):
-    """Imitação de um render de IA sem fundo: forma grande com antisserrilhado e contorno escuro grosso."""
+    """Imitation of an AI render without background: large shape with antialiasing and a thick dark outline."""
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     if kind == "limb":
@@ -558,7 +558,7 @@ def ai_render(size=512, kind="limb"):
         d.ellipse([60, 60, 450, 450], fill=(20, 18, 25, 255))
         d.ellipse([75, 75, 435, 435], fill=(170, 50, 75, 255))
         d.ellipse([150, 120, 260, 220], fill=(250, 250, 250, 255))
-    return img.resize((size // 2, size // 2), Image.Resampling.LANCZOS)    # bordas semitransparentes
+    return img.resize((size // 2, size // 2), Image.Resampling.LANCZOS)    # semi-transparent edges
 
 
 @pytest.mark.parametrize("spec_name", ["limb", "hand", "torso", "head", "pelvis", "cape", "back", "boot", "icon"])
@@ -568,7 +568,7 @@ def test_fit_to_spec_exact_canvas_pivot_palette(spec_name):
     assert out.size == spec.canvas
     rep = V.validate(out, spec, PAL)
     assert rep.ok, rep.to_markdown()
-    # determinístico
+    # deterministic
     out2 = fit_to_spec(ai_render(kind="limb" if spec_name in ("limb", "hand", "cape", "back", "boot") else "round"), spec, PAL)
     assert out.tobytes() == out2.tobytes()
 
@@ -587,13 +587,13 @@ def test_fit_keys_solid_background_and_tile():
     assert t.size == (16, 16) and r.ok, r.to_markdown()
 
 
-# ---------------------------------------------------------------- prévia
+# ---------------------------------------------------------------- preview
 
 def test_previews():
     spec = SPECS["limb"]
     z = zoom_preview(good_limb(), spec, scale=12)
     assert z.size == (96, 144) and z.mode == "RGB"
-    # pivô (4, 10) a partir de baixo -> pixel (48, 24) da prévia é o centro dourado
+    # pivot (4, 10) from the bottom -> pixel (48, 24) of the preview is the golden center
     assert z.getpixel((48, 24)) == hex_to_rgb("#e8b45a")
     s = side_by_side(good_limb(), [good_limb()], scale=8)
     assert s.size == (4 + 2 * (8 * 8 + 4), 12 * 8 + 8)
@@ -620,7 +620,7 @@ def test_pixel_map_pipeline_outputs_and_determinism(project):
     assert rep["ok"] and rep["L"]["side"] == "L"
     av2 = run_pipeline(project, "pixel.map", params)
     assert prim.read_bytes() == store.files_of(av2, "primary")[0].read_bytes()
-    # edição: sem map, reaproveita o pixelmap.json e a spec do asset (mesmo asset, nova versão)
+    # edit: without map, reuses the pixelmap.json and the asset's spec (same asset, new version)
     av3 = run_pipeline(project, "pixel.map", {"input_asset": av.ref, "side": "R"})
     assert av3.slug == av.slug and av3.version == av.version + 1
     assert store.files_of(av3, "primary")[0].read_bytes() == prim.read_bytes()
@@ -633,7 +633,7 @@ def test_pixel_map_quantizes_off_palette_and_rejects_wrong_canvas(project):
     assert av.extra["validation"]["ok"]
     assert av.extra["pixel"]["quantized"] == {"#800020": "#7e1a2f"}
     from forge_core.runner import PipelineError  # noqa: F401
-    with pytest.raises(ValueError, match="exige 20x20"):
+    with pytest.raises(ValueError, match="requires 20x20"):
         run_pipeline(project, "pixel.map", {"map": limb_map(), "spec": "head"})
 
 
@@ -650,7 +650,7 @@ def test_pixel_fit_pipeline_and_validate_api(project, tmp_path):
     assert rep.ok and rep.spec == "limb" and rep.get("name").ok
     bad = validate_asset(project, av.ref, spec="head")
     assert not bad.ok and not bad.get("canvas").ok
-    # par L/R via referências
+    # L/R pair via references
     lfile = tmp_path / "part_test_shin_L_v01.png"
     pm.shade_side(Image.open(project.store.files_of(av, "primary")[0]), 0.78).save(lfile)
     rep_l = validate_asset(project, str(lfile), spec={"base": "limb", "palette_group": "teste/carmim"},
@@ -671,9 +671,9 @@ def test_body_coherence_ignores_outside_box():
     from forge_pixel import validators as V
 
     base = np.zeros((24, 32, 4), np.uint8)
-    base[6:19, 14:22] = (120, 40, 60, 255)        # corpo
+    base[6:19, 14:22] = (120, 40, 60, 255)        # body
     wing_up, wing_down = base.copy(), base.copy()
-    wing_up[2:6, 0:12] = (30, 30, 50, 255)        # asas fora da caixa
+    wing_up[2:6, 0:12] = (30, 30, 50, 255)        # wings outside the box
     wing_down[16:22, 22:32] = (30, 30, 50, 255)
     checks = {c.id: c for c in V.check_body_coherence([wing_up, wing_down], (13, 4, 22, 18))}
     assert all(c.ok for c in checks.values()), [c.detail for c in checks.values()]
@@ -696,14 +696,14 @@ def test_water_translucent_alpha_rule():
     ok = np.zeros((16, 16, 4), np.uint8)
     ok[..., :3] = (40, 60, 90)
     ok[..., 3] = 160
-    ok[0, :, 3] = 192                                   # brilho da superfície
+    ok[0, :, 3] = 192                                   # surface glow
     assert V.check_alpha(ok, specs["tile_water"]).ok
     holed = ok.copy()
-    holed[5, 5, 3] = 0                                  # pixel vazio
+    holed[5, 5, 3] = 0                                  # empty pixel
     assert not V.check_alpha(holed, specs["tile_water"]).ok
     many = ok.copy()
-    many[1, :5, 3] = [161, 162, 163, 164, 165]          # níveis demais
+    many[1, :5, 3] = [161, 162, 163, 164, 165]          # too many levels
     assert not V.check_alpha(many, specs["tile_water"]).ok
     solid = ok.copy()
-    solid[2, 2, 3] = 255                                # fora da faixa 160..192
+    solid[2, 2, 3] = 255                                # outside the 160..192 range
     assert not V.check_alpha(solid, specs["tile_water"]).ok

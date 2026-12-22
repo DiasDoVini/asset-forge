@@ -30,7 +30,7 @@ def tone(freq=440.0, seconds=1.0, sr=44100, amp=0.5, channels=1) -> Audio:
 
 
 def test_loudness_of_full_scale_sine():
-    # BS.1770: seno de 1 kHz a 0 dBFS em um canal ≈ -3.01 LUFS
+    # BS.1770: 1 kHz sine at 0 dBFS on one channel ≈ -3.01 LUFS
     assert dsp.loudness(tone(1000, 3.0, amp=1.0)) == pytest.approx(-3.01, abs=0.1)
 
 
@@ -68,7 +68,7 @@ def test_make_loop_has_smooth_seam():
 
 def test_loop_to_bars_length():
     a = tone(220, 10.0)
-    looped = dsp.loop_to_bars(a, 120, 4)  # compasso = 2 s → 4 compassos (8 s)
+    looped = dsp.loop_to_bars(a, 120, 4)  # bar = 2 s → 4 bars (8 s)
     assert looped.duration == pytest.approx(8.0, abs=0.01)
 
 

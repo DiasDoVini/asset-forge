@@ -34,7 +34,7 @@ export function useForgeEvents() {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws'
       ws = new WebSocket(`${proto}://${location.host}/api/events`)
       ws.onopen = () => {
-        // reconectou (ex.: servidor recarregado): atualiza tudo, inclusive pipelines novos
+        // reconnected (e.g. server reloaded): refresh everything, including new pipelines
         if (connectedOnce) qc.invalidateQueries()
         connectedOnce = true
       }

@@ -1,5 +1,5 @@
-// Histórico de desfazer do documento. Como o documento é imutável (cels copy-on-write), cada passo guarda só
-// a referência ao documento anterior.
+// Document undo history. Since the document is immutable (copy-on-write cels), each step stores only
+// the reference to the previous document.
 import { useCallback, useRef, useState } from 'react'
 import type { SpriteDoc } from './doc'
 
@@ -21,7 +21,7 @@ export function useDocHistory() {
 
   const lastMerge = useRef<{ key: string; at: number } | null>(null)
 
-  /** Grava um passo. Com `mergeKey`, passos seguidos com a mesma chave (ex.: arrastar um slider) viram um só. */
+  /** Records a step. With `mergeKey`, consecutive steps with the same key (e.g. dragging a slider) become one. */
   const commit = useCallback((next: SpriteDoc, mergeKey?: string) => {
     if (cur.current === next) return
     const now = Date.now()
@@ -65,7 +65,7 @@ export function useDocHistory() {
 
   return {
     doc,
-    /** documento atual sem esperar o re-render (para handlers encadeados) */
+    /** current document without waiting for the re-render (for chained handlers) */
     current: () => cur.current,
     commit,
     reset,

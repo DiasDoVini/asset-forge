@@ -7,6 +7,7 @@ import { useJobNav } from '@/core/useJobNav'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { tr } from '@/core/i18n'
 
 let ctxSingleton: AudioContext | null = null
 export function audioContext() {
@@ -25,7 +26,7 @@ export const fmtTime = (s: number) => {
   return `${m}:${r.toFixed(2).padStart(5, '0')}`
 }
 
-/** Picos (mín, máx) por coluna, misturando os canais. */
+/** Peaks (min, max) per column, mixing the channels. */
 function peaks(buf: AudioBuffer, cols: number): Float32Array {
   const out = new Float32Array(cols * 2)
   const chans = Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i))
@@ -50,7 +51,7 @@ function peaks(buf: AudioBuffer, cols: number): Float32Array {
 
 type Sel = { a: number; b: number } | null
 
-/** Player com forma de onda. Arraste para selecionar um trecho; clique para posicionar. */
+/** Player with waveform. Drag to select a range; click to position. */
 export function Waveform({ buffer, height = 160, onSelect, sel, playhead, onSeek, compact }: {
   buffer: AudioBuffer
   height?: number
@@ -136,7 +137,7 @@ export function Waveform({ buffer, height = 160, onSelect, sel, playhead, onSeek
   )
 }
 
-/** Tocador simples com posição, loop e trecho. */
+/** Simple player with position, loop and range. */
 export function usePlayer(buffer: AudioBuffer | undefined) {
   const src = useRef<AudioBufferSourceNode | null>(null)
   const started = useRef({ at: 0, offset: 0, end: 0, loop: false })
@@ -198,24 +199,24 @@ function variationFiles(asset: AssetVersion): AssetFile[] {
 }
 
 const QUICK: { label: string; params: Record<string, unknown>; sep?: boolean }[] = [
-  { label: 'Normalizar (pico -1 dB)', params: { normalize: 'peak', target: -1 } },
-  { label: 'Normalizar loudness (-16 LUFS)', params: { normalize: 'loudness', target: -16 } },
-  { label: 'Cortar silêncio', params: { trim_silence: true } },
-  { label: 'Fade in + out curtos', params: { fade_in_ms: 10, fade_out_ms: 80 } },
-  { label: 'Fechar em loop', params: { make_loop: true }, sep: true },
-  { label: 'Inverter (reverse)', params: { reverse: true } },
-  { label: 'Mais grave (-4 semitons)', params: { pitch_semitones: -4 } },
-  { label: 'Mais agudo (+4 semitons)', params: { pitch_semitones: 4 } },
-  { label: 'Mais lento (0,8×)', params: { speed: 0.8 } },
-  { label: 'Mais rápido (1,25×)', params: { speed: 1.25 } },
-  { label: 'Reverb (sala)', params: { reverb: 0.3, room: 0.5 }, sep: true },
-  { label: 'Reverb (caverna)', params: { reverb: 0.45, room: 0.95 } },
-  { label: 'Eco', params: { echo_ms: 280 } },
-  { label: 'Abafado (passa-baixa 1,2 kHz)', params: { lowpass_hz: 1200 } },
-  { label: 'Rádio/telefone', params: { highpass_hz: 400, lowpass_hz: 3200, distortion: 0.15 } },
-  { label: 'Retrô 8-bit', params: { ops: [{ op: 'bitcrush', bits: 8, sample_rate: 11025 }] } },
-  { label: 'Distorção', params: { distortion: 0.5 } },
-  { label: 'Mono', params: { channels: 'mono' }, sep: true },
+  { label: tr('Normalize (peak -1 dB)'), params: { normalize: 'peak', target: -1 } },
+  { label: tr('Normalize loudness (-16 LUFS)'), params: { normalize: 'loudness', target: -16 } },
+  { label: tr('Trim silence'), params: { trim_silence: true } },
+  { label: tr('Short fade in + out'), params: { fade_in_ms: 10, fade_out_ms: 80 } },
+  { label: tr('Make loop'), params: { make_loop: true }, sep: true },
+  { label: tr('Reverse'), params: { reverse: true } },
+  { label: tr('Lower (-4 semitones)'), params: { pitch_semitones: -4 } },
+  { label: tr('Higher (+4 semitones)'), params: { pitch_semitones: 4 } },
+  { label: tr('Slower (0.8×)'), params: { speed: 0.8 } },
+  { label: tr('Faster (1.25×)'), params: { speed: 1.25 } },
+  { label: tr('Reverb (room)'), params: { reverb: 0.3, room: 0.5 }, sep: true },
+  { label: tr('Reverb (cave)'), params: { reverb: 0.45, room: 0.95 } },
+  { label: tr('Echo'), params: { echo_ms: 280 } },
+  { label: tr('Muffled (low-pass 1.2 kHz)'), params: { lowpass_hz: 1200 } },
+  { label: tr('Radio/phone'), params: { highpass_hz: 400, lowpass_hz: 3200, distortion: 0.15 } },
+  { label: tr('Retro 8-bit'), params: { ops: [{ op: 'bitcrush', bits: 8, sample_rate: 11025 }] } },
+  { label: tr('Distortion'), params: { distortion: 0.5 } },
+  { label: tr('Mono'), params: { channels: 'mono' }, sep: true },
 ]
 
 export function AudioViewer({ url, asset, project }: ViewerProps) {
@@ -228,7 +229,7 @@ export function AudioViewer({ url, asset, project }: ViewerProps) {
   const [sel, setSel] = useState<Sel>(null)
   const [loop, setLoop] = useState(Boolean(asset.extra?.loop))
   const [cursor, setCursor] = useState(0)
-  const { submit, busy } = useJobNav(project as Project, 'Editando áudio…')
+  const { submit, busy } = useJobNav(project as Project, tr('Editing audio…'))
   useEffect(() => {
     setSel(null)
     setCursor(0)
@@ -263,7 +264,7 @@ export function AudioViewer({ url, asset, project }: ViewerProps) {
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-4">
       {vars.length > 1 && (
         <div className="flex flex-wrap items-center gap-1 text-xs">
-          <span className="text-muted-foreground">Variações:</span>
+          <span className="text-muted-foreground">{tr('Variations:')}</span>
           {vars.map((f, i) => (
             <Button key={f.path} size="xs" variant={i === vi ? 'default' : 'outline'} onClick={() => setVi(i)}>
               {i + 1}
@@ -275,32 +276,32 @@ export function AudioViewer({ url, asset, project }: ViewerProps) {
         <Waveform buffer={buffer} height={200} sel={sel} onSelect={setSel} playhead={playing ? pos : cursor} onSeek={(t) => { setCursor(t); if (playing) play(t, undefined, loop) }} />
       ) : (
         <div className="flex h-[200px] items-center justify-center rounded-md bg-[#14161e] text-sm text-muted-foreground">
-          {q.isError ? `não foi possível decodificar: ${String(q.error)}` : 'carregando áudio…'}
+          {q.isError ? tr('could not decode: {error}', { error: String(q.error) }) : tr('loading audio…')}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={toggle} disabled={!buffer}>
-          {playing ? <Pause /> : <Play />} {playing ? 'Pausar' : sel ? 'Tocar seleção' : 'Tocar'}
+          {playing ? <Pause /> : <Play />} {playing ? tr('Pause') : sel ? tr('Play selection') : tr('Play')}
         </Button>
         <Button size="sm" variant="outline" onClick={() => { stop(); setCursor(0) }} disabled={!buffer}>
           <Square />
         </Button>
-        <Button size="sm" variant={loop ? 'default' : 'outline'} onClick={() => setLoop(!loop)} title="repetir (testa a emenda do loop)">
+        <Button size="sm" variant={loop ? 'default' : 'outline'} onClick={() => setLoop(!loop)} title={tr('loop (tests the loop seam)')}>
           <Repeat />
         </Button>
         <span className="font-mono text-xs text-muted-foreground">
           {fmtTime(playing ? pos : cursor)} / {buffer ? fmtTime(buffer.duration) : '–'}
-          {sel && ` · seleção ${fmtTime(sel.a)}–${fmtTime(sel.b)} (${(sel.b - sel.a).toFixed(2)} s)`}
+          {sel && tr(' · selection {fmtTime}–{fmtTime2} ({b} s)', { fmtTime: fmtTime(sel.a), fmtTime2: fmtTime(sel.b), b: (sel.b - sel.a).toFixed(2) })}
         </span>
         <div className="ml-auto flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={!sel || busy} onClick={() => sel && edit({ trim_start: sel.a, trim_end: sel.b })} title="mantém só a seleção">
-            <Scissors /> Manter seleção
+          <Button size="sm" variant="outline" disabled={!sel || busy} onClick={() => sel && edit({ trim_start: sel.a, trim_end: sel.b })} title={tr('keeps only the selection')}>
+            <Scissors />{' '}{tr('Keep selection')}
           </Button>
           <Button size="sm" variant="outline" disabled={!sel || busy} onClick={() => sel && edit({ ops: [{ op: 'cut', start: sel.a, end: sel.b }] })}>
-            <Trash2 /> Remover seleção
+            <Trash2 />{' '}{tr('Remove selection')}
           </Button>
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button size="sm" disabled={busy}><Wand2 /> Efeitos</Button>} />
+            <DropdownMenuTrigger render={<Button size="sm" disabled={busy}><Wand2 />{' '}{tr('Effects')}</Button>} />
             <DropdownMenuContent align="end" className="max-h-96 w-64 overflow-auto">
               {QUICK.map((qk) => [
                 qk.sep ? <DropdownMenuSeparator key={qk.label + '-s'} /> : null,
@@ -313,8 +314,7 @@ export function AudioViewer({ url, asset, project }: ViewerProps) {
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        Arraste na forma de onda para selecionar; clique para posicionar; espaço toca/pausa. Cada edição cria uma nova versão
-        {vi > 0 ? ` (a partir da variação ${vi + 1})` : ''}. Para ajustes finos use a aba Gerar com “Editar áudio”.
+        {tr('Drag on the waveform to select; click to position; space plays/pauses. Each edit creates a new version {value}. For fine adjustments use the Generate tab with “Edit audio”.', { value: vi > 0 ? tr(' (from variation {vi})', { vi: vi + 1 }) : '' })}
       </p>
     </div>
   )

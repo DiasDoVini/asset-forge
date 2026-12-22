@@ -1,4 +1,4 @@
-"""Operações de grade usadas por todo o pacote (sem dependência de scipy)."""
+"""Grid operations used by the whole package (no scipy dependency)."""
 from __future__ import annotations
 
 from collections import deque
@@ -21,7 +21,7 @@ def to_image(arr: np.ndarray) -> Image.Image:
 
 
 def neighbors4(mask: np.ndarray) -> np.ndarray:
-    """True onde algum vizinho 4-conexo (dentro do canvas) é True."""
+    """True where some 4-connected neighbor (inside the canvas) is True."""
     m = np.asarray(mask, bool)
     out = np.zeros_like(m)
     out[1:, :] |= m[:-1, :]
@@ -32,19 +32,19 @@ def neighbors4(mask: np.ndarray) -> np.ndarray:
 
 
 def outline_ring(mask: np.ndarray) -> np.ndarray:
-    """Pixels transparentes 4-adjacentes a preenchidos, dentro do canvas (o `outline()` do gen-parts.js)."""
+    """Transparent pixels 4-adjacent to filled ones, inside the canvas (the `outline()` of gen-parts.js)."""
     m = np.asarray(mask, bool)
     return neighbors4(m) & ~m
 
 
 def border_pixels(mask: np.ndarray, edges: bool = False) -> np.ndarray:
-    """Pixels opacos com algum vizinho 4-conexo transparente. edges=True: a borda do canvas conta como transparente."""
+    """Opaque pixels with some 4-connected transparent neighbor. edges=True: the canvas edge counts as transparent."""
     m = np.asarray(mask, bool)
     if edges:
         pad = np.pad(m, 1, constant_values=False)
         inner = pad[:-2, 1:-1] & pad[2:, 1:-1] & pad[1:-1, :-2] & pad[1:-1, 2:]
     else:
-        # fora do canvas = mesmo valor do pixel (não conta como transparente)
+        # outside the canvas = same value as the pixel (doesn't count as transparent)
         up = np.vstack([m[:1], m[:-1]])
         down = np.vstack([m[1:], m[-1:]])
         left = np.hstack([m[:, :1], m[:, :-1]])
@@ -54,7 +54,7 @@ def border_pixels(mask: np.ndarray, edges: bool = False) -> np.ndarray:
 
 
 def components(mask: np.ndarray, connectivity: int = 8) -> list[np.ndarray]:
-    """Componentes conexos de `mask`, em ordem de varredura (linha, coluna). Cada um = array (N, 2) de (y, x)."""
+    """Connected components of `mask`, in scan order (row, column). Each one = array (N, 2) of (y, x)."""
     m = np.asarray(mask, bool)
     h, w = m.shape
     seen = np.zeros_like(m)
@@ -81,7 +81,7 @@ def components(mask: np.ndarray, connectivity: int = 8) -> list[np.ndarray]:
 
 
 def bbox(mask: np.ndarray) -> tuple[int, int, int, int] | None:
-    """(x0, y0, x1, y1) exclusivos em coordenadas de imagem, ou None se vazio."""
+    """(x0, y0, x1, y1) exclusive in image coordinates, or None if empty."""
     ys, xs = np.nonzero(np.asarray(mask, bool))
     if len(xs) == 0:
         return None
@@ -96,5 +96,5 @@ def hex_mask(arr: np.ndarray, color: str) -> np.ndarray:
 
 
 def save_png(img: Image.Image, path) -> None:
-    """PNG sem metadados (byte a byte determinístico)."""
+    """PNG without metadata (byte-for-byte deterministic)."""
     img.save(path, format="PNG", optimize=False, compress_level=9)

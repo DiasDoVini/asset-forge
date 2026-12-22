@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 import { FitCamera, FloorGrid } from "../MeshViewer"
 import { meshStats } from "../mesh"
 import { StudioEnvironment } from "../environment"
+import { tr } from '@/core/i18n'
 
 export function useGltf(url: string | undefined) {
   const [state, setState] = useState<{ url: string; gltf: GLTF | null; error: string | null }>()
@@ -68,7 +69,7 @@ export function AnimationViewer({ url, className }: ViewerProps & { className?: 
     <div className={cn("relative flex h-full min-h-[320px] w-full flex-col overflow-hidden rounded-lg bg-muted/40", className)}>
       <div className="relative min-h-0 flex-1">
         {loaded?.error ? (
-          <p className="p-6 text-sm text-destructive">Não foi possível abrir a animação: {loaded.error}</p>
+          <p className="p-6 text-sm text-destructive">{tr('Could not open the animation: {error}', { error: loaded.error })}</p>
         ) : (
           <Canvas dpr={[1, 2]} camera={{ fov: 40, near: 0.001, far: 1e6 }}>
             <ambientLight intensity={0.45} />
@@ -89,7 +90,7 @@ export function AnimationViewer({ url, className }: ViewerProps & { className?: 
       </div>
       {gltf && (
         <div className="flex items-center gap-2 border-t bg-background/80 px-2 py-1.5 text-xs">
-          <Button size="icon-sm" variant="ghost" aria-label={playing ? "Pausar" : "Tocar"} onClick={() => setPlaying(!playing)} disabled={!clip}>
+          <Button size="icon-sm" variant="ghost" aria-label={playing ? tr('Pause') : tr('Play')} onClick={() => setPlaying(!playing)} disabled={!clip}>
             {playing ? <Pause /> : <Play />}
           </Button>
           {gltf.animations.length ? (
@@ -102,7 +103,7 @@ export function AnimationViewer({ url, className }: ViewerProps & { className?: 
               <span className="w-20 text-right font-mono">{time.toFixed(2)} / {clip?.duration.toFixed(2)}s</span>
             </>
           ) : (
-            <span className="text-muted-foreground">Sem clipes ainda: crie um na aba Animar.</span>
+            <span className="text-muted-foreground">{tr('No clips yet: create one in the Animate tab.')}</span>
           )}
         </div>
       )}

@@ -1,7 +1,7 @@
-"""Busca de referências: BM25 puro-Python sobre nomes, categoria, cor, tags e legendas.
+"""Reference search: pure-Python BM25 over names, category, color, tags and captions.
 
-Consultas em português são traduzidas por um dicionário de sinônimos de jogos; palavras como "inimigo",
-"chefe" ou "armadura" viram dicas de categoria (bônus no ranking, não filtro).
+Queries in Portuguese are translated by a dictionary of game synonyms; words like "inimigo",
+"chefe" or "armadura" become category hints (ranking bonus, not a filter).
 """
 from __future__ import annotations
 
@@ -67,9 +67,9 @@ SYNONYMS: dict[str, list[str]] = {
     "rei": ["king"], "rainha": ["queen"], "chefao": ["boss", "king"], "verme": ["worm", "eater", "devourer"],
 }
 
-PT_WORDS = set(SYNONYMS)  # chaves em português (antes de mesclar as famílias em inglês)
+PT_WORDS = set(SYNONYMS)  # Portuguese keys (before merging the English families)
 
-# famílias em inglês (os nomes dos catálogos variam: Fiery, Flaming, Molten, Hellfire...)
+# English families (catalog names vary: Fiery, Flaming, Molten, Hellfire...)
 _EN_FAMILIES = [
     ["fire", "fiery", "flame", "flaming", "flamelash", "molten", "hellfire", "inferno", "burning", "blaze", "lava", "magma"],
     ["ice", "icy", "frost", "frozen", "snow", "blizzard", "glacial", "cryo"],
@@ -89,13 +89,13 @@ for fam in _EN_FAMILIES:
     for w in fam:
         SYNONYMS.setdefault(w, [])
         SYNONYMS[w] = list(dict.fromkeys(SYNONYMS[w] + [x for x in fam if x != w]))
-for pt, ens in list(SYNONYMS.items()):  # palavras pt herdam as famílias das traduções
+for pt, ens in list(SYNONYMS.items()):  # Portuguese words inherit the families of the translations
     for en in list(ens):
         for fam in _EN_FAMILIES:
             if en in fam:
                 SYNONYMS[pt] = list(dict.fromkeys(SYNONYMS[pt] + fam))
 
-# palavras da consulta → categorias favorecidas (prefixos de categoria, comparados em minúsculas)
+# query words → favored categories (category prefixes, compared in lowercase)
 CATEGORY_HINTS: dict[str, list[str]] = {
     "enemy": ["npc"], "inimigo": ["npc"], "monster": ["npc"], "monstro": ["npc"], "boss": ["npc", "npc_head_boss"],
     "chefe": ["npc", "npc_head_boss"], "creature": ["npc"], "criatura": ["npc"], "npc": ["npc", "townnpcs"],
@@ -125,7 +125,7 @@ def split_name(name: str) -> list[str]:
     return [p.lower() for p in parts if p and not p.isdigit()]
 
 
-# substantivos que aparecem colados em nomes compostos (Greatsword, Shortbow, Hellwing, PinkSlime...)
+# nouns that appear glued into compound names (Greatsword, Shortbow, Hellwing, PinkSlime...)
 KIND_SUFFIXES = ("sword", "blade", "saber", "staff", "wand", "rod", "bow", "axe", "hammer", "pickaxe", "pick", "spear",
                  "lance", "gun", "blaster", "cannon", "launcher", "shield", "helmet", "mask", "wings", "wing", "boots",
                  "slime", "eye", "bat", "worm", "fish", "potion", "flask", "tome", "book", "ring", "amulet", "chest",
@@ -149,7 +149,7 @@ def tokens(text: str) -> list[str]:
 
 
 def expand_query(query: str) -> tuple[list[list[str]], set[str]]:
-    """(grupos de termos — um por conceito da consulta, com sinônimos —, categorias favorecidas)."""
+    """(groups of terms — one per query concept, with synonyms —, favored categories)."""
     groups, cats = [], set()
     for w in re.findall(r"[a-z0-9]+", norm(query)):
         if w in _STOP or w.isdigit():
@@ -165,7 +165,7 @@ def expand_query(query: str) -> tuple[list[list[str]], set[str]]:
 
 
 def doc_tokens(e: dict[str, Any]) -> list[str]:
-    toks = tokens(e.get("name") or "") * 3  # nome pesa mais
+    toks = tokens(e.get("name") or "") * 3  # name weighs more
     toks += tokens(e.get("category") or "")
     toks += tokens(e.get("colour") or "")
     toks += tokens(" ".join(e.get("tags") or []))
@@ -201,7 +201,7 @@ class SearchIndex:
     def search(self, query: str, k: int = 8, *, categories: list[str] | None = None, exclude: set[str] | None = None,
                pinned: set[str] | None = None, diverse: bool = True) -> list[dict[str, Any]]:
         groups, hinted = expand_query(query)
-        groups = [g for g in groups if any(t in self.postings for t in g)]  # palavras sem nenhuma ref não contam
+        groups = [g for g in groups if any(t in self.postings for t in g)]  # words with no refs at all do not count
         terms = [t for g in groups for t in g]
         allowed = [c.lower() for c in categories] if categories else None
         cand: set[int] = set()
@@ -216,7 +216,7 @@ class SearchIndex:
             if exclude and e["id"] in exclude:
                 continue
             s = self._score(i, terms)
-            if len(groups) > 1:  # cobre todos os conceitos da consulta ("fire" E "sword")?
+            if len(groups) > 1:  # covers all the query concepts ("fire" AND "sword")?
                 d = self.docs[i]
                 cov = sum(any(d.get(t) for t in g) for g in groups) / len(groups)
                 s *= 0.15 + 0.85 * cov ** 2
@@ -236,6 +236,6 @@ class SearchIndex:
             out.append({**e, "score": round(s, 3)})
             if len(out) >= k:
                 break
-        if not out and pinned:  # sem casamento: usa as fixadas como estilo geral
+        if not out and pinned:  # no match: uses the pinned ones as general style
             out = [{**e, "score": 0.0} for e in self.entries if e["id"] in pinned][:k]
         return out

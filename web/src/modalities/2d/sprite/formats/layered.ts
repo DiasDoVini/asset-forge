@@ -1,8 +1,9 @@
-// Abrir arquivos de outros editores em camadas: Pixelorama (.pxo), Photoshop (.psd, 8 bits RGB) e Krita (.kra, com
-// animação por keyframes). Viram o documento do editor; ao importar na galeria, viram .aseprite e o servidor gera a
-// versão (as camadas ficam no .aseprite guardado como fonte).
+// Open files from other layered editors: Pixelorama (.pxo), Photoshop (.psd, 8-bit RGB) and Krita (.kra, with
+// keyframe animation). They become the editor document; when imported into the gallery, they become .aseprite and the
+// server generates the version (the layers stay in the .aseprite stored as the source).
 import { blankDoc, celKey, newCelImage, type Blend, type Layer, type SpriteDoc, type Tag } from '../doc'
 import { listZip, readZipEntry, readZipText, type ZipEntry } from './zip'
+import { tr } from '@/core/i18n'
 
 export const LAYERED_EXTS = ['.pxo', '.psd', '.kra']
 
@@ -12,8 +13,8 @@ const ext = (name: string) => (name.includes('.') ? '.' + name.split('.').pop()!
 
 export const isLayered = (name: string) => LAYERED_EXTS.includes(ext(name))
 
-/** Para enviar ao servidor: .pxo/.psd/.kra viram .aseprite com as camadas. Se não der (PSD 16 bits, KRA CMYK…), PSD e KRA
- *  seguem como vieram (o servidor importa a imagem achatada); .pxo não tem leitor no servidor, então o erro sobe. */
+/** To send to the server: .pxo/.psd/.kra become .aseprite with the layers. If that fails (16-bit PSD, CMYK KRA…), PSD and KRA
+ *  go as they came (the server imports the flattened image); .pxo has no reader on the server, so the error propagates. */
 export async function layeredUpload(file: File): Promise<{ file: File; note?: string }> {
   if (!isLayered(file.name)) return { file }
   try {
@@ -23,7 +24,7 @@ export async function layeredUpload(file: File): Promise<{ file: File; note?: st
     return { file: new File([(await writeAseprite(doc)) as BlobPart], `${base}.aseprite`, { type: 'application/octet-stream' }) }
   } catch (e) {
     if (ext(file.name) === '.pxo') throw e
-    return { file, note: `${file.name}: camadas não lidas (${e instanceof Error ? e.message : e}); importado achatado` }
+    return { file, note: tr('{name}: layers not read ({message}); imported flattened', { name: file.name, message: e instanceof Error ? e.message : e }) }
   }
 }
 
@@ -33,7 +34,7 @@ export async function readLayered(file: File): Promise<SpriteDoc> {
     case '.pxo': return readPxo(buf)
     case '.psd': return readPsd(buf)
     case '.kra': return readKra(buf)
-    default: throw new FormatError(`formato não suportado: ${file.name}`)
+    default: throw new FormatError(tr('unsupported format: {name}', { name: file.name }))
   }
 }
 
@@ -41,7 +42,7 @@ const layer = (id: number, name: string, extra: Partial<Layer> = {}): Layer => (
   id, name, kind: 'image', parent: null, visible: true, locked: false, opacity: 255, blend: 'normal', ...extra,
 })
 
-/** Recorta/posiciona um bloco RGBA (w×h em x,y) no canvas W×H. */
+/** Crops/positions an RGBA block (w×h at x,y) on the W×H canvas. */
 function place(W: number, H: number, rgba: Uint8ClampedArray | Uint8Array, w: number, h: number, x: number, y: number): Uint8ClampedArray {
   const out = new Uint8ClampedArray(W * H * 4)
   for (let yy = 0; yy < h; yy++) {
@@ -62,7 +63,7 @@ const hasPixels = (d: Uint8ClampedArray) => {
 
 // ---------------------------------------------------------------- Pixelorama (.pxo)
 
-// BaseLayer.BlendModes do Pixelorama (NORMAL = 0)
+// Pixelorama's BaseLayer.BlendModes (NORMAL = 0)
 const PXO_BLEND: Blend[] = ['normal', 'darken', 'multiply', 'color_burn', 'color_burn', 'lighten', 'screen', 'color_dodge', 'addition', 'overlay',
   'overlay', 'hard_light', 'difference', 'exclusion', 'subtract', 'divide']
 
@@ -86,10 +87,10 @@ export async function readPxo(buf: ArrayBuffer): Promise<SpriteDoc> {
   try {
     entries = listZip(buf)
   } catch {
-    throw new FormatError('.pxo antigo (antes do Pixelorama 1.0) não é suportado; salve de novo numa versão recente')
+    throw new FormatError(tr('old .pxo (before Pixelorama 1.0) is not supported; save it again in a recent version'))
   }
   const txt = await readZipText(buf, entries, 'data.json')
-  if (!txt) throw new FormatError('.pxo sem data.json')
+  if (!txt) throw new FormatError(tr('.pxo without data.json'))
   const j = JSON.parse(txt) as PxoJson
   const W = j.size_x
   const H = j.size_y
@@ -99,8 +100,8 @@ export async function readPxo(buf: ArrayBuffer): Promise<SpriteDoc> {
   const ids = j.layers.map((_, i) => i + 1)
   j.layers.forEach((l, i) => {
     const kind = l.type === 1 ? 'group' : 'image'
-    if (l.type === 2 || l.type === 4) return // 3D e áudio: não há equivalente aqui
-    doc.layers.push(layer(ids[i], l.name || `Camada ${i + 1}`, {
+    if (l.type === 2 || l.type === 4) return // 3D and audio: no equivalent here
+    doc.layers.push(layer(ids[i], l.name || tr('Layer {i}', { i: i + 1 }), {
       kind, visible: l.visible ?? true, locked: !!l.locked, opacity: Math.round((l.opacity ?? 1) * 255),
       blend: PXO_BLEND[l.blend_mode ?? 0] ?? 'normal', clip: !!l.clipping_mask,
       parent: l.parent !== undefined && l.parent >= 0 ? ids[l.parent] : null,
@@ -139,22 +140,22 @@ export function readPsd(buf: ArrayBuffer): SpriteDoc {
   const dv = new DataView(buf)
   const u8 = new Uint8Array(buf)
   const sig = (o: number) => String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3])
-  if (sig(0) !== '8BPS') throw new FormatError('não é um arquivo Photoshop')
-  if (dv.getUint16(4) !== 1) throw new FormatError('PSB (documento grande) não é suportado')
+  if (sig(0) !== '8BPS') throw new FormatError(tr('not a Photoshop file'))
+  if (dv.getUint16(4) !== 1) throw new FormatError(tr('PSB (large document) is not supported'))
   const H = dv.getUint32(14)
   const W = dv.getUint32(18)
   const depth = dv.getUint16(22)
   const mode = dv.getUint16(24)
-  if (depth !== 8 || mode !== 3) throw new FormatError('só PSD RGB de 8 bits tem camadas suportadas (o servidor ainda importa a imagem achatada)')
+  if (depth !== 8 || mode !== 3) throw new FormatError(tr('only 8-bit RGB PSD has supported layers (the server still imports the flattened image)'))
   let p = 26
   p += 4 + dv.getUint32(p) // color mode data
   p += 4 + dv.getUint32(p) // image resources
   const lmLen = dv.getUint32(p)
   p += 4
-  if (!lmLen) throw new FormatError('PSD sem camadas')
+  if (!lmLen) throw new FormatError(tr('PSD without layers'))
   const liLen = dv.getUint32(p)
   p += 4
-  if (!liLen) throw new FormatError('PSD sem camadas')
+  if (!liLen) throw new FormatError(tr('PSD without layers'))
   const count = Math.abs(dv.getInt16(p))
   p += 2
   type Rec = { top: number; left: number; bottom: number; right: number; channels: { id: number; len: number }[]; blend: string; opacity: number; clipping: number; flags: number; name: string; section: number }
@@ -175,7 +176,7 @@ export function readPsd(buf: ArrayBuffer): SpriteDoc {
     const extraLen = dv.getUint32(p + 12)
     p += 16
     const extraEnd = p + extraLen
-    p += 4 + dv.getUint32(p) // máscara
+    p += 4 + dv.getUint32(p) // mask
     p += 4 + dv.getUint32(p) // blending ranges
     const nlen = u8[p]
     let name = new TextDecoder('latin1').decode(u8.subarray(p + 1, p + 1 + nlen))
@@ -198,7 +199,7 @@ export function readPsd(buf: ArrayBuffer): SpriteDoc {
     p = extraEnd
     recs.push({ top, left, bottom, right, channels, blend, opacity, clipping, flags, name, section })
   }
-  // dados das camadas: canal a canal, na mesma ordem dos registros
+  // layer data: channel by channel, in the same order as the records
   const pixels: Uint8ClampedArray[] = []
   for (const r of recs) {
     const w = r.right - r.left
@@ -230,7 +231,7 @@ export function readPsd(buf: ArrayBuffer): SpriteDoc {
           }
           q = rowEnd
         }
-      } else continue // ZIP: raro em PSD 8 bits
+      } else continue // ZIP: rare in 8-bit PSDs
       const k = ch.id === -1 ? 3 : ch.id >= 0 && ch.id <= 2 ? ch.id : -1
       if (k < 0) continue
       if (k === 3) hasAlpha = true
@@ -239,7 +240,7 @@ export function readPsd(buf: ArrayBuffer): SpriteDoc {
     if (!hasAlpha) for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255
     pixels.push(rgba)
   }
-  // registros vão de baixo para cima; grupos: divisor (3) embaixo do conteúdo, pasta (1/2) em cima
+  // records go bottom to top; groups: divider (3) under the content, folder (1/2) on top
   const doc = blankDoc(W, H)
   doc.layers = []
   let id = 1
@@ -248,7 +249,7 @@ export function readPsd(buf: ArrayBuffer): SpriteDoc {
     const parent = stack.length ? stack[stack.length - 1] : null
     if (r.section === 3) {
       const g = id++
-      doc.layers.push(layer(g, 'Grupo', { kind: 'group', parent }))
+      doc.layers.push(layer(g, tr('Group'), { kind: 'group', parent }))
       stack.push(g)
       return
     }
@@ -259,7 +260,7 @@ export function readPsd(buf: ArrayBuffer): SpriteDoc {
       return
     }
     const lid = id++
-    doc.layers.push(layer(lid, r.name || `Camada ${lid}`, { parent, visible: !(r.flags & 2), opacity: r.opacity, blend: PSD_BLEND[r.blend] ?? 'normal', clip: r.clipping === 1 }))
+    doc.layers.push(layer(lid, r.name || tr('Layer {lid}', { lid }), { parent, visible: !(r.flags & 2), opacity: r.opacity, blend: PSD_BLEND[r.blend] ?? 'normal', clip: r.clipping === 1 }))
     const w = r.right - r.left
     const h = r.bottom - r.top
     if (w > 0 && h > 0) {
@@ -268,13 +269,13 @@ export function readPsd(buf: ArrayBuffer): SpriteDoc {
     }
   })
   doc.nextId = id
-  if (!doc.layers.some((l) => l.kind !== 'group')) doc.layers.push(layer(doc.nextId++, 'Camada 1'))
+  if (!doc.layers.some((l) => l.kind !== 'group')) doc.layers.push(layer(doc.nextId++, tr('Layer 1')))
   return doc
 }
 
 // ---------------------------------------------------------------- Krita (.kra)
 
-/** XML mínimo (tags, atributos, aninhamento) — suficiente para o maindoc.xml do Krita, e roda fora do navegador. */
+/** Minimal XML (tags, attributes, nesting) — enough for Krita's maindoc.xml, and runs outside the browser. */
 type XEl = { tag: string; attrs: Record<string, string>; children: XEl[] }
 const XML_ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 const unent = (v: string) => v.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e: string) =>
@@ -317,7 +318,7 @@ const KRA_BLEND: Record<string, Blend> = {
   exclusion: 'exclusion', add: 'addition', subtract: 'subtract', divide: 'divide', dodge: 'color_dodge', burn: 'color_burn', hard_light: 'hard_light',
 }
 
-/** Descompressor LZF (usado nos tiles do Krita). */
+/** LZF decompressor (used in Krita's tiles). */
 export function lzf(input: Uint8Array, outLen: number): Uint8Array {
   const out = new Uint8Array(outLen)
   let ip = 0
@@ -341,7 +342,7 @@ export function lzf(input: Uint8Array, outLen: number): Uint8Array {
   return out
 }
 
-/** Camada de pixels do Krita (formato de tiles "VERSION 2") → RGBA no canvas, com o deslocamento da camada. */
+/** Krita pixel layer ("VERSION 2" tile format) → RGBA on the canvas, with the layer's offset. */
 function decodeKraLayer(raw: Uint8Array, W: number, H: number, ox: number, oy: number): Uint8ClampedArray {
   const out = new Uint8ClampedArray(W * H * 4)
   const td = new TextDecoder()
@@ -360,7 +361,7 @@ function decodeKraLayer(raw: Uint8Array, W: number, H: number, ox: number, oy: n
   const tw = head.TILEWIDTH || 64
   const th = head.TILEHEIGHT || 64
   const ps = head.PIXELSIZE || 4
-  if (ps !== 4) throw new FormatError('só camadas RGBA de 8 bits do Krita são suportadas')
+  if (ps !== 4) throw new FormatError(tr('only 8-bit RGBA Krita layers are supported'))
   const n = head.DATA || 0
   for (let t = 0; t < n && p < raw.length; t++) {
     const [xs, ys, , sz] = line().split(',')
@@ -393,28 +394,28 @@ function decodeKraLayer(raw: Uint8Array, W: number, H: number, ox: number, oy: n
 export async function readKra(buf: ArrayBuffer): Promise<SpriteDoc> {
   const entries = listZip(buf)
   const xml = await readZipText(buf, entries, 'maindoc.xml')
-  if (!xml) throw new FormatError('.kra sem maindoc.xml')
+  if (!xml) throw new FormatError(tr('.kra without maindoc.xml'))
   const image = xfind(parseXml(xml), 'IMAGE')
-  if (!image) throw new FormatError('.kra sem IMAGE')
+  if (!image) throw new FormatError(tr('.kra without IMAGE'))
   const W = Number(image.attrs.width)
   const H = Number(image.attrs.height)
   const imgName = image.attrs.name ?? ''
   const cs = image.attrs.colorspacename ?? 'RGBA'
-  if (cs !== 'RGBA') throw new FormatError(`espaço de cor ${cs} não suportado (use RGBA 8 bits)`)
+  if (cs !== 'RGBA') throw new FormatError(tr('color space {cs} not supported (use 8-bit RGBA)', { cs }))
   const anim = xfind(image, 'animation')
   const fps = Number((anim && xfind(anim, 'framerate'))?.attrs.value) || 12
   type K = { name: string; file: string; x: number; y: number; opacity: number; visible: boolean; blend: Blend; group: boolean; parent: number | null; id: number; keys?: { time: number; file: string }[] }
   const nodes: K[] = []
   let nid = 1
   const walk = (el: XEl, parent: number | null) => {
-    // no XML a primeira camada é a de cima; o editor quer de baixo para cima
+    // in the XML the first layer is the top one; the editor wants bottom to top
     const kids = el.children.filter((c) => c.tag === 'layer').reverse()
     for (const c of kids) {
       const a = c.attrs
       const type = a.nodetype
       if (type !== 'paintlayer' && type !== 'grouplayer') continue
       const k: K = {
-        id: nid++, parent, name: a.name ?? 'Camada', file: a.filename ?? '',
+        id: nid++, parent, name: a.name ?? tr('Layer'), file: a.filename ?? '',
         x: Number(a.x ?? 0), y: Number(a.y ?? 0), opacity: Number(a.opacity ?? 255),
         visible: a.visible !== '0', blend: KRA_BLEND[a.compositeop ?? 'normal'] ?? 'normal', group: type === 'grouplayer',
       }
@@ -427,7 +428,7 @@ export async function readKra(buf: ArrayBuffer): Promise<SpriteDoc> {
   }
   const top = image.children.find((c) => c.tag === 'layers')
   if (top) walk(top, null)
-  // keyframes de animação
+  // animation keyframes
   let frames = 1
   for (const k of nodes) {
     if (!k.keys) continue
@@ -453,9 +454,9 @@ export async function readKra(buf: ArrayBuffer): Promise<SpriteDoc> {
       if (!hasPixels(data)) continue
       const img = newCelImage(W, H, data)
       const until = i + 1 < keys.length ? keys[i + 1].time : frames
-      for (let f = keys[i].time; f < until; f++) doc.cels[celKey(k.id, f)] = img // segura até o próximo keyframe (cels ligados)
+      for (let f = keys[i].time; f < until; f++) doc.cels[celKey(k.id, f)] = img // holds until the next keyframe (linked cels)
     }
   }
-  if (!doc.layers.some((l) => l.kind !== 'group')) doc.layers.push(layer(doc.nextId++, 'Camada 1'))
+  if (!doc.layers.some((l) => l.kind !== 'group')) doc.layers.push(layer(doc.nextId++, tr('Layer 1')))
   return doc
 }

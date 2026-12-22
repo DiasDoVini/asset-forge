@@ -1,8 +1,8 @@
-"""Importadores 2D: Aseprite, GIF/APNG/WebP animados, folhas de sprites (grade, auto, JSON), imagens de formatos
-não-web (BMP, TIFF, TGA, PSD, ICO...) e ZIP de frames.
+"""2D importers: Aseprite, animated GIF/APNG/WebP, sprite sheets (grid, auto, JSON), images in non-web
+formats (BMP, TIFF, TGA, PSD, ICO...) and ZIP of frames.
 
-Todos gravam o mesmo que os pipelines 2D gravam (animação: animation.json + frames/ + sheet.png + preview.gif), então
-viewer, editor de frames e exportadores funcionam sobre o asset importado sem diferença.
+All write the same thing the 2D pipelines write (animation: animation.json + frames/ + sheet.png + preview.gif), so the
+viewer, frame editor and exporters work on the imported asset without any difference.
 """
 from __future__ import annotations
 
@@ -16,15 +16,16 @@ from typing import Any
 from PIL import Image, ImageSequence
 from pydantic import BaseModel, ConfigDict, Field
 
+from forge_core.i18n import tr
 from forge_core import ImportContext, Importer, NotApplicable, OutputFile
 
 from . import spritesheet as ss
 from .animation import Animation
 from .aseprite import AsepriteError, read_aseprite
 
-IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}                       # a UI lê direto: cópia crua
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}                       # the UI reads it directly: raw copy
 CONVERT_EXTS = {".bmp", ".tif", ".tiff", ".tga", ".ico", ".psd", ".dds", ".gif", ".ppm", ".pgm", ".pbm", ".jfif",
-                ".jpe", ".pcx", ".icns", ".avif"}                    # convertidos para PNG
+                ".jpe", ".pcx", ".icns", ".avif"}                    # converted to PNG
 ANIMATED_EXTS = {".gif", ".apng", ".png", ".webp"}
 MAX_FRAMES = 2000
 
@@ -39,9 +40,9 @@ def _save_animation(ctx: ImportContext, frames: list[Image.Image], durations: li
                     source_role_name: str | None = None, extra: dict[str, Any] | None = None,
                     anchor: str = "none", slices: list[dict[str, Any]] | None = None) -> list[OutputFile]:
     if not frames:
-        raise ValueError("o arquivo não tem nenhum frame")
+        raise ValueError(tr("the file has no frames"))
     if len(frames) > MAX_FRAMES:
-        raise ValueError(f"frames demais ({len(frames)} > {MAX_FRAMES})")
+        raise ValueError(tr("too many frames ({count} > {MAX_FRAMES})", count=len(frames), MAX_FRAMES=MAX_FRAMES))
     size = frames[0].size
     if any(f.size != size for f in frames):
         frames = ss.uniform_canvas(frames, "bottom" if anchor == "bottom" else "center")
@@ -66,17 +67,17 @@ def _save_animation(ctx: ImportContext, frames: list[Image.Image], durations: li
 class AsepriteOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    include_hidden: bool = Field(False, description="incluir camadas ocultas na composição")
-    tag: str | None = Field(None, description="importar só os frames desta tag")
-    layers: list[str] | None = Field(None, description="importar só estas camadas (nomes)")
+    include_hidden: bool = Field(False, description="include hidden layers in the composition")
+    tag: str | None = Field(None, description="import only the frames of this tag")
+    layers: list[str] | None = Field(None, description="import only these layers (names)")
 
 
 class AsepriteImporter(Importer):
     id = "2d.aseprite"
     title = "Aseprite (.aseprite / .ase)"
-    description = ("Lê o arquivo do Aseprite (RGBA, cinza ou indexado; camadas, grupos, opacidade, modos de mistura, "
-                   "cels ligados, durações e tags). Vira animação (ou imagem, se tiver 1 frame); o arquivo original "
-                   "fica guardado como fonte.")
+    description = ("Reads the Aseprite file (RGBA, grayscale or indexed; layers, groups, opacity, blend modes, "
+                   "linked cels, durations and tags). Becomes an animation (or an image, if it has 1 frame); the "
+                   "original file is kept as the source.")
     exts = {".aseprite", ".ase"}
     kind = "animation"
     Options = AsepriteOptions
@@ -86,20 +87,20 @@ class AsepriteImporter(Importer):
         try:
             ase = read_aseprite(ctx.src)
         except (AsepriteError, ValueError) as e:
-            raise ValueError(f"arquivo Aseprite inválido: {e}") from e
+            raise ValueError(tr("invalid Aseprite file: {e}", e=e)) from e
         only = None
         if o.layers:
             names = set(o.layers)
             only = {i for i, ly in enumerate(ase.layers) if ly.name in names}
             if not only:
-                raise ValueError(f"nenhuma camada com esses nomes: {sorted(names)} (há: {[ly.name for ly in ase.layers]})")
+                raise ValueError(tr("no layer with these names: {names} (available: {layers})", names=sorted(names), layers=[ly.name for ly in ase.layers]))
         idx = list(range(len(ase.frames)))
         tags = [{"name": t.name, "from": t.from_, "to": t.to, "direction": t.direction, "repeat": t.repeat}
                 for t in ase.tags]
         if o.tag:
             t = next((t for t in tags if t["name"] == o.tag), None)
             if t is None:
-                raise ValueError(f"tag não encontrada: {o.tag} (há: {[t['name'] for t in tags]})")
+                raise ValueError(tr("tag not found: {tag} (available: {tags})", tag=o.tag, tags=[t['name'] for t in tags]))
             idx = list(range(t["from"], t["to"] + 1))
             tags = [{**t, "from": 0, "to": len(idx) - 1}]
         frames = [ase.render_frame(i, include_hidden=o.include_hidden, only_layers=only) for i in idx]
@@ -122,12 +123,12 @@ class AsepriteImporter(Importer):
                                source_role_name="source.aseprite", extra=info, anchor="none", slices=ase.slices)
 
 
-# ---------------------------------------------------------------- GIF / APNG / WebP animados
+# ---------------------------------------------------------------- animated GIF / APNG / WebP
 
 class AnimatedImageImporter(Importer):
     id = "2d.animated_image"
-    title = "GIF / APNG / WebP animado"
-    description = "Extrai os frames (com a duração de cada um) de uma imagem animada e cria uma animação de sprites."
+    title = "Animated GIF / APNG / WebP"
+    description = "Extracts the frames (with each one's duration) from an animated image and creates a sprite animation."
     exts = ANIMATED_EXTS
     kind = "animation"
     priority = 10
@@ -148,12 +149,12 @@ class AnimatedImageImporter(Importer):
                                source_role_name="source" + ctx.src.suffix.lower())
 
 
-# ---------------------------------------------------------------- imagens de formatos não-web
+# ---------------------------------------------------------------- images in non-web formats
 
 class ImageConvertImporter(Importer):
     id = "2d.image_convert"
-    title = "Imagem (BMP, TIFF, TGA, PSD, ICO, DDS…)"
-    description = "Converte para PNG (a UI só lê PNG/JPG/WebP) e guarda o original como fonte."
+    title = "Image (BMP, TIFF, TGA, PSD, ICO, DDS…)"
+    description = "Converts to PNG (the UI only reads PNG/JPG/WebP) and keeps the original as the source."
     exts = CONVERT_EXTS
     kind = "image"
     priority = 5
@@ -163,7 +164,7 @@ class ImageConvertImporter(Importer):
             im = Image.open(ctx.src)
             im.load()
         except Exception as e:
-            raise ValueError(f"não consegui abrir a imagem ({ctx.src.suffix}): {e}") from e
+            raise ValueError(tr("could not open the image ({suffix}): {e}", suffix=ctx.src.suffix, e=e)) from e
         out = ctx.version_dir / "image.png"
         im.convert("RGBA").save(out)
         keep = ctx.version_dir / ("source" + ctx.src.suffix.lower())
@@ -172,14 +173,14 @@ class ImageConvertImporter(Importer):
         return [OutputFile(out, "primary", "image/png"), OutputFile(keep, "source")]
 
 
-# ---------------------------------------------------------------- folha de sprites
+# ---------------------------------------------------------------- sprite sheet
 
 class SheetOptions(BaseModel):
-    """Qualquer um destes campos presentes ativa a importação como folha de sprites."""
+    """Any of these fields being present enables import as a sprite sheet."""
 
     model_config = ConfigDict(extra="forbid")
 
-    mode: str | None = Field(None, description="grid | auto | descriptor | rects (padrão: pelo que for informado)")
+    mode: str | None = Field(None, description="grid | auto | descriptor | rects (default: based on what is provided)")
     columns: int | None = Field(None, ge=1, le=1024)
     rows: int | None = Field(None, ge=1, le=1024)
     cell_width: int | None = Field(None, ge=1)
@@ -188,19 +189,19 @@ class SheetOptions(BaseModel):
     margin_y: int = Field(0, ge=0)
     spacing_x: int = Field(0, ge=0)
     spacing_y: int = Field(0, ge=0)
-    margin: int | None = Field(None, ge=0, description="atalho: margin_x = margin_y")
-    spacing: int | None = Field(None, ge=0, description="atalho: spacing_x = spacing_y")
-    skip_empty: bool = Field(True, description="pular células vazias (transparentes)")
-    count: int | None = Field(None, ge=1, description="usar só os N primeiros frames")
+    margin: int | None = Field(None, ge=0, description="shortcut: margin_x = margin_y")
+    spacing: int | None = Field(None, ge=0, description="shortcut: spacing_x = spacing_y")
+    skip_empty: bool = Field(True, description="skip empty (transparent) cells")
+    count: int | None = Field(None, ge=1, description="use only the first N frames")
     fps: int | None = Field(None, ge=1, le=60)
     loop: bool = True
-    anchor: str = Field("center", description="center | bottom: como alinhar recortes de tamanhos diferentes (mode=auto)")
-    merge_gap: int = Field(0, ge=0, le=64, description="mode=auto: junta ilhas separadas por até N px")
-    min_area: int = Field(4, ge=1, description="mode=auto: ignora ilhas com menos pixels que isto")
+    anchor: str = Field("center", description="center | bottom: how to align crops of different sizes (mode=auto)")
+    merge_gap: int = Field(0, ge=0, le=64, description="mode=auto: merges islands separated by up to N px")
+    min_area: int = Field(4, ge=1, description="mode=auto: ignores islands with fewer pixels than this")
     rects: list[list[int]] | None = Field(None, description="mode=rects: [[x, y, w, h], ...]")
-    descriptor: dict[str, Any] | None = Field(None, description="JSON Aseprite/TexturePacker (conteúdo)")
-    descriptor_file: str | None = Field(None, description="caminho do JSON Aseprite/TexturePacker")
-    auto_descriptor: bool = Field(True, description="usar o <nome>.json ao lado da imagem, se existir")
+    descriptor: dict[str, Any] | None = Field(None, description="Aseprite/TexturePacker JSON (contents)")
+    descriptor_file: str | None = Field(None, description="path of the Aseprite/TexturePacker JSON")
+    auto_descriptor: bool = Field(True, description="use the <name>.json next to the image, if it exists")
 
 
 _SHEET_KEYS = {"mode", "columns", "rows", "cell_width", "cell_height", "rects", "descriptor", "descriptor_file"}
@@ -208,10 +209,11 @@ _SHEET_KEYS = {"mode", "columns", "rows", "cell_width", "cell_height", "rects", 
 
 class SpriteSheetImporter(Importer):
     id = "2d.spritesheet"
-    title = "Folha de sprites (PNG em grade)"
-    description = ("PNG/WebP/JPG com vários sprites: recorta por grade (colunas/linhas ou tamanho da célula, margem e "
-                   "espaçamento), por detecção automática de ilhas, por retângulos ou pelo JSON Aseprite/TexturePacker "
-                   "ao lado, e cria uma animação. Para recortes avulsos use a aba Recortar (pipeline 2d.slice).")
+    title = "Sprite sheet (PNG grid)"
+    description = ("PNG/WebP/JPG with several sprites: slices by grid (columns/rows or cell size, margin and "
+                   "spacing), by automatic island detection, by rectangles or by the Aseprite/TexturePacker JSON "
+                   "next to it, and creates an animation. For individual slices use the Slice tab (2d.slice "
+                   "pipeline).")
     exts = IMAGE_EXTS | {".gif", ".bmp", ".tga", ".tif", ".tiff"}
     kind = "animation"
     priority = 20
@@ -221,8 +223,7 @@ class SpriteSheetImporter(Importer):
         raw = dict(ctx.options or {})
         unknown = set(raw) - set(SheetOptions.model_fields)
         if unknown:
-            raise ValueError(f"opções desconhecidas para folha de sprites: {sorted(unknown)} "
-                             f"(válidas: {sorted(SheetOptions.model_fields)})")
+            raise ValueError(tr("unknown sprite sheet options: {unknown} (valid: {model_fields})", unknown=sorted(unknown), model_fields=sorted(SheetOptions.model_fields)))
         sibling = None
         if not (_SHEET_KEYS & raw.keys()):
             cand = ctx.src.with_suffix(".json")
@@ -245,13 +246,13 @@ class SpriteSheetImporter(Importer):
             if data is None:
                 f = Path(o.descriptor_file) if o.descriptor_file else sibling
                 if f is None or not f.is_file():
-                    raise ValueError("mode=descriptor sem `descriptor`/`descriptor_file`")
+                    raise ValueError(tr("mode=descriptor without `descriptor`/`descriptor_file`"))
                 data = json.loads(f.read_text(encoding="utf-8-sig"))
             try:
                 desc = ss.parse_descriptor(data)
             except ValueError as e:
                 if sibling is not None and o.descriptor is None and not o.descriptor_file and o.mode != "descriptor":
-                    raise NotApplicable() from e   # JSON qualquer ao lado da imagem: não é descritor
+                    raise NotApplicable() from e   # any JSON next to the image: not a descriptor
                 raise
         tags: list[dict[str, Any]] = []
         durations: list[int] = []
@@ -265,7 +266,7 @@ class SpriteSheetImporter(Importer):
             mode = o.mode or ("rects" if o.rects else "auto" if o.columns is None and o.cell_width is None else "grid")
             if mode == "rects":
                 if not o.rects:
-                    raise ValueError("mode=rects precisa de `rects`")
+                    raise ValueError(tr("mode=rects needs `rects`"))
                 rects = [tuple(int(v) for v in r) for r in o.rects]   # type: ignore[misc]
             elif mode == "auto":
                 rects = ss.detect_sprites(sheet, o.min_area, o.merge_gap)
@@ -275,12 +276,12 @@ class SpriteSheetImporter(Importer):
                     if (o.columns or o.cell_width) and (o.rows or o.cell_height) else _grid_fallback(sheet, o)
                 rects = ss.grid_cells(sheet.size, g)
             else:
-                raise ValueError(f"mode inválido: {mode}")
+                raise ValueError(tr("invalid mode: {mode}", mode=mode))
             if o.skip_empty:
                 mask = ss.content_mask(sheet)
                 rects = [r for r in rects if not ss.is_empty(mask, r)]
             if not rects:
-                raise ValueError("a folha não rendeu nenhum frame (confira a grade; células vazias são puladas)")
+                raise ValueError(tr("the sheet yielded no frames (check the grid; empty cells are skipped)"))
             frames = ss.crop_frames(sheet, rects)
             info = {"sheet": {"mode": mode, "rects": [list(r) for r in rects]}}
         if o.count:
@@ -297,10 +298,10 @@ class SpriteSheetImporter(Importer):
 
 
 def _grid_fallback(sheet: Image.Image, o: SheetOptions) -> ss.GridSpec:
-    """Só uma das metades da grade informada (ex.: só `columns`): a outra vem da detecção automática."""
+    """Only one half of the given grid (e.g. only `columns`): the other comes from automatic detection."""
     det = ss.detect_grid(sheet).get("grid")
     if not det:
-        raise ValueError("informe columns/rows ou cell_width/cell_height")
+        raise ValueError(tr("provide columns/rows or cell_width/cell_height"))
     d = {k: v for k, v in det.items()}
     cols = o.columns or (None if o.cell_width else d["columns"])
     rows = o.rows or (None if o.cell_height else d["rows"])
@@ -319,9 +320,10 @@ class ZipOptions(BaseModel):
 
 class ZipFramesImporter(Importer):
     id = "2d.zip_frames"
-    title = "ZIP de frames ou folha + JSON"
-    description = ("ZIP com uma sequência de PNGs (ordem natural: walk_2 antes de walk_10) vira animação; ZIP com uma "
-                   "folha + JSON Aseprite/TexturePacker vira animação pelo descritor; um .aseprite dentro do ZIP é lido.")
+    title = "ZIP of frames or sheet + JSON"
+    description = ("ZIP with a PNG sequence (natural order: walk_2 before walk_10) becomes an animation; ZIP with a "
+                   "sheet + Aseprite/TexturePacker JSON becomes an animation via the descriptor; an .aseprite inside "
+                   "the ZIP is read.")
     exts = {".zip"}
     kind = "animation"
     Options = ZipOptions
@@ -335,7 +337,7 @@ class ZipFramesImporter(Importer):
         with zf, tempfile.TemporaryDirectory() as td:
             root = Path(td)
             names = [n for n in zf.namelist() if not n.endswith("/") and "__MACOSX" not in n and not Path(n).name.startswith(".")]
-            for n in names:   # extração segura: só o nome do arquivo, sem caminhos
+            for n in names:   # safe extraction: only the file name, no paths
                 (root / Path(n).name).write_bytes(zf.read(n))
             files = sorted((root / Path(n).name for n in names), key=lambda p: ss.natural_key(p.name))
             files = list(dict.fromkeys(files))
@@ -356,7 +358,7 @@ class ZipFramesImporter(Importer):
                 sub = _sub(ctx, img, {"descriptor": json.loads(j.read_text(encoding="utf-8-sig")), "fps": o.fps, "loop": o.loop})
                 return SpriteSheetImporter().run(sub)
             if not imgs:
-                raise ValueError("o ZIP não tem imagens, folha+JSON nem .aseprite")
+                raise ValueError(tr("the ZIP has no images, sheet+JSON or .aseprite"))
             frames = [Image.open(f).convert("RGBA") for f in imgs]
             for fr in frames:
                 fr.load()
@@ -365,12 +367,12 @@ class ZipFramesImporter(Importer):
 
 
 def _sub(ctx: ImportContext, src: Path, options: dict[str, Any] | None = None) -> ImportContext:
-    """Contexto para um arquivo extraído do ZIP (ainda na pasta temporária), gravando na mesma versão."""
+    """Context for a file extracted from the ZIP (still in the temp folder), writing to the same version."""
     return ImportContext(project=ctx.project, src=src, version_dir=ctx.version_dir, slug=ctx.slug, version=ctx.version,
                          name=ctx.name, options=options or {}, meta=ctx.meta)
 
 
-from .layered import KritaImporter, PixeloramaImporter  # noqa: E402  (usa _save_animation daqui)
+from .layered import KritaImporter, PixeloramaImporter  # noqa: E402  (uses _save_animation from here)
 
 IMPORTERS: list[Importer] = [AsepriteImporter(), AnimatedImageImporter(), ImageConvertImporter(), SpriteSheetImporter(),
                              ZipFramesImporter(), PixeloramaImporter(), KritaImporter()]

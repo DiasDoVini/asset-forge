@@ -1,4 +1,4 @@
-"""Qwen-Image 2.1: grafo (igual aos templates oficiais) e escolha da instância do ComfyUI que tem os nós."""
+"""Qwen-Image 2.1: graph (same as the official templates) and choice of the ComfyUI instance that has the nodes."""
 import pytest
 
 from forge_core import ComfyError
@@ -17,7 +17,7 @@ def test_turbo_graph_matches_template():
     t = _by_type(g)
     assert t["UNETLoader"][0][1]["unet_name"] == "qwen_image_2.1_turbo_int8_convrot.safetensors"
     assert t["CLIPLoader"][0][1] == {"clip_name": "qwen3vl_8b_int8_convrot.safetensors", "type": "qwen_image", "device": "default"}
-    assert t["ManualSigmas"][0][1]["sigmas"].count(",") == 8          # 8 passos
+    assert t["ManualSigmas"][0][1]["sigmas"].count(",") == 8          # 8 steps
     assert t["CFGGuider"][0][1]["cfg"] == 1.0
     enc_id = t["TextEncodeQwenImage21"][0][0]
     guider = t["CFGGuider"][0][1]
@@ -88,13 +88,13 @@ def instances(monkeypatch):
 
 
 def test_picks_instance_with_nodes_and_models(instances):
-    instances["http://127.0.0.1:8189"] = _FakeComfy("http://127.0.0.1:8189", nodes=(), models=HAS)          # ComfyUI antigo
+    instances["http://127.0.0.1:8189"] = _FakeComfy("http://127.0.0.1:8189", nodes=(), models=HAS)          # old ComfyUI
     instances["http://127.0.0.1:8190"] = _FakeComfy("http://127.0.0.1:8190", nodes=graphs.QI21_NODES, models=HAS)
-    base = _FakeComfy("http://127.0.0.1:8188", up=False)                                                     # desktop parado
-    base.graph_filter = "filtro+18"
+    base = _FakeComfy("http://127.0.0.1:8188", up=False)                                                     # desktop stopped
+    base.graph_filter = "filter+18"
     ctx = _Ctx(base)
     pipelines._use_comfy_with(ctx, graphs.QI21_NODES, NEED, "o Qwen-Image 2.1")
-    assert ctx.comfy.url == "http://127.0.0.1:8190" and ctx.comfy.graph_filter == "filtro+18"
+    assert ctx.comfy.url == "http://127.0.0.1:8190" and ctx.comfy.graph_filter == "filter+18"
     assert "8190" in ctx.logs[0]
 
 
@@ -114,7 +114,7 @@ def test_explains_what_is_missing(instances):
     with pytest.raises(ComfyError) as e:
         pipelines._use_comfy_with(ctx, graphs.QI21_NODES, NEED, "o Qwen-Image 2.1")
     msg = str(e.value)
-    assert "8189 (sem os nós" in msg and "diffusion_models/u.safetensors" in msg and "Instalação" in msg
+    assert "8189 (missing nodes" in msg and "diffusion_models/u.safetensors" in msg and "Setup" in msg
 
 
 def test_engine_param_is_validated():
@@ -125,13 +125,13 @@ def test_engine_param_is_validated():
 
 
 def test_skips_instance_with_empty_models_folder(instances):
-    """Caso real: o Comfy Desktop recém-instalado subiu na :8188 com a pasta de modelos vazia."""
+    """Real case: the freshly installed Comfy Desktop came up on :8188 with an empty models folder."""
     instances["http://127.0.0.1:8189"] = _FakeComfy("http://127.0.0.1:8189", models=HAS)
     instances["http://127.0.0.1:8190"] = _FakeComfy("http://127.0.0.1:8190", models={})
     ctx = _Ctx(_FakeComfy("http://127.0.0.1:8188", models={}))
     pipelines._ensure_comfy(ctx)
     assert ctx.comfy.url == "http://127.0.0.1:8189"
-    assert "não enxerga nenhum modelo" in ctx.logs[0]
+    assert "sees no models" in ctx.logs[0]
     ctx = _Ctx(_FakeComfy("http://127.0.0.1:8188", models={}))
-    pipelines._ensure_comfy(ctx, NEED)                        # com arquivos: também pula a vazia
+    pipelines._ensure_comfy(ctx, NEED)                        # with files: also skips the empty one
     assert ctx.comfy.url == "http://127.0.0.1:8189"

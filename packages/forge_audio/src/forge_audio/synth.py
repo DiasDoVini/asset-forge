@@ -1,7 +1,7 @@
-"""Sintetizador de efeitos retrô no estilo sfxr (DrPetter), em Python puro + numpy.
+"""Retro effects synthesizer in the style of sfxr (DrPetter), in pure Python + numpy.
 
-Roda em CPU, sem modelos: moeda, laser, explosão, power-up, dano, pulo, blip, etc.
-Os parâmetros seguem o sfxr clássico (valores normalizados 0..1 ou -1..1).
+Runs on CPU, without models: coin, laser, explosion, power-up, hit, jump, blip, etc.
+The parameters follow classic sfxr (normalized values 0..1 or -1..1).
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 import numpy as np
 
+from forge_core.i18n import tr
 from .dsp import Audio
 
 Wave = Literal["square", "saw", "sine", "noise", "triangle"]
@@ -49,7 +50,7 @@ class SfxrParams:
         names = {f.name for f in fields(self)}
         for k, v in kw.items():
             if k not in names:
-                raise ValueError(f"parâmetro sfxr desconhecido: {k}")
+                raise ValueError(tr("unknown sfxr parameter: {k}", k=k))
             setattr(self, k, v)
         return self
 
@@ -201,7 +202,7 @@ def preset(name: str, seed: int) -> SfxrParams:
 
 
 def mutate(p: SfxrParams, amount: float, seed: int) -> SfxrParams:
-    """Variação: perturba levemente os parâmetros contínuos (amount 0..1)."""
+    """Variation: slightly perturbs the continuous parameters (amount 0..1)."""
     if amount <= 0:
         return p
     r = random.Random(seed)
@@ -218,7 +219,7 @@ def mutate(p: SfxrParams, amount: float, seed: int) -> SfxrParams:
 
 
 def render(p: SfxrParams, sr: int = 44100, seed: int = 0, max_seconds: float = 6.0, length: float = 1.0) -> Audio:
-    """Port do laço de síntese do sfxr (supersampling 8x a 44,1 kHz internos). `length` escala o envelope."""
+    """Port of the sfxr synthesis loop (8x supersampling at internal 44.1 kHz). `length` scales the envelope."""
     rng = random.Random(seed)
     INTERNAL = 44100
     fperiod = 100.0 / (p.start_freq ** 2 + 0.001)
@@ -259,7 +260,7 @@ def render(p: SfxrParams, sr: int = 44100, seed: int = 0, max_seconds: float = 6
     max_n = int(max_seconds * INTERNAL)
     while len(out) < max_n:
         rep_time += 1
-        if rep_limit and rep_time >= rep_limit:  # reinicia (efeito de repetição)
+        if rep_limit and rep_time >= rep_limit:  # restarts (repeat effect)
             rep_time = 0
             fperiod, fslide, square_duty, square_slide = base_fperiod, base_fslide, base_square, base_sslide
             period = int(fperiod)

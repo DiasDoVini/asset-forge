@@ -1,13 +1,13 @@
-// Ponto de extensão da UI por modalidade.
+// UI extension point per modality.
 //
-// Cada pasta src/modalities/<nome>/index.ts(x) chama registerModality(...) ao ser importada
-// (carregadas automaticamente por loadModalities via import.meta.glob).
+// Each folder src/modalities/<name>/index.ts(x) calls registerModality(...) when imported
+// (loaded automatically by loadModalities via import.meta.glob).
 //
 //   registerModality({
 //     name: '3d', title: '3D',
 //     viewers: [{ id: 'mesh', match: (f) => f.mime.startsWith('model/'), component: MeshViewer }],
 //     thumbnail: MeshThumb,
-//     panels: [{ id: 'parts', title: 'Peças', placement: 'inspector', component: PartsPanel }],
+//     panels: [{ id: 'parts', title: 'Parts', placement: 'inspector', component: PartsPanel }],
 //   })
 import type { ComponentType, ReactNode } from 'react'
 import type { AssetFile, AssetRow, AssetVersion, JsonSchema, Project } from './api'
@@ -21,23 +21,23 @@ export type ViewerDef = {
   id: string
   match: (file: AssetFile) => boolean
   component: ComponentType<ViewerProps>
-  priority?: number // maior vence quando mais de um viewer casa
+  priority?: number // highest wins when more than one viewer matches
 }
 
 export type PanelDef = {
   id: string
   title: string
-  // inspector: coluna lateral do detalhe do asset; tab: aba ao lado do viewer
+  // inspector: side column of the asset detail; tab: tab next to the viewer
   placement: 'inspector' | 'tab'
   component: ComponentType<PanelProps>
-  // restringe a assets desta modalidade (padrão: a modalidade que registrou)
+  // restricts to assets of this modality (default: the modality that registered it)
   when?: (asset: AssetVersion) => boolean
 }
 
 export type RouteDef = { path: string; element: ReactNode }
 
-// campo de parâmetro de pipeline com renderização própria (por nome do campo, no formulário de geração).
-// placement 'input': aparece logo abaixo do seletor de entrada (ex.: imagens extras de referência)
+// pipeline param field with its own rendering (by field name, in the generation form).
+// placement 'input': appears right below the input selector (e.g. extra reference images)
 // input-placed fields also get the whole form (values/setField): e.g. a method selector that edits option blocks
 export type FieldRenderer = (ctx: FieldCtx & { project: string; values?: Record<string, unknown>; setField?: (name: string, v: unknown) => void; root?: JsonSchema }) => ReactNode
 // hides: other params this field takes over (they are not rendered by the generic form)

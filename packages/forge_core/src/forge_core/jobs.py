@@ -1,7 +1,7 @@
-"""Fila de jobs assíncrona do servidor: 1 slot de GPU compartilhado, jobs só-CPU em paralelo.
+"""Asynchronous server job queue: 1 shared GPU slot, CPU-only jobs in parallel.
 
-Eventos (dicts) são enviados a todos os assinantes (websocket da UI):
-    {"type": "job", "job": {...}}         mudança de estado/progresso
+Events (dicts) are sent to all subscribers (UI websocket):
+    {"type": "job", "job": {...}}         state/progress change
     {"type": "log", "job_id": ..., "line": ...}
     {"type": "asset", "project": ..., "ref": ...}
 """
@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from .i18n import tr
 from .pipeline import Cancelled, get_registry
 from .jobstore import JobStore
 from .project import ProjectRegistry
@@ -42,7 +43,7 @@ class Job(BaseModel):
     progress: float = 0.0
     message: str | None = None
     logs: list[str] = Field(default_factory=list)
-    result: str | None = None  # ref da versão criada
+    result: str | None = None  # ref of the created version
     error: str | None = None
     created: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     started: datetime | None = None
@@ -59,9 +60,9 @@ class Job(BaseModel):
 class JobManager:
     def __init__(self, projects: ProjectRegistry, comfy_url: str | None = None, max_history: int = 200,
                  isolate: bool = True, store: "JobStore | None" = None):
-        # isolate: cada job roda num subprocesso (crash nativo não derruba o servidor)
+        # isolate: each job runs in a subprocess (a native crash does not take the server down)
         self.isolate = isolate
-        # store: histórico persistente (sobrevive a reinícios); jobs órfãos viram erro
+        # store: persistent history (survives restarts); orphan jobs become errors
         self.store = store
         if store is not None:
             store.mark_interrupted()
@@ -75,7 +76,7 @@ class JobManager:
         self._loop: asyncio.AbstractEventLoop | None = None
         self.max_history = max_history
 
-    # ---- eventos -------------------------------------------------------
+    # ---- events -------------------------------------------------------
     def subscribe(self) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=1000)
         self._subscribers.add(q)
@@ -102,15 +103,15 @@ class JobManager:
         if self.store is not None:
             try:
                 self.store.save(job.model_dump(mode="json"))
-            except Exception:  # histórico nunca derruba a fila
+            except Exception:  # history never takes the queue down
                 pass
 
     # ---- API -----------------------------------------------------------
     def submit(self, req: JobRequest, retry_of: str | None = None, source: str = "server") -> Job:
         from .content import check_params
 
-        p = validate_params(get_registry().get(req.pipeline), req.params)  # valida id e params cedo
-        check_params(self.projects.resolve(req.project), p.model_dump())  # política de conteúdo do projeto
+        p = validate_params(get_registry().get(req.pipeline), req.params)  # validate id and params early
+        check_params(self.projects.resolve(req.project), p.model_dump())  # project content policy
         self._loop = asyncio.get_running_loop()
         job = Job(id=uuid.uuid4().hex[:12], request=req, retry_of=retry_of, source=source)
         self._persist(job)
@@ -125,7 +126,7 @@ class JobManager:
         return sorted(self.jobs.values(), key=lambda j: j.created, reverse=True)
 
     def history(self, project: str | None = None, status: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
-        """Histórico persistente com o estado ao vivo dos jobs em memória por cima."""
+        """Persistent history with the live state of in-memory jobs on top."""
         live = {j.id: j for j in self.jobs.values()}
         if self.store is None:
             rows = [j.public() for j in self.list()]
@@ -150,10 +151,10 @@ class JobManager:
         return self.store.get(job_id) if self.store else None
 
     def retry(self, job_id: str, params: dict[str, Any] | None = None, new_seed: bool = False) -> Job:
-        """Reenvia um job (mesmos parâmetros; params sobrescreve campos; new_seed remove a seed)."""
+        """Resubmits a job (same parameters; params overrides fields; new_seed removes the seed)."""
         old = self.detail(job_id)
         if old is None:
-            raise KeyError(f"job não encontrado: {job_id}")
+            raise KeyError(tr("job not found: {job_id}", job_id=job_id))
         req = JobRequest.model_validate(old["request"])
         merged = {**req.params, **(params or {})}
         if new_seed:
@@ -162,7 +163,7 @@ class JobManager:
 
     def forget(self, job_id: str) -> None:
         if job_id in self.jobs and self.jobs[job_id].status in ("queued", "running"):
-            raise ValueError("job em andamento; cancele antes")
+            raise ValueError(tr("job in progress; cancel first"))
         self.jobs.pop(job_id, None)
         if self.store:
             self.store.delete(job_id)
@@ -175,7 +176,7 @@ class JobManager:
                 self._tasks[job_id].cancel()
         return job
 
-    # ---- execução ------------------------------------------------------
+    # ---- execution ------------------------------------------------------
     async def _run(self, job: Job) -> None:
         pipeline = get_registry().get(job.request.pipeline)
         needs_gpu = "gpu" in pipeline.resources
@@ -217,11 +218,11 @@ class JobManager:
                     on_log=on_log, on_progress=on_progress, cancel=cancel,
                 )
                 if res.ref is None:
-                    if res.reserved:  # worker morreu no meio: recolhe a versão incompleta
+                    if res.reserved:  # worker died midway: collect the incomplete version
                         project.store.sweep_incomplete(only=res.reserved)
                     if res.cancelled:
                         raise Cancelled()
-                    raise RuntimeError(res.error or "falha desconhecida no worker")
+                    raise RuntimeError(res.error or tr("unknown worker failure"))
                 ref = res.ref
             else:
                 av = await asyncio.to_thread(

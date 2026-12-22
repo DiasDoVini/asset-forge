@@ -1,17 +1,17 @@
-"""Sobe e monitora as instâncias do ComfyUI usadas pelo Asset Forge (um comando para tudo).
+"""Starts and monitors the ComfyUI instances used by Asset Forge (one command for everything).
 
-Instâncias (cada uma com dependências incompatíveis entre si, por isso processos separados):
+Instances (each with mutually incompatible dependencies, hence separate processes):
     desktop  :8188  scripts/comfy-desktop.ps1   Comfy Desktop — 2D (Z-Image, Qwen Edit, Wan, SeedVR2, BiRefNet)
     3d       :8189  comfy/start.ps1             Hunyuan3D 2.1 + paint
     trellis  :8190  comfy/start_trellis.ps1     TRELLIS.2
 
-Instâncias já rodando (iniciadas por outra pessoa/sessão) são adotadas: só monitoradas. Se uma cair
-(porta fechada por ~30 s), o supervisor a sobe de novo, com intervalo mínimo entre tentativas.
-Logs em <raiz>/.logs/comfy-<nome>.log. Ctrl+C encerra só as instâncias que este supervisor iniciou.
+Instances already running (started by another person/session) are adopted: only monitored. If one goes down
+(port closed for ~30 s), the supervisor starts it again, with a minimum interval between attempts.
+Logs in <root>/.logs/comfy-<name>.log. Ctrl+C stops only the instances this supervisor started.
 
-Controle pela tela de Opções (o servidor web é outro processo): `.logs/comfy-control.json` diz quais instâncias o
-supervisor deve deixar paradas (`autostart: false`) e até quando não mexer numa que o servidor está (re)iniciando
-(`hold_until`). O supervisor grava `.logs/comfy-supervisor.json` (pid e estado de cada instância) a cada volta.
+Control from the Options screen (the web server is another process): `.logs/comfy-control.json` says which instances the
+supervisor must leave stopped (`autostart: false`) and until when not to touch one the server is (re)starting
+(`hold_until`). The supervisor writes `.logs/comfy-supervisor.json` (pid and state of each instance) on every loop.
 """
 from __future__ import annotations
 
@@ -28,6 +28,9 @@ from typing import Callable
 
 import httpx
 
+from .files import replace_file
+from .i18n import tr
+
 ROOT = Path(__file__).resolve().parents[4]
 
 
@@ -35,9 +38,9 @@ ROOT = Path(__file__).resolve().parents[4]
 class Instance:
     name: str
     port: int
-    script: str           # relativo à raiz do repositório
+    script: str           # relative to the repository root
     title: str
-    installed_check: str | None = None  # caminho que precisa existir (instalação feita)
+    installed_check: str | None = None  # path that must exist (installation done)
     install_hint: str = ""
 
     @property
@@ -61,7 +64,7 @@ class Instance:
 INSTANCES = [
     Instance("desktop", 8188, "scripts/comfy-desktop.ps1", "Comfy Desktop (2D)",
              "%LOCALAPPDATA%/Comfy-Desktop/ComfyUI-Installs/ComfyUI/standalone-env/python.exe",
-             "Instale o Comfy Desktop (comfy.org/download) e abra-o uma vez para concluir a instalação."),
+             "Install Comfy Desktop (comfy.org/download) and open it once to finish the installation."),
     Instance("3d", 8189, "comfy/start.ps1", "Hunyuan3D (3D)", "comfy/instance/ComfyUI/.venv/Scripts/python.exe",
              "powershell -ExecutionPolicy Bypass -File comfy\\install.ps1"),
     Instance("trellis", 8190, "comfy/start_trellis.ps1", "TRELLIS.2 (3D)", "comfy/instance-trellis/ComfyUI/.venv/Scripts/python.exe",
@@ -72,7 +75,7 @@ INSTANCES = [
 def get(name: str) -> Instance:
     inst = next((i for i in INSTANCES if i.name == name), None)
     if inst is None:
-        raise KeyError(f"instância desconhecida: {name} (há: {[i.name for i in INSTANCES]})")
+        raise KeyError(tr("unknown instance: {name} (available: {INSTANCES})", name=name, INSTANCES=[i.name for i in INSTANCES]))
     return inst
 
 
@@ -96,7 +99,7 @@ def status() -> list[dict]:
              "listening": port_open(i.port), "ready": ready(i), "script": i.script} for i in INSTANCES]
 
 
-# ---------------------------------------------------------------- controle compartilhado (Opções <-> supervisor)
+# ---------------------------------------------------------------- shared control (Options <-> supervisor)
 
 CONTROL = "comfy-control.json"
 HEARTBEAT = "comfy-supervisor.json"
@@ -111,7 +114,7 @@ def _logs_dir() -> Path:
 def _write_json(name: str, data: dict) -> None:
     tmp = _logs_dir() / (name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, _logs_dir() / name)
+    replace_file(tmp, _logs_dir() / name)
 
 
 def read_control() -> dict[str, dict]:
@@ -130,17 +133,17 @@ def update_control(name: str, **fields) -> dict:
 
 
 def autostart(name: str) -> bool:
-    """O supervisor mantém esta instância no ar? (desligado ao parar pelas Opções)"""
+    """Does the supervisor keep this instance up? (off when stopped from Options)"""
     return bool(read_control().get(name, {}).get("autostart", True))
 
 
 def held(name: str) -> bool:
-    """O servidor web está (re)iniciando esta instância agora: o supervisor não deve mexer."""
+    """The web server is (re)starting this instance right now: the supervisor must not touch it."""
     return time.time() < float(read_control().get(name, {}).get("hold_until", 0) or 0)
 
 
 def supervisor_info(max_age: float = 30.0) -> dict | None:
-    """Batimento do supervisor do `forge up`; None se não há um ativo (ou é de uma versão sem batimento)."""
+    """Heartbeat of the `forge up` supervisor; None if none is active (or it is from a version without a heartbeat)."""
     try:
         hb = json.loads((_logs_dir() / HEARTBEAT).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -148,13 +151,13 @@ def supervisor_info(max_age: float = 30.0) -> dict | None:
     return hb if time.time() - float(hb.get("ts", 0)) <= max_age else None
 
 
-# ---------------------------------------------------------------- processos
+# ---------------------------------------------------------------- processes
 
 def listener_pid(port: int) -> int | None:
-    """PID do processo escutando na porta."""
+    """PID of the process listening on the port."""
     try:
         if os.name == "nt":
-            # bytes + decodificação tolerante: a saída vem na página de código do console (ex.: "Endereço" em cp850)
+            # bytes + tolerant decoding: the output comes in the console code page (e.g. accented letters in cp850)
             raw = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, timeout=10).stdout or b""
             out = raw.decode("ascii", errors="replace")
             for line in out.splitlines():
@@ -169,7 +172,7 @@ def listener_pid(port: int) -> int | None:
 
 
 def _process_chain(pid: int) -> list[int]:
-    """pid + ancestrais do mesmo ComfyUI (lançador python do venv e o powershell do script), de baixo para cima."""
+    """pid + ancestors of the same ComfyUI (the venv's python launcher and the script's powershell), bottom to top."""
     if os.name != "nt":
         return [pid]
     ps = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress"
@@ -195,7 +198,7 @@ def _process_chain(pid: int) -> list[int]:
 
 
 def stop(inst: Instance, timeout: float = 30.0) -> bool:
-    """Encerra a instância que está na porta (mesmo se outra sessão a iniciou). True se a porta fechou."""
+    """Stops the instance on the port (even if another session started it). True if the port closed."""
     pid = listener_pid(inst.port)
     if pid is None:
         return not port_open(inst.port)
@@ -223,12 +226,12 @@ def log_tail(inst: Instance, lines: int = 200) -> str:
         f.seek(0, 2)
         f.seek(max(0, f.tell() - 256 * 1024))
         data = f.read().decode("utf-8", "replace")
-    data = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", data)  # cores ANSI do ComfyUI
+    data = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", data)  # ComfyUI ANSI colors
     return "\n".join(data.splitlines()[-lines:])
 
 
 def details(inst: Instance) -> dict:
-    """Estado completo para a tela de Opções: porta, versão, GPU/VRAM, fila, PID e controle."""
+    """Full state for the Options screen: port, version, GPU/VRAM, queue, PID and control."""
     d: dict = {"name": inst.name, "port": inst.port, "title": inst.title, "url": inst.url, "script": inst.script,
                "installed": inst.installed, "install_hint": inst.install_hint, "listening": port_open(inst.port, 0.5),
                "ready": False, "autostart": autostart(inst.name), "starting": held(inst.name), "log": str(_log_path(inst))}
@@ -243,7 +246,7 @@ def details(inst: Instance) -> dict:
             d["devices"] = [{k: dev.get(k) for k in ("name", "type", "vram_total", "vram_free")} for dev in st.get("devices", [])]
             q = c.get("/queue").json()
             d["queue"] = {"running": len(q.get("queue_running", [])), "pending": len(q.get("queue_pending", []))}
-        if d["starting"]:   # subiu: o supervisor volta a vigiar já, sem esperar o fim da carência
+        if d["starting"]:   # came up: the supervisor resumes watching right away, without waiting for the grace period to end
             update_control(inst.name, hold_until=0)
             d["starting"] = False
     except (httpx.HTTPError, ValueError):
@@ -258,11 +261,11 @@ def _log_path(inst: Instance) -> Path:
 
 def start(inst: Instance, detached: bool = False) -> subprocess.Popen:
     log = open(_log_path(inst), "ab")
-    log.write(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} iniciando {inst.name} ====\n".encode())
+    log.write(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} starting {inst.name} ====\n".encode())
     log.flush()
     flags = 0
     if os.name == "nt":
-        flags = subprocess.CREATE_NEW_PROCESS_GROUP | (subprocess.CREATE_NO_WINDOW if detached else 0)  # console oculto próprio: sobrevive ao servidor
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | (subprocess.CREATE_NO_WINDOW if detached else 0)  # own hidden console: survives the server
     return subprocess.Popen(
         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(inst.script_path), "-Port", str(inst.port)],
         cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags)
@@ -291,8 +294,8 @@ class _State:
 class ComfySupervisor:
     names: list[str] | None = None
     log: Callable[[str], None] = print
-    grace: float = 240.0       # tempo para uma instância recém-iniciada abrir a porta
-    down_after: float = 30.0   # porta fechada por este tempo = caiu
+    grace: float = 240.0       # time for a freshly started instance to open the port
+    down_after: float = 30.0   # port closed for this long = went down
     min_restart: float = 60.0
     stop_event: threading.Event = field(default_factory=threading.Event)
 
@@ -309,12 +312,12 @@ class ComfySupervisor:
         states = {i.name: _State() for i in self.instances()}
         for i in self.instances():
             if not i.installed:
-                states[i.name].status = "não instalada"
-                self.log(f"[comfy] {i.name} ({i.title}) não instalada ({i.script}); ignorando")
+                states[i.name].status = "not_installed"
+                self.log(f"[comfy] {i.name} ({i.title}) not installed ({i.script}); ignoring")
             elif port_open(i.port):
                 states[i.name].adopted = True
                 states[i.name].status = "ok"
-                self.log(f"[comfy] {i.name} já rodando em :{i.port} — monitorando")
+                self.log(f"[comfy] {i.name} already running on :{i.port} — monitoring")
         while not self.stop_event.is_set():
             now = time.monotonic()
             for i in self.instances():
@@ -323,33 +326,33 @@ class ComfySupervisor:
                     continue
                 up = port_open(i.port)
                 if not autostart(i.name) or held(i.name):
-                    # parada pelas Opções, ou o servidor web está (re)iniciando: não mexe
-                    st.status = "ok" if up else ("parada" if not autostart(i.name) else "iniciando")
+                    # stopped from Options, or the web server is (re)starting it: do not touch
+                    st.status = "ok" if up else ("stopped" if not autostart(i.name) else "starting")
                     st.down_since = None
                     continue
                 if up:
                     if st.status != "ok":
-                        self.log(f"[comfy] {i.name} online em :{i.port}")
+                        self.log(f"[comfy] {i.name} online at :{i.port}")
                     st.status, st.down_since = "ok", None
                     continue
                 if now < st.starting_until:
-                    continue  # ainda subindo
+                    continue  # still starting
                 st.down_since = st.down_since or now
                 if now - st.down_since < self.down_after and st.status == "ok":
-                    continue  # pode ser um soluço
+                    continue  # may be a hiccup
                 if now - st.last_start < self.min_restart:
                     continue
                 if st.proc is not None:
                     kill_tree(st.proc)
-                self.log(f"[comfy] {i.name} fora do ar — iniciando ({i.script}); log: {_log_path(i)}")
+                self.log(f"[comfy] {i.name} is down — starting ({i.script}); log: {_log_path(i)}")
                 st.proc, st.adopted = start(i), False
-                st.last_start, st.starting_until, st.status = now, now + self.grace, "iniciando"
+                st.last_start, st.starting_until, st.status = now, now + self.grace, "starting"
             self._heartbeat(states)
             self.stop_event.wait(5)
         for i in self.instances():
             st = states[i.name]
             if st.proc is not None and not st.adopted:
-                self.log(f"[comfy] encerrando {i.name}")
+                self.log(f"[comfy] stopping {i.name}")
                 kill_tree(st.proc)
 
     def run_in_thread(self) -> threading.Thread:

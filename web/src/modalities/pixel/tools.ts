@@ -1,5 +1,5 @@
-// Ferramentas puras do Pixel Studio: rasterização (linha/retângulo), balde 4-conexo,
-// espelho X, deslocamento e mover região. Todas devolvem uma grade NOVA.
+// Pure Pixel Studio tools: rasterization (line/rectangle), 4-connected bucket,
+// X mirror, shift and move region. All return a NEW grid.
 import { cloneGrid, emptyGrid, getPx, TRANSPARENT, type Grid } from './render'
 
 export type Pt = [number, number]
@@ -9,7 +9,7 @@ export type Tool = 'pencil' | 'eraser' | 'fill' | 'picker' | 'line' | 'rect' | '
 
 export const inside = (g: Grid, x: number, y: number) => x >= 0 && y >= 0 && x < g.w && y < g.h
 
-/** Bresenham inclusivo nas duas pontas. */
+/** Bresenham, inclusive at both ends. */
 export function linePoints(x0: number, y0: number, x1: number, y1: number): Pt[] {
   const pts: Pt[] = []
   const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1
@@ -45,7 +45,7 @@ export function rectPoints(x0: number, y0: number, x1: number, y1: number, fille
   return pts
 }
 
-/** Adiciona os pontos espelhados no eixo X (centro do canvas), sem duplicar. */
+/** Adds the points mirrored on the X axis (canvas center), without duplicates. */
 export function withMirror(pts: Pt[], w: number, on: boolean): Pt[] {
   if (!on) return pts
   const seen = new Set<number>()
@@ -67,7 +67,7 @@ export function plot(g: Grid, pts: Pt[], color: number): Grid {
   return out
 }
 
-/** Balde 4-conexo: substitui a região contígua da cor em (x,y) por `color`. */
+/** 4-connected bucket: replaces the contiguous region of the color at (x,y) with `color`. */
 export function floodFill(g: Grid, x: number, y: number, color: number): Grid {
   if (!inside(g, x, y)) return g
   const target = getPx(g, x, y)
@@ -87,7 +87,7 @@ export function floodFill(g: Grid, x: number, y: number, color: number): Grid {
   return out
 }
 
-/** Desloca o desenho inteiro; o que sai do canvas se perde. */
+/** Shifts the whole drawing; whatever leaves the canvas is lost. */
 export function shiftGrid(g: Grid, dx: number, dy: number): Grid {
   const out = emptyGrid(g.w, g.h)
   for (let y = 0; y < g.h; y++)
@@ -105,8 +105,8 @@ export function clipRect(r: Rect, g: Grid): Rect | null {
 }
 
 /**
- * Move os pixels da região por (dx,dy): a origem fica transparente e os pixels opacos
- * movidos sobrescrevem o destino (transparentes da seleção não apagam o que está embaixo).
+ * Moves the region's pixels by (dx,dy): the origin becomes transparent and the moved opaque
+ * pixels overwrite the destination (transparent pixels of the selection don't erase what is underneath).
  */
 export function moveRegion(g: Grid, r: Rect, dx: number, dy: number): Grid {
   const out = cloneGrid(g)

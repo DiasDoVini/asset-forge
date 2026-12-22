@@ -1,48 +1,49 @@
-// Documento de sprite do editor (camadas × quadros, cels, tags), no espírito do Aseprite/Pixelorama.
+// Sprite document of the editor (layers × frames, cels, tags), in the spirit of Aseprite/Pixelorama.
 //
-// Imutável: toda operação devolve um documento novo e reaproveita os buffers que não mudaram (copy-on-write),
-// então o histórico de desfazer guarda documentos inteiros sem custo de cópia.
-// Cel = imagem RGBA do tamanho do canvas (sem deslocamento). Cels ligados compartilham o mesmo `CelImage`
-// (mesmo objeto): pintar em um altera todos os quadros da ligação.
+// Immutable: every operation returns a new document and reuses the buffers that did not change (copy-on-write),
+// so the undo history stores whole documents at no copy cost.
+// Cel = RGBA image the size of the canvas (no offset). Linked cels share the same `CelImage`
+// (same object): painting on one changes every frame of the link.
 
 export type Blend =
   | 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color_dodge' | 'color_burn'
   | 'hard_light' | 'difference' | 'exclusion' | 'addition' | 'subtract' | 'divide'
 
 export const BLENDS: { id: Blend; title: string }[] = [
-  { id: 'normal', title: 'Normal' }, { id: 'multiply', title: 'Multiplicar' }, { id: 'screen', title: 'Tela' },
-  { id: 'overlay', title: 'Sobrepor' }, { id: 'darken', title: 'Escurecer' }, { id: 'lighten', title: 'Clarear' },
-  { id: 'color_dodge', title: 'Subexposição' }, { id: 'color_burn', title: 'Superexposição' },
-  { id: 'hard_light', title: 'Luz forte' }, { id: 'difference', title: 'Diferença' }, { id: 'exclusion', title: 'Exclusão' },
-  { id: 'addition', title: 'Adição' }, { id: 'subtract', title: 'Subtração' }, { id: 'divide', title: 'Divisão' },
+  { id: 'normal', title: tr('Normal') }, { id: 'multiply', title: tr('Multiply') }, { id: 'screen', title: tr('Screen') },
+  { id: 'overlay', title: tr('Overlay') }, { id: 'darken', title: tr('Darken') }, { id: 'lighten', title: tr('Lighten') },
+  { id: 'color_dodge', title: tr('Color dodge') }, { id: 'color_burn', title: tr('Color burn') },
+  { id: 'hard_light', title: tr('Hard light') }, { id: 'difference', title: tr('Difference') }, { id: 'exclusion', title: tr('Exclusion') },
+  { id: 'addition', title: tr('Addition') }, { id: 'subtract', title: tr('Subtract') }, { id: 'divide', title: tr('Divide') },
 ]
 
-/** Índices do formato .aseprite (BLEND_NAMES em forge_2d/aseprite.py). */
+/** Indices of the .aseprite format (BLEND_NAMES in forge_2d/aseprite.py). */
 export const BLEND_INDEX: Record<Blend, number> = {
   normal: 0, multiply: 1, screen: 2, overlay: 3, darken: 4, lighten: 5, color_dodge: 6, color_burn: 7, hard_light: 8,
   difference: 10, exclusion: 11, addition: 16, subtract: 17, divide: 18,
 }
 
 import { adjust, type Adjust } from './color'
+import { tr } from '@/core/i18n'
 
-/** Efeito de camada não destrutivo (aplicado na hora de compor; o cel fica intacto). */
+/** Non-destructive layer effect (applied at compositing time; the cel stays intact). */
 export type LayerEffect = { enabled: boolean; adjust: Adjust; thickness?: number }
 
-/** Grade de tiles de um cel de camada de tilemap (índices no tileset; 0 = vazio). */
+/** Tile grid of a tilemap layer cel (indices into the tileset; 0 = empty). */
 export type Tilemap = { cols: number; rows: number; tiles: Uint32Array }
 
-/** Imagem de um cel. Em camadas de tilemap, `data` é a renderização dos tiles e `tilemap` é a fonte. */
+/** Image of a cel. In tilemap layers, `data` is the tile rendering and `tilemap` is the source. */
 export type CelImage = { id: number; data: Uint8ClampedArray; tilemap?: Tilemap } // RGBA w*h*4
 
-export type Tileset = { id: number; name: string; tw: number; th: number; tiles: Uint8ClampedArray[] } // tiles[0] = vazio
+export type Tileset = { id: number; name: string; tw: number; th: number; tiles: Uint8ClampedArray[] } // tiles[0] = empty
 
-/** Fatia (Aseprite): retângulo nomeado, com centro de 9-slice e pivô opcionais. */
+/** Slice (Aseprite): named rectangle, with optional 9-slice center and pivot. */
 export type Slice = {
   name: string
   color: string
   x: number; y: number; w: number; h: number
-  center?: { x: number; y: number; w: number; h: number } // relativo à fatia
-  pivot?: { x: number; y: number } // relativo à fatia
+  center?: { x: number; y: number; w: number; h: number } // relative to the slice
+  pivot?: { x: number; y: number } // relative to the slice
 }
 
 export type Grid = { x: number; y: number; w: number; h: number }
@@ -51,14 +52,14 @@ export type Layer = {
   id: number
   name: string
   kind: 'image' | 'group' | 'tilemap'
-  tileset?: number // camadas de tilemap: id do tileset
-  parent: number | null // id do grupo pai
+  tileset?: number // tilemap layers: tileset id
+  parent: number | null // id of the parent group
   visible: boolean
   locked: boolean
   opacity: number // 0..255
   blend: Blend
   collapsed?: boolean
-  /** máscara de recorte: só aparece onde a camada de baixo (a base, sem recorte) tem pixels */
+  /** clipping mask: only shows where the layer below (the base, unclipped) has pixels */
   clip?: boolean
   effects?: LayerEffect[]
 }
@@ -71,15 +72,15 @@ export type Tag = { name: string; from: number; to: number; direction: TagDir; r
 export type SpriteDoc = {
   w: number
   h: number
-  /** paleta do sprite (no modo indexado, as únicas cores permitidas) */
+  /** sprite palette (in indexed mode, the only allowed colors) */
   palette: [number, number, number, number][]
   colorMode: 'rgb' | 'indexed' | 'gray'
   tilesets: Tileset[]
   slices: Slice[]
   grid: Grid
-  layers: Layer[] // ordem de baixo para cima; grupos antes dos filhos não é exigido
+  layers: Layer[] // bottom-to-top order; groups before their children is not required
   frames: Frame[]
-  cels: Record<string, CelImage> // chave `${layerId}:${frame}`
+  cels: Record<string, CelImage> // key `${layerId}:${frame}`
   tags: Tag[]
   nextId: number
 }
@@ -92,7 +93,7 @@ export const newCelImage = (w: number, h: number, data?: Uint8ClampedArray): Cel
 
 export const celKey = (layer: number, frame: number) => `${layer}:${frame}`
 
-/** Cópia independente de um cel (pixels e, em tilemaps, a grade de tiles). */
+/** Independent copy of a cel (pixels and, in tilemaps, the tile grid). */
 export const cloneCel = (c: CelImage, w: number, h: number): CelImage => ({
   ...newCelImage(w, h, c.data.slice()),
   ...(c.tilemap ? { tilemap: { ...c.tilemap, tiles: c.tilemap.tiles.slice() } } : {}),
@@ -101,7 +102,7 @@ export const cloneCel = (c: CelImage, w: number, h: number): CelImage => ({
 export function blankDoc(w: number, h: number, frames = 1): SpriteDoc {
   return {
     w, h, palette: [], colorMode: 'rgb', tilesets: [], slices: [], grid: { x: 0, y: 0, w: 16, h: 16 },
-    layers: [{ id: 1, name: 'Camada 1', kind: 'image', parent: null, visible: true, locked: false, opacity: 255, blend: 'normal' }],
+    layers: [{ id: 1, name: tr('Layer 1'), kind: 'image', parent: null, visible: true, locked: false, opacity: 255, blend: 'normal' }],
     frames: Array.from({ length: frames }, () => ({ duration: 100 })),
     cels: {},
     tags: [],
@@ -120,7 +121,7 @@ export function isEmptyCel(c: CelImage | undefined): boolean {
   return true
 }
 
-/** Grupos acima de uma camada (pai, avô…). */
+/** Groups above a layer (parent, grandparent…). */
 export function ancestors(doc: SpriteDoc, layer: Layer): Layer[] {
   const out: Layer[] = []
   let p = layer.parent
@@ -145,7 +146,7 @@ export function effectiveLocked(doc: SpriteDoc, layer: Layer): boolean {
   return layer.locked || ancestors(doc, layer).some((g) => g.locked)
 }
 
-/** Ordem de exibição no painel (de cima para baixo), respeitando a hierarquia dos grupos. */
+/** Display order in the panel (top to bottom), respecting the group hierarchy. */
 export function displayOrder(doc: SpriteDoc): Layer[] {
   const children = (parent: number | null) => doc.layers.filter((l) => l.parent === parent).reverse()
   const out: Layer[] = []
@@ -159,7 +160,7 @@ export function displayOrder(doc: SpriteDoc): Layer[] {
   return out
 }
 
-/** Ordem de composição (de baixo para cima), só camadas de imagem, com a hierarquia linearizada. */
+/** Compositing order (bottom to top), image layers only, with the hierarchy flattened. */
 export function renderOrder(doc: SpriteDoc): Layer[] {
   const out: Layer[] = []
   const walk = (parent: number | null) => {
@@ -172,7 +173,7 @@ export function renderOrder(doc: SpriteDoc): Layer[] {
   return out
 }
 
-// ---------------------------------------------------------------- composição
+// ---------------------------------------------------------------- compositing
 
 function blendChannel(mode: Blend, s: number, d: number): number {
   switch (mode) {
@@ -193,7 +194,7 @@ function blendChannel(mode: Blend, s: number, d: number): number {
   }
 }
 
-/** Compõe src (RGBA 0..255) sobre dst (floats 0..1, premultiplicação feita aqui) com opacidade e modo. */
+/** Composites src (RGBA 0..255) over dst (floats 0..1, premultiplication done here) with opacity and mode. */
 export function compositeInto(dst: Float32Array, src: Uint8ClampedArray, opacity: number, mode: Blend) {
   const k = opacity / 255
   for (let i = 0; i < src.length; i += 4) {
@@ -213,17 +214,17 @@ export function compositeInto(dst: Float32Array, src: Uint8ClampedArray, opacity
 }
 
 export type RenderOpts = {
-  /** só estas camadas (ex.: prévia de uma camada); padrão: todas as visíveis */
+  /** only these layers (e.g. a layer preview); default: all visible ones */
   only?: Set<number>
-  /** substitui a imagem de um cel durante um traço (prévia sem gravar no documento) */
+  /** replaces a cel's image during a stroke (preview without writing to the document) */
   override?: { layer: number; data: Uint8ClampedArray }
   includeHidden?: boolean
 }
 
-// cache dos efeitos por imagem de cel (as imagens são imutáveis, então a chave é o próprio buffer)
+// cache of effects per cel image (images are immutable, so the key is the buffer itself)
 const fxCache = new WeakMap<Uint8ClampedArray, Map<string, Uint8ClampedArray>>()
 
-/** Cel com os efeitos da camada aplicados (sem efeitos, devolve o mesmo buffer). */
+/** Cel with the layer's effects applied (without effects, returns the same buffer). */
 export function applyEffects(doc: SpriteDoc, layer: Layer, data: Uint8ClampedArray): Uint8ClampedArray {
   const fx = (layer.effects ?? []).filter((e) => e.enabled)
   if (!fx.length) return data
@@ -242,17 +243,17 @@ export function applyEffects(doc: SpriteDoc, layer: Layer, data: Uint8ClampedArr
   return d
 }
 
-/** Corta `data` pelo alfa da base (máscara de recorte). */
+/** Clips `data` by the base's alpha (clipping mask). */
 function clipTo(data: Uint8ClampedArray, base: Uint8ClampedArray): Uint8ClampedArray {
   const out = data.slice()
   for (let i = 3; i < out.length; i += 4) out[i] = (out[i] * base[i]) / 255
   return out
 }
 
-/** Imagem RGBA do quadro composto. */
+/** RGBA image of the composited frame. */
 export function renderFrame(doc: SpriteDoc, frame: number, opts: RenderOpts = {}): Uint8ClampedArray {
   const acc = new Float32Array(doc.w * doc.h * 4)
-  // base da máscara de recorte: a última camada sem recorte (com efeitos), se estiver visível
+  // clipping mask base: the last unclipped layer (with effects), if visible
   let clipBase: Uint8ClampedArray | null = null
   for (const l of renderOrder(doc)) {
     const raw = opts.override?.layer === l.id ? opts.override.data : getCel(doc, l.id, frame)?.data
@@ -274,7 +275,7 @@ export function renderFrame(doc: SpriteDoc, frame: number, opts: RenderOpts = {}
   return out
 }
 
-// ---------------------------------------------------------------- operações (puras)
+// ---------------------------------------------------------------- operations (pure)
 
 const withLayers = (doc: SpriteDoc, layers: Layer[]): SpriteDoc => ({ ...doc, layers })
 
@@ -286,7 +287,7 @@ export function setCel(doc: SpriteDoc, layer: number, frame: number, img: CelIma
   return { ...doc, cels }
 }
 
-/** Grava pixels num cel. Num cel ligado, todos os quadros da ligação recebem a mesma imagem nova. */
+/** Writes pixels to a cel. On a linked cel, every frame of the link gets the same new image. */
 export function writeCel(doc: SpriteDoc, layer: number, frame: number, data: Uint8ClampedArray): SpriteDoc {
   const old = getCel(doc, layer, frame)
   const img = newCelImage(doc.w, doc.h, data)
@@ -301,13 +302,13 @@ export function updateLayer(doc: SpriteDoc, id: number, patch: Partial<Layer>): 
   return withLayers(doc, doc.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)))
 }
 
-/** Nova camada logo acima de `above` (no mesmo grupo), ou no topo. */
+/** New layer right above `above` (in the same group), or on top. */
 export function addLayer(doc: SpriteDoc, above: number | null, kind: Layer['kind'] = 'image', name?: string): { doc: SpriteDoc; id: number } {
   const id = doc.nextId
   const ref = doc.layers.find((l) => l.id === above)
   const count = doc.layers.filter((l) => l.kind === kind).length + 1
   const layer: Layer = {
-    id, name: name ?? (kind === 'group' ? `Grupo ${count}` : `Camada ${count}`), kind, parent: ref?.parent ?? null,
+    id, name: name ?? (kind === 'group' ? tr('Group {count}', { count }) : tr('Layer {count}', { count })), kind, parent: ref?.parent ?? null,
     visible: true, locked: false, opacity: 255, blend: 'normal',
   }
   const layers = [...doc.layers]
@@ -325,7 +326,7 @@ function descendants(doc: SpriteDoc, id: number): number[] {
 export function removeLayer(doc: SpriteDoc, id: number): SpriteDoc {
   const gone = new Set([id, ...descendants(doc, id)])
   const layers = doc.layers.filter((l) => !gone.has(l.id))
-  if (!layers.some((l) => l.kind !== 'group')) return doc // sempre sobra uma camada desenhável
+  if (!layers.some((l) => l.kind !== 'group')) return doc // there is always one drawable layer left
   const cels = Object.fromEntries(Object.entries(doc.cels).filter(([k]) => !gone.has(Number(k.split(':')[0]))))
   return { ...doc, layers, cels }
 }
@@ -333,9 +334,9 @@ export function removeLayer(doc: SpriteDoc, id: number): SpriteDoc {
 export function duplicateLayer(doc: SpriteDoc, id: number): { doc: SpriteDoc; id: number } {
   const src = doc.layers.find((l) => l.id === id)
   if (!src || src.kind === 'group') return { doc, id }
-  const r = addLayer(doc, id, src.kind, `${src.name} cópia`)
+  const r = addLayer(doc, id, src.kind, tr('{name} copy', { name: src.name }))
   let d = updateLayer(r.doc, r.id, { opacity: src.opacity, blend: src.blend, visible: src.visible, tileset: src.tileset, clip: src.clip, effects: src.effects?.map((e) => ({ ...e })) })
-  const copies = new Map<CelImage, CelImage>() // preserva as ligações entre quadros
+  const copies = new Map<CelImage, CelImage>() // preserves the links between frames
   const cels = { ...d.cels }
   doc.frames.forEach((_, f) => {
     const c = getCel(doc, id, f)
@@ -347,7 +348,7 @@ export function duplicateLayer(doc: SpriteDoc, id: number): { doc: SpriteDoc; id
   return { doc: d, id: r.id }
 }
 
-/** Sobe/desce uma posição entre as irmãs (mesmo grupo). */
+/** Moves up/down one position among siblings (same group). */
 export function moveLayer(doc: SpriteDoc, id: number, dir: 1 | -1): SpriteDoc {
   const l = doc.layers.find((x) => x.id === id)
   if (!l) return doc
@@ -364,13 +365,13 @@ export function moveLayer(doc: SpriteDoc, id: number, dir: 1 | -1): SpriteDoc {
   return withLayers(doc, layers)
 }
 
-/** Põe a camada dentro de um grupo (ou na raiz com null). */
+/** Puts the layer inside a group (or at the root with null). */
 export function setParent(doc: SpriteDoc, id: number, parent: number | null): SpriteDoc {
   if (parent === id || (parent !== null && descendants(doc, id).includes(parent))) return doc
   return updateLayer(doc, id, { parent })
 }
 
-/** Junta a camada com a de baixo (mesmo grupo), compondo quadro a quadro. */
+/** Merges the layer with the one below (same group), compositing frame by frame. */
 export function mergeDown(doc: SpriteDoc, id: number): SpriteDoc {
   const l = doc.layers.find((x) => x.id === id)
   if (!l || l.kind !== 'image') return doc
@@ -383,7 +384,7 @@ export function mergeDown(doc: SpriteDoc, id: number): SpriteDoc {
     if (!top) return
     const base = getCel(doc, below.id, f)
     const acc = new Float32Array(doc.w * doc.h * 4)
-    // os efeitos das duas camadas são "assados" no resultado (a camada mesclada fica sem efeitos)
+    // the effects of both layers are "baked" into the result (the merged layer ends up without effects)
     if (base) compositeInto(acc, applyEffects(doc, below, base.data), below.opacity, 'normal')
     compositeInto(acc, applyEffects(doc, l, top.data), l.opacity, l.blend)
     const out = new Uint8ClampedArray(acc.length)
@@ -417,7 +418,7 @@ function shiftTags(tags: Tag[], fn: (frame: number) => number | null, total: num
   return out.filter((t) => t.from <= t.to)
 }
 
-/** Insere um quadro depois de `after`; `copy` duplica os cels do quadro `after` (`linked` mantém ligados). */
+/** Inserts a frame after `after`; `copy` duplicates the cels of frame `after` (`linked` keeps them linked). */
 export function insertFrame(doc: SpriteDoc, after: number, copy: 'empty' | 'duplicate' | 'linked' = 'empty'): SpriteDoc {
   const at = after + 1
   const frames = [...doc.frames]
@@ -440,7 +441,7 @@ export function removeFrame(doc: SpriteDoc, frame: number): SpriteDoc {
   return { ...doc, frames, cels: shiftKeys(doc, map), tags }
 }
 
-/** Move o quadro `from` para a posição `to` (arrastar na linha do tempo). */
+/** Moves frame `from` to position `to` (drag on the timeline). */
 export function moveFrame(doc: SpriteDoc, from: number, to: number): SpriteDoc {
   if (from === to || to < 0 || to >= doc.frames.length) return doc
   const order = doc.frames.map((_, i) => i)
@@ -455,7 +456,7 @@ export function setDuration(doc: SpriteDoc, frames: number[], ms: number): Sprit
   return { ...doc, frames: doc.frames.map((f, i) => (set.has(i) ? { duration: Math.max(1, Math.min(65535, Math.round(ms))) } : f)) }
 }
 
-/** Liga os cels da camada nos quadros dados ao primeiro deles. */
+/** Links the layer's cels in the given frames to the first of them. */
 export function linkCels(doc: SpriteDoc, layer: number, frames: number[]): SpriteDoc {
   const [first, ...rest] = [...frames].sort((a, b) => a - b)
   const src = getCel(doc, layer, first)
@@ -494,7 +495,7 @@ export function removeTag(doc: SpriteDoc, index: number): SpriteDoc {
   return { ...doc, tags: doc.tags.filter((_, i) => i !== index) }
 }
 
-/** Sequência de reprodução de uma tag (ou do sprite todo), já com a direção aplicada. */
+/** Playback sequence of a tag (or the whole sprite), with the direction already applied. */
 export function playSequence(doc: SpriteDoc, tag: Tag | null): number[] {
   const from = tag?.from ?? 0
   const to = tag?.to ?? doc.frames.length - 1
@@ -510,7 +511,7 @@ export function playSequence(doc: SpriteDoc, tag: Tag | null): number[] {
   }
 }
 
-/** Documento de 1 camada a partir de quadros RGBA (imagem ou animação existente). */
+/** 1-layer document from RGBA frames (existing image or animation). */
 export function docFromFrames(w: number, h: number, frames: Uint8ClampedArray[], durations: number[], tags: Tag[] = []): SpriteDoc {
   const doc = blankDoc(w, h, Math.max(1, frames.length))
   doc.frames = frames.map((_, i) => ({ duration: durations[i] ?? 100 }))
@@ -521,9 +522,9 @@ export function docFromFrames(w: number, h: number, frames: Uint8ClampedArray[],
   return doc
 }
 
-// ---------------------------------------------------------------- sprite inteiro (Fase 3)
+// ---------------------------------------------------------------- whole sprite (Phase 3)
 
-/** Aplica `fn` em cada imagem de cel uma vez só (cels ligados continuam ligados) e muda o tamanho do documento. */
+/** Applies `fn` to each cel image only once (linked cels stay linked) and changes the document size. */
 export function mapCels(doc: SpriteDoc, w: number, h: number, fn: (data: Uint8ClampedArray) => Uint8ClampedArray): SpriteDoc {
   const done = new Map<CelImage, CelImage>()
   const cels: Record<string, CelImage> = {}
@@ -536,7 +537,7 @@ export function mapCels(doc: SpriteDoc, w: number, h: number, fn: (data: Uint8Cl
   return { ...doc, w, h, cels, layers, slices }
 }
 
-/** Novo tamanho de canvas; o conteúdo é deslocado por (dx, dy) (âncora) e o que sobra é cortado. */
+/** New canvas size; the content is shifted by (dx, dy) (anchor) and whatever overflows is cropped. */
 export function resizeCanvas(doc: SpriteDoc, w: number, h: number, dx: number, dy: number): SpriteDoc {
   return mapCels(doc, w, h, (src) => {
     const out = new Uint8ClampedArray(w * h * 4)
@@ -553,12 +554,12 @@ export function resizeCanvas(doc: SpriteDoc, w: number, h: number, dx: number, d
   })
 }
 
-/** Deslocamento para uma âncora 3×3 (ax, ay em 0..2: esquerda/centro/direita, topo/meio/base). */
+/** Offset for a 3×3 anchor (ax, ay in 0..2: left/center/right, top/middle/bottom). */
 export function anchorOffset(doc: SpriteDoc, w: number, h: number, ax: number, ay: number): [number, number] {
   return [Math.round(((w - doc.w) * ax) / 2), Math.round(((h - doc.h) * ay) / 2)]
 }
 
-/** Menor retângulo com conteúdo em algum cel (para "aparar"). */
+/** Smallest rectangle with content in any cel (for "trim"). */
 export function contentBounds(doc: SpriteDoc): { x: number; y: number; w: number; h: number } | null {
   let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1
   for (const c of new Set(Object.values(doc.cels)))

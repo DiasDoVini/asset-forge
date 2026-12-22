@@ -1,14 +1,14 @@
-"""Shaders portáveis: modelo do asset, montagem do GLSL e tradução para engines.
+"""Portable shaders: asset model, GLSL assembly and translation to engines.
 
-Convenção do código de efeito (o que o usuário, o template ou o LLM escreve):
+Effect code convention (what the user, the template or the LLM writes):
 
-    vec4 effect(vec2 uv) { ... return vec4(rgb, alpha); }   // alpha "reto" (não pré-multiplicado)
+    vec4 effect(vec2 uv) { ... return vec4(rgb, alpha); }   // "straight" alpha (not premultiplied)
 
-Disponível: uTime (s), uProgress (0..1, efeitos one-shot), uResolution (px), sampleTex(uv) (sprite de entrada),
-os uniforms declarados no asset e as funções do prelude (hash21, vnoise, fbm, voronoi, rot2, polar, hsv2rgb,
-sdCircle, sdBox, sdRing, glow, remap, emissive). uv vai de 0 a 1 com origem embaixo à esquerda.
-Regras de portabilidade: sem texture() direto (use sampleTex), sem matrizes (use rot2), sem arrays, literais
-float com ponto (2.0, não 2), loops com limite constante.
+Available: uTime (s), uProgress (0..1, one-shot effects), uResolution (px), sampleTex(uv) (input sprite),
+the uniforms declared in the asset and the prelude functions (hash21, vnoise, fbm, voronoi, rot2, polar, hsv2rgb,
+sdCircle, sdBox, sdRing, glow, remap, emissive). uv goes from 0 to 1 with the origin at the bottom left.
+Portability rules: no direct texture() (use sampleTex), no matrices (use rot2), no arrays, float literals
+with a dot (2.0, not 2), loops with a constant bound.
 """
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from forge_core.i18n import tr
 
 GLSL_DIR = Path(__file__).parent / "glsl"
 
@@ -64,17 +66,17 @@ RESERVED = {"uTime", "uProgress", "uResolution", "uDuration", "uTexture"}
 
 
 class ShaderDef(BaseModel):
-    """Conteúdo de shader.json (o arquivo primário do asset)."""
+    """Contents of shader.json (the asset's primary file)."""
 
     model_config = ConfigDict(extra="ignore")
     format: str = "asset-forge-shader/1"
     name: str = "effect"
     description: str = ""
     blend: Blend = "alpha"
-    mode: Mode = Field("overlay", description="sprite: aplicado sobre um sprite; overlay: quad com o efeito; fullscreen: tela")
+    mode: Mode = Field("overlay", description="sprite: applied over a sprite; overlay: quad with the effect; fullscreen: screen")
     uses_texture: bool = False
-    one_shot: bool = Field(False, description="usa uProgress (efeito que começa e termina, ex.: explosão)")
-    duration: float = Field(2.0, gt=0, le=60, description="período do loop / duração do one-shot (s)")
+    one_shot: bool = Field(False, description="uses uProgress (an effect that starts and ends, e.g. explosion)")
+    duration: float = Field(2.0, gt=0, le=60, description="loop period / one-shot duration (s)")
     uniforms: list[Uniform] = Field(default_factory=list)
     code: str
     template: str | None = None
@@ -85,9 +87,9 @@ class ShaderDef(BaseModel):
         seen = set()
         for u in v:
             if u.name in RESERVED:
-                raise ValueError(f"uniform reservado: {u.name}")
+                raise ValueError(tr("reserved uniform: {name}", name=u.name))
             if u.name in seen:
-                raise ValueError(f"uniform duplicado: {u.name}")
+                raise ValueError(tr("duplicate uniform: {name}", name=u.name))
             seen.add(u.name)
         return v
 
@@ -98,7 +100,7 @@ class ShaderDef(BaseModel):
         names = {u.name for u in self.uniforms}
         for k in values:
             if k not in names:
-                raise ValueError(f"uniform inexistente: {k} (tem: {sorted(names)})")
+                raise ValueError(tr("nonexistent uniform: {k} (available: {names})", k=k, names=sorted(names)))
         for u in self.uniforms:
             if u.name in values:
                 u = u.model_copy(update={"default": Uniform._listify(values[u.name])})
@@ -117,10 +119,10 @@ def _vec(vals: list[float], prefix: str = "vec") -> str:
     return f"{prefix}{len(vals)}({', '.join(_fmt(v) for v in vals)})"
 
 
-# ---------------------------------------------------------------- GLSL (prévia, validação, WebGL2)
+# ---------------------------------------------------------------- GLSL (preview, validation, WebGL2)
 
 def glsl_es(sd: ShaderDef) -> str:
-    """Fragment shader GLSL ES 3.00 completo (WebGL2 e validação estrita no servidor)."""
+    """Complete GLSL ES 3.00 fragment shader (WebGL2 and strict validation on the server)."""
     us = "\n".join(f"uniform {u.glsl_type()} {u.name};" for u in sd.uniforms)
     return f"""#version 300 es
 precision highp float;
@@ -156,7 +158,7 @@ void main() {
 
 
 def error_line_offset(sd: ShaderDef) -> int:
-    """Linhas antes do código do usuário (para quando o driver ignora #line)."""
+    """Lines before the user's code (for when the driver ignores #line)."""
     src = glsl_es(sd)
     return src[: src.index("#line 1")].count("\n") + 1
 
@@ -246,7 +248,7 @@ def _split_args(s: str) -> list[str]:
 
 
 def _rewrite_calls(code: str, name: str, fn) -> str:
-    """Reescreve chamadas `name(args)` (respeitando parênteses aninhados), de dentro para fora."""
+    """Rewrites `name(args)` calls (respecting nested parentheses), from the inside out."""
     pat = re.compile(rf"\b{re.escape(name)}\s*\(")
     pos = 0
     while True:
@@ -271,14 +273,14 @@ def _rewrite_calls(code: str, name: str, fn) -> str:
 
 def to_hlsl(glsl: str) -> str:
     code = glsl
-    # construtores de 1 argumento (vec3(1.0)) não existem em HLSL: vira cast
+    # 1-argument constructors (vec3(1.0)) don't exist in HLSL: becomes a cast
     for n in (2, 3, 4):
         code = _rewrite_calls(code, f"vec{n}", lambda a, n=n: f"((float{n})({a[0]}))" if len(a) == 1 else None)
     code = _rewrite_calls(code, "atan", lambda a: f"atan2({a[0]}, {a[1]})" if len(a) == 2 else None)
     code = _rewrite_calls(code, "mod", lambda a: f"glsl_mod({a[0]}, {a[1]})" if len(a) == 2 else None)
     for g, h in {**_TYPE_MAP, **_FUNC_MAP}.items():
         code = re.sub(rf"\b{g}\b", h, code)
-    # const global → static const (const global em HLSL vira uniform)
+    # global const → static const (a global const in HLSL becomes a uniform)
     code = re.sub(r"^const\s", "static const ", code, flags=re.M)
     return code
 
@@ -293,7 +295,7 @@ def _hlsl_body(sd: ShaderDef, sample: str) -> str:
 
 
 def unity(sd: ShaderDef) -> str:
-    """ShaderLab (Built-in RP; também funciona em URP para sprites/quads unlit)."""
+    """ShaderLab (Built-in RP; also works in URP for unlit sprites/quads)."""
     props, decls = [], []
     for u in sd.uniforms:
         v = u.values()
@@ -361,7 +363,7 @@ Shader "AssetForge/{name}"
 
 
 def xna_fx(sd: ShaderDef) -> str:
-    """Effect .fx (XNA/FNA, tModLoader): compile com fxc / EasyXnb. Parâmetros com os nomes do asset."""
+    """Effect .fx (XNA/FNA, tModLoader): compile with fxc / EasyXnb. Parameters use the asset's names."""
     decls = [f"{to_hlsl(u.glsl_type())} {u.name} = {to_hlsl(_vec(u.values()))};" for u in sd.uniforms]
     body = _hlsl_body(sd, "tex2D(uImage0, uv)")
     return f"""// {sd.name} — exported from Asset Forge for XNA/FNA (tModLoader).
@@ -388,7 +390,7 @@ technique Technique1
 
 
 def hlsl_raw(sd: ShaderDef) -> str:
-    """Só as funções em HLSL (para colar em s&box, Unreal custom node, Stride...)."""
+    """Only the HLSL functions (to paste into s&box, Unreal custom node, Stride...)."""
     us = "\n".join(f"{to_hlsl(u.glsl_type())} {u.name}; // default {_vec(u.values())}" for u in sd.uniforms)
     return f"""// {sd.name} — exported from Asset Forge. Provide uTime, uProgress, uResolution and implement sampleTex.
 float uTime;

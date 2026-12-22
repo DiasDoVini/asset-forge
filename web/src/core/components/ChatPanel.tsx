@@ -1,5 +1,5 @@
-// Aba Chat do projeto: conversas com um modelo (local ou Claude) que controla o Asset Forge. Os assets gerados aparecem
-// na conversa e ficam no projeto (com versão), como qualquer outro.
+// Project Chat tab: conversations with a model (local or Claude) that controls Asset Forge. Generated assets appear
+// in the conversation and stay in the project (versioned), like any other.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -15,12 +15,13 @@ import { EmptyState, LoadingState } from './PageState'
 import { useConfirm } from './ConfirmDialog'
 import { checker } from './ImageViewer'
 import { pipelineTitle } from '../i18n/pipelines'
+import { language, tr } from '@/core/i18n'
 
 const SUGGESTIONS = [
-  'Crie um ícone de poção de mana azul',
-  'Gere um baú de tesouro e depois uma versão pixel art 32px dele',
-  'Faça uma placa de loja escrita "ARMAS" (use o Qwen-Image)',
-  'Liste os assets do projeto e me sugira o que falta',
+  tr('Create a blue mana potion icon'),
+  tr('Generate a treasure chest and then a 32px pixel art version of it'),
+  tr('Make a shop sign that says "WEAPONS" (use Qwen-Image)'),
+  tr('List the project\'s assets and suggest what is missing'),
 ]
 
 export function ChatPanel({ project }: { project: Project }) {
@@ -46,24 +47,24 @@ export function ChatPanel({ project }: { project: Project }) {
     <div className="grid h-full min-h-0 grid-cols-1 md:grid-cols-[230px_minmax(0,1fr)]">
       <aside className="hidden min-h-0 flex-col border-r md:flex">
         <div className="p-2">
-          <Button size="sm" variant="outline" className="w-full" onClick={create}><Plus /> Nova conversa</Button>
+          <Button size="sm" variant="outline" className="w-full" onClick={create}><Plus />{' '}{tr('New chat')}</Button>
         </div>
-        <nav aria-label="Conversas" className="min-h-0 flex-1 space-y-0.5 overflow-auto px-2 pb-2">
+        <nav aria-label={tr('Chats')} className="min-h-0 flex-1 space-y-0.5 overflow-auto px-2 pb-2">
           {(list.data ?? []).map((c) => (
             <div key={c.id} className={cn('group flex items-center rounded-md hover:bg-muted', c.id === cid && 'bg-muted')}>
               <button className="min-w-0 flex-1 px-2 py-1.5 text-left" onClick={() => select(c.id)} aria-current={c.id === cid ? 'page' : undefined}>
                 <div className="flex items-center gap-1.5 truncate text-sm">
                   {c.running && <Loader2 className="size-3 shrink-0 animate-spin text-primary" />}
-                  <span className="truncate">{c.title}</span>
+                  <span className="truncate">{c.title || tr('New chat')}</span>
                 </div>
-                <div className="text-xs text-muted-foreground">{new Date(c.updated * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })} · {c.assets} asset(s)</div>
+                <div className="text-xs text-muted-foreground">{tr('{value} · {assets} asset(s)', { value: new Date(c.updated * 1000).toLocaleString(language(), { dateStyle: 'short', timeStyle: 'short' }), assets: c.assets })}</div>
               </button>
               <button
                 className="mr-1 rounded p-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-background"
-                aria-label={`Apagar a conversa ${c.title}`}
-                title="Apagar a conversa (os assets ficam no projeto)"
+                aria-label={tr('Delete the chat {title}', { title: c.title || tr('New chat') })}
+                title={tr('Delete the chat (assets stay in the project)')}
                 onClick={async () => {
-                  if (!(await confirm({ title: 'Apagar esta conversa?', description: 'Os assets gerados continuam no projeto.', confirmLabel: 'Apagar', destructive: true }))) return
+                  if (!(await confirm({ title: tr('Delete this chat?'), description: tr('Generated assets stay in the project.'), confirmLabel: tr('Delete'), destructive: true }))) return
                   try {
                     await api.deleteChat(project.slug, c.id)
                     if (c.id === cid) select(null)
@@ -77,7 +78,7 @@ export function ChatPanel({ project }: { project: Project }) {
               </button>
             </div>
           ))}
-          {list.data?.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">Nenhuma conversa ainda.</p>}
+          {list.data?.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{tr('No chats yet.')}</p>}
         </nav>
       </aside>
       {list.isLoading ? <LoadingState /> : cid ? (
@@ -86,9 +87,9 @@ export function ChatPanel({ project }: { project: Project }) {
         <div className="flex items-center justify-center p-6">
           <EmptyState
             icon={<MessagesSquare />}
-            title="Gere assets conversando"
-            description="Peça o que precisa em linguagem natural: o assistente escolhe o pipeline, gera, mostra o resultado aqui e grava no projeto. Dá para pedir ajustes em seguida."
-            action={<Button onClick={create}><Plus /> Começar uma conversa</Button>}
+            title={tr('Generate assets by chatting')}
+            description={tr('Ask for what you need in plain language: the assistant picks the pipeline, generates, shows the result here and saves it to the project. You can ask for tweaks afterwards.')}
+            action={<Button onClick={create}><Plus />{' '}{tr('Start a chat')}</Button>}
           />
         </div>
       )}
@@ -130,7 +131,7 @@ function Conversation({ project, cid, onNew }: { project: Project; cid: string; 
     }
   }
 
-  // agrupa resultados de ferramenta com a chamada que os pediu
+  // groups tool results with the call that requested them
   const results = useMemo(() => {
     const m = new Map<string, ChatMessage>()
     for (const x of c?.messages ?? []) if (x.role === 'tool' && x.tool_call_id) m.set(x.tool_call_id, x)
@@ -144,14 +145,14 @@ function Conversation({ project, cid, onNew }: { project: Project; cid: string; 
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
         <h2 className="mr-auto truncate text-sm font-medium">{c.title}</h2>
         <ModelPicker info={info.data} value={cur} onChange={setChoice} size="sm" />
-        <Button size="sm" variant="ghost" className="md:hidden" onClick={() => onNew()} aria-label="Nova conversa"><Plus /></Button>
+        <Button size="sm" variant="ghost" className="md:hidden" onClick={() => onNew()} aria-label={tr('New chat')}><Plus /></Button>
       </header>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-4" aria-live="polite">
         <div className="mx-auto max-w-3xl space-y-4">
           {c.messages.length === 0 && (
             <div className="space-y-3 py-8 text-center">
               <Bot className="mx-auto size-8 text-muted-foreground/70" />
-              <p className="text-sm text-muted-foreground">O que vamos criar em <b>{project.name}</b>? O estilo do projeto é aplicado sozinho.</p>
+              <p className="text-sm text-muted-foreground">{tr('What shall we create in')}{' '}<b>{project.name}</b>{tr('? The project style is applied automatically.')}</p>
               <div className="flex flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((s) => (
                   <button key={s} className="rounded-full border px-3 py-1 text-xs hover:bg-muted" onClick={() => send(s)}>{s}</button>
@@ -164,7 +165,7 @@ function Conversation({ project, cid, onNew }: { project: Project; cid: string; 
             <div className="flex items-start gap-2 text-sm text-muted-foreground">
               <Bot className="mt-0.5 size-4 shrink-0" />
               <div className="flex-1 space-y-1.5">
-                <span className="inline-flex items-center gap-1.5"><Loader2 className="size-3.5 animate-spin" /> {activeJob ? `gerando (${pipelineTitle(activeJob.request.pipeline)})…` : 'pensando…'}</span>
+                <span className="inline-flex items-center gap-1.5"><Loader2 className="size-3.5 animate-spin" /> {activeJob ? tr('generating ({pipelineTitle})…', { pipelineTitle: pipelineTitle(activeJob.request.pipeline) }) : tr('thinking…')}</span>
                 {activeJob && (
                   <div className="flex max-w-sm items-center gap-2">
                     <Progress value={activeJob.progress * 100} className="flex-1" />
@@ -195,16 +196,16 @@ function Conversation({ project, cid, onNew }: { project: Project; cid: string; 
               }
             }}
             rows={2}
-            placeholder={running ? 'Respondendo… (dá para escrever a próxima)' : 'Peça um asset, um ajuste, uma variação… (Enter envia, Shift+Enter quebra linha)'}
+            placeholder={running ? tr('Replying… (you can type the next one)') : tr('Ask for an asset, a tweak, a variation… (Enter sends, Shift+Enter adds a new line)')}
             className="max-h-40 min-h-12 resize-y"
-            aria-label="Mensagem"
+            aria-label={tr('Message')}
           />
           {running ? (
-            <Button type="button" variant="outline" size="icon" aria-label="Parar" title="Parar" onClick={() => api.cancelChat(project.slug, cid)}>
+            <Button type="button" variant="outline" size="icon" aria-label={tr('Stop')} title={tr('Stop')} onClick={() => api.cancelChat(project.slug, cid)}>
               <Square />
             </Button>
           ) : (
-            <Button type="submit" size="icon" aria-label="Enviar" title="Enviar" disabled={!text.trim()}>
+            <Button type="submit" size="icon" aria-label={tr('Send')} title={tr('Send')} disabled={!text.trim()}>
               <ArrowUp />
             </Button>
           )}
@@ -226,7 +227,7 @@ function MessageView({ m, results }: { m: ChatMessage; results: Map<string, Chat
   if (m.role === 'error') {
     return <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{m.text}</div>
   }
-  if (m.role === 'tool') return null // mostrado junto da chamada
+  if (m.role === 'tool') return null // shown next to the call
   return (
     <div className="flex gap-2">
       <Bot className="mt-1 size-4 shrink-0 text-muted-foreground" />
@@ -239,15 +240,15 @@ function MessageView({ m, results }: { m: ChatMessage; results: Map<string, Chat
   )
 }
 
-/** **negrito** e `código` (o suficiente para as respostas curtas do assistente). */
+/** **bold** and `code` (enough for the assistant's short replies). */
 function RichText({ text }: { text: string }) {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
   return <>{parts.map((p, i) => p.startsWith('**') ? <b key={i}>{p.slice(2, -2)}</b> : p.startsWith('`') ? <code key={i} className="rounded bg-muted px-1 text-[0.85em]">{p.slice(1, -1)}</code> : p)}</>
 }
 
 const TOOL_LABEL: Record<string, string> = {
-  run_pipeline: 'rodou', pipeline_params: 'consultou os parâmetros de', list_pipelines: 'listou os pipelines',
-  list_assets: 'buscou assets', view_asset: 'olhou', project_info: 'leu o estilo do projeto',
+  run_pipeline: tr('ran'), pipeline_params: tr('looked up the parameters of'), list_pipelines: tr('listed the pipelines'),
+  list_assets: tr('searched assets'), view_asset: tr('looked at'), project_info: tr('read the project style'),
 }
 
 function ToolCall({ call, result }: { call: { id: string; name: string; input: Record<string, unknown> }; result?: ChatMessage }) {
@@ -262,7 +263,7 @@ function ToolCall({ call, result }: { call: { id: string; name: string; input: R
         <Wrench className="size-3" />
         {TOOL_LABEL[call.name] ?? call.name} {target}
         {!result && <Loader2 className="size-3 animate-spin" />}
-        {result?.is_error && ' — falhou'}
+        {result?.is_error && tr(' — failed')}
       </button>
       {open && (
         <div className="space-y-1 pl-5">
@@ -281,7 +282,7 @@ function AssetCard({ a }: { a: ChatAsset }) {
   const mime = (a.preview ? a.preview_mime : a.primary_mime) ?? ''
   return (
     <div className="max-w-sm overflow-hidden rounded-lg border bg-card">
-      <Link to={`/p/${a.project}/a/${a.slug}/${a.version}`} className={cn('flex aspect-square max-h-72 w-full items-center justify-center', checker)} aria-label={`Abrir ${a.name}`}>
+      <Link to={`/p/${a.project}/a/${a.slug}/${a.version}`} className={cn('flex aspect-square max-h-72 w-full items-center justify-center', checker)} aria-label={tr('Open {name}', { name: a.name })}>
         {src && mime.startsWith('image/') && <img src={src} alt={a.name} className="max-h-full max-w-full object-contain" style={{ imageRendering: a.kind === 'sprite' ? 'pixelated' : 'auto' }} />}
         {src && mime.startsWith('video/') && <video src={src} className="max-h-full max-w-full" autoPlay loop muted playsInline />}
         {(!src || (!mime.startsWith('image/') && !mime.startsWith('video/'))) && <span className="text-xs text-muted-foreground">{a.kind}</span>}

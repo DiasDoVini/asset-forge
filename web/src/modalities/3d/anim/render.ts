@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"
+import { tr } from '@/core/i18n'
 
 export interface RenderOptions {
   clip: string
@@ -17,7 +18,7 @@ export interface RenderOptions {
 export async function renderSheet(url: string, o: RenderOptions): Promise<{ sheet: Blob; frames: number; columns: number }> {
   const gltf = await new GLTFLoader().loadAsync(url)
   const clip = gltf.animations.find((a) => a.name === o.clip)
-  if (!clip) throw new Error(`clip ${o.clip} não encontrado no GLB`)
+  if (!clip) throw new Error(tr('clip {clip} not found in the GLB', { clip: o.clip }))
   const scene = new THREE.Scene()
   scene.add(new THREE.AmbientLight(0xffffff, 0.5))
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8888a0, 1.1))

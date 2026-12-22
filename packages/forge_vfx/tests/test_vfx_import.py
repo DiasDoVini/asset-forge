@@ -7,7 +7,7 @@ from forge_core.project import Project
 from forge_vfx import modality, particle_presets, render
 
 gl_ok, _ = render.available()
-needs_gl = pytest.mark.skipif(not gl_ok, reason="sem OpenGL")
+needs_gl = pytest.mark.skipif(not gl_ok, reason="no OpenGL")
 
 
 @pytest.fixture(autouse=True)

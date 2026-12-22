@@ -1,4 +1,4 @@
-"""Utilitários de imagem (Pillow/numpy) usados pelos pipelines 2D."""
+"""Image utilities (Pillow/numpy) used by the 2D pipelines."""
 from __future__ import annotations
 
 import numpy as np
@@ -13,7 +13,7 @@ def has_alpha(img: Image.Image) -> bool:
 
 
 def flatten(img: Image.Image, bg: tuple[int, int, int] = (255, 255, 255)) -> Image.Image:
-    """RGBA -> RGB sobre fundo sólido (modelos de difusão ignoram alpha)."""
+    """RGBA -> RGB over a solid background (diffusion models ignore alpha)."""
     if img.mode == "RGB":
         return img
     rgba = img.convert("RGBA")
@@ -23,7 +23,7 @@ def flatten(img: Image.Image, bg: tuple[int, int, int] = (255, 255, 255)) -> Ima
 
 
 def apply_mask(img: Image.Image, mask: Image.Image, hard: bool = False, threshold: int = 128) -> Image.Image:
-    """Usa `mask` (branco = objeto) como canal alpha."""
+    """Uses `mask` (white = object) as the alpha channel."""
     m = mask.convert("L")
     if m.size != img.size:
         m = m.resize(img.size, Image.Resampling.BILINEAR)
@@ -35,7 +35,7 @@ def apply_mask(img: Image.Image, mask: Image.Image, hard: bool = False, threshol
 
 
 def trim(img: Image.Image, pad: int = 0) -> Image.Image:
-    """Recorta no bounding box do alpha (com margem)."""
+    """Crops to the alpha bounding box (with margin)."""
     if img.mode != "RGBA":
         return img
     bbox = img.split()[3].point(lambda v: 255 if v > 8 else 0).getbbox()
@@ -46,7 +46,7 @@ def trim(img: Image.Image, pad: int = 0) -> Image.Image:
 
 
 def composite_region(original: Image.Image, edited: Image.Image, mask: Image.Image, feather: int = 4) -> Image.Image:
-    """Mantém o original fora da máscara (branco = área editada)."""
+    """Keeps the original outside the mask (white = edited area)."""
     orig = original.convert("RGBA")
     ed = edited.convert("RGBA").resize(orig.size, Image.Resampling.LANCZOS)
     m = mask.convert("L").resize(orig.size, Image.Resampling.BILINEAR)
@@ -60,7 +60,7 @@ def resize_alpha(alpha: Image.Image, size: tuple[int, int]) -> Image.Image:
 
 
 def preview(img: Image.Image, min_side: int = 256) -> Image.Image:
-    """Versão ampliada (nearest) para sprites pequenos ficarem visíveis na UI."""
+    """Upscaled version (nearest) so small sprites are visible in the UI."""
     if max(img.size) >= min_side:
         return img
     k = max(1, min_side // max(img.size))

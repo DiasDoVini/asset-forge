@@ -1,4 +1,4 @@
-"""Modalidade VFX do Asset Forge."""
+"""VFX modality of Asset Forge."""
 from forge_core.pipeline import Modality
 
 from .exporters import EXPORTERS
@@ -9,7 +9,7 @@ from .refiners import REFINERS
 modality = Modality(
     name="vfx",
     title="VFX",
-    description="Shaders portáveis (Godot, Unity, XNA, GLSL) e sistemas de partículas com prévia, flipbook e exportação.",
+    description="Portable shaders (Godot, Unity, XNA, GLSL) and particle systems with preview, flipbook and export.",
     pipelines=PIPELINES,
     exporters=EXPORTERS,
     importers=IMPORTERS,

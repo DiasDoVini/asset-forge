@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils"
 
 import { Z_UP, extOf, formatLength, loadMesh, meshStats, project3d, type MeshStats } from "./mesh"
 import { LIGHTS, SWATCHES, ViewerLights, applyLook, useLook, type Look } from "./look"
+import { language, tr } from '@/core/i18n'
 
 export interface MeshViewerProps {
   url: string
@@ -72,7 +73,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
   return (
     <div className={cn("relative h-full min-h-[320px] w-full overflow-hidden rounded-lg bg-muted/40", className)}>
       {error ? (
-        <div className="flex h-full items-center justify-center p-6 text-sm text-destructive">Não foi possível abrir o modelo: {error}</div>
+        <div className="flex h-full items-center justify-center p-6 text-sm text-destructive">{tr('Could not open the model: {error}', { error })}</div>
       ) : (
         <Canvas shadows dpr={[1, 2]} camera={{ position: [2.5, 1.8, 3], fov: 40, near: 0.001, far: 1e6 }}>
           <ViewerLights look={look} stats={stats} />
@@ -87,7 +88,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
           )}
           {!obj && (
             <Html center>
-              <span className="text-xs text-muted-foreground">carregando…</span>
+              <span className="text-xs text-muted-foreground">{tr('loading…')}</span>
             </Html>
           )}
           <OrbitControls makeDefault autoRotate={autoRotate} autoRotateSpeed={1.5} />
@@ -95,19 +96,19 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
       )}
 
       <div className="absolute top-2 right-2 flex gap-1">
-        <Toggle on={wireframe} set={setWireframe} label="Wireframe"><Box /></Toggle>
-        <Toggle on={showGrid} set={setShowGrid} label="Grade"><Grid3x3 /></Toggle>
-        <Toggle on={showDims} set={setShowDims} label="Medidas"><Ruler /></Toggle>
-        {volume && <Toggle on={showVolume} set={setShowVolume} label="Volume da impressora"><Printer /></Toggle>}
-        <Toggle on={flipped} set={setFlipped} label="Virar (ver a face de baixo)"><FlipVertical2 /></Toggle>
-        <Toggle on={autoRotate} set={setAutoRotate} label="Girar"><Rotate3d /></Toggle>
-        <Toggle on={lookOpen} set={setLookOpen} label="Luz e cor da visualização"><Palette /></Toggle>
+        <Toggle on={wireframe} set={setWireframe} label={tr('Wireframe')}><Box /></Toggle>
+        <Toggle on={showGrid} set={setShowGrid} label={tr('Grid')}><Grid3x3 /></Toggle>
+        <Toggle on={showDims} set={setShowDims} label={tr('Dimensions')}><Ruler /></Toggle>
+        {volume && <Toggle on={showVolume} set={setShowVolume} label={tr('Printer volume')}><Printer /></Toggle>}
+        <Toggle on={flipped} set={setFlipped} label={tr('Flip (see the underside)')}><FlipVertical2 /></Toggle>
+        <Toggle on={autoRotate} set={setAutoRotate} label={tr('Rotate')}><Rotate3d /></Toggle>
+        <Toggle on={lookOpen} set={setLookOpen} label={tr('Lighting and color of the view')}><Palette /></Toggle>
       </div>
       {lookOpen && <LookPanel look={look} set={setLook} />}
 
       {stats && (
         <div className="absolute bottom-2 left-2 rounded-md bg-background/80 px-2 py-1 font-mono text-[11px] leading-tight text-muted-foreground backdrop-blur">
-          <div>{stats.triangles.toLocaleString()} tris · {stats.vertices.toLocaleString()} verts</div>
+          <div>{tr('{triangles} tris · {vertices} verts', { triangles: stats.triangles.toLocaleString(language()), vertices: stats.vertices.toLocaleString(language()) })}</div>
           <div>
             {formatLength(stats.size.x, units)} × {formatLength(stats.size.y, units)} × {formatLength(stats.size.z, units)}
           </div>
@@ -122,7 +123,7 @@ function LookPanel({ look, set }: { look: Look; set: (patch: Partial<Look>) => v
   return (
     <div className="absolute top-12 right-2 w-60 space-y-3 rounded-lg border bg-background/95 p-3 text-xs shadow-lg backdrop-blur">
       <div className="space-y-1.5">
-        <div className="font-medium">Cor de visualização</div>
+        <div className="font-medium">{tr('View color')}</div>
         <div className="flex flex-wrap items-center gap-1.5">
           {SWATCHES.map((s) => (
             <button key={s.color} type="button" title={s.label} aria-label={s.label} aria-pressed={look.color === s.color}
@@ -132,7 +133,7 @@ function LookPanel({ look, set }: { look: Look; set: (patch: Partial<Look>) => v
               {s.color === "auto" ? "A" : s.color === "original" ? "O" : ""}
             </button>
           ))}
-          <label title="Escolher cor" className={cn("relative size-6 cursor-pointer overflow-hidden rounded-full border", custom && "ring-2 ring-primary ring-offset-1 ring-offset-background")}
+          <label title={tr('Pick color')} className={cn("relative size-6 cursor-pointer overflow-hidden rounded-full border", custom && "ring-2 ring-primary ring-offset-1 ring-offset-background")}
             style={{ background: custom ? look.color : "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }}>
             <input type="color" className="absolute inset-0 cursor-pointer opacity-0" value={custom ? look.color : "#a8a29a"}
               onChange={(e) => set({ color: e.target.value as Look["color"] })} />
@@ -140,7 +141,7 @@ function LookPanel({ look, set }: { look: Look; set: (patch: Partial<Look>) => v
         </div>
       </div>
       <div className="space-y-1.5">
-        <div className="font-medium">Luz</div>
+        <div className="font-medium">{tr('Light')}</div>
         <div className="grid grid-cols-3 gap-1">
           {LIGHTS.map((l) => (
             <Button key={l.id} size="sm" variant={look.light === l.id ? "secondary" : "ghost"} className="h-7 text-xs" onClick={() => set({ light: l.id })}>
@@ -149,12 +150,12 @@ function LookPanel({ look, set }: { look: Look; set: (patch: Partial<Look>) => v
           ))}
         </div>
         <label className="flex items-center justify-between pt-1">
-          <span>Sombras</span>
+          <span>{tr('Shadows')}</span>
           <Switch checked={look.shadows} disabled={look.light === "flat"} onCheckedChange={(v: boolean) => set({ shadows: v })} />
         </label>
       </div>
       <div className="space-y-1.5">
-        <div className="flex justify-between font-medium"><span>Exposição</span><span className="font-mono text-muted-foreground">{look.exposure.toFixed(2)}</span></div>
+        <div className="flex justify-between font-medium"><span>{tr('Exposure')}</span><span className="font-mono text-muted-foreground">{look.exposure.toFixed(2)}</span></div>
         <Slider min={30} max={180} value={[Math.round(look.exposure * 100)]}
           onValueChange={(v) => set({ exposure: (Array.isArray(v) ? v[0] : (v as number)) / 100 })} />
       </div>

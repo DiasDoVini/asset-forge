@@ -1,16 +1,16 @@
-"""Pipelines de áudio.
+"""Audio pipelines.
 
-Bloco "audio" do project.yaml (todos opcionais):
+"audio" block of project.yaml (all optional):
     audio:
-      sound: "gritty dark fantasy, medieval"      # estilo sonoro anexado aos prompts de SFX
-      music: "orchestral, choir, low strings"     # estilo anexado aos prompts de música
-      sample_rate: 48000                          # taxa do arquivo final
-      sfx_lufs: -16                               # alvo de loudness (SFX / música)
+      sound: "gritty dark fantasy, medieval"      # sound style appended to SFX prompts
+      music: "orchestral, choir, low strings"     # style appended to music prompts
+      sample_rate: 48000                          # rate of the final file
+      sfx_lufs: -16                               # loudness target (SFX / music)
       music_lufs: -14
-      models: {sa3_sfx: ..., ace_unet: ...}       # sobrescreve graphs.DEFAULT_MODELS
+      models: {sa3_sfx: ..., ace_unet: ...}       # overrides graphs.DEFAULT_MODELS
 
-Cada versão grava: audio.wav (primary), waveform.png (preview), spectrogram.png (report) e,
-quando há variações, var_02.wav… (part). Estatísticas (duração, LUFS, pico) ficam em extra.audio.
+Each version writes: audio.wav (primary), waveform.png (preview), spectrogram.png (report) and,
+when there are variations, var_02.wav… (part). Statistics (duration, LUFS, peak) go in extra.audio.
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from forge_core.i18n import tr
 from forge_core import ComfyError, OutputFile, Pipeline, PipelineParams
 from forge_core.pipeline import Context
 from forge_core.runner import resolve_input
@@ -62,10 +63,10 @@ def _seed(seed: int | None) -> int:
 
 
 def _ensure_comfy(ctx: Context) -> None:
-    """ComfyUI configurado se ele enxergar os modelos; senão outra instância do Asset Forge no ar."""
+    """Configured ComfyUI if it sees the models; otherwise another running Asset Forge instance."""
     from forge_core.comfy_select import use_instance
 
-    use_instance(ctx, what="o áudio")
+    use_instance(ctx, what=tr("the audio"))
 
 
 def require_models(ctx: Context, files: list[str]) -> None:
@@ -76,15 +77,15 @@ def require_models(ctx: Context, files: list[str]) -> None:
             missing.append(f)
     if missing:
         urls = "; ".join(f"{m} → {graphs.MODEL_SOURCES[m][0]}/ ({graphs.MODEL_SOURCES[m][1]})" for m in missing if m in graphs.MODEL_SOURCES)
-        raise ComfyError(f"modelos de áudio ausentes no ComfyUI: {missing}. Baixe com "
-                         f"`python scripts/download_models.py audio` ou manualmente: {urls}")
+        raise ComfyError(tr("audio models missing in ComfyUI: {missing}. Download them with `python "
+                            "scripts/download_models.py audio` or manually: {urls}", missing=missing, urls=urls))
 
 
 def _audio_of(ctx: Context, ref: str | None = None) -> Audio:
     if ref is None:
         files = ctx.input_files("primary") or ctx.input_files()
         if not files:
-            raise ValueError("asset de entrada sem arquivo")
+            raise ValueError(tr("input asset has no file"))
         return dsp.load(files[0])
     av, path = resolve_input(ctx.project, ref)
     if av is not None:
@@ -110,14 +111,14 @@ def _run_audio(ctx: Context, graph: graphs.Graph, node: str, label: str, span=(0
             p.write_bytes(ctx.comfy.download(o.filename, o.subfolder, o.type))
             res.append(dsp.load(p))
     if not res:
-        raise ComfyError("o workflow não produziu áudio")
-    ctx.progress(b, "pós-processando")
+        raise ComfyError(tr("the workflow produced no audio"))
+    ctx.progress(b, tr("post-processing"))
     return res
 
 
 def finish(ctx: Context, takes: list[Audio], *, kind: str, extra: dict[str, Any] | None = None,
            sample_rate: int | None = None) -> list[OutputFile]:
-    """Grava a(s) tomada(s): a 1ª é o primary; as demais viram variações (part)."""
+    """Writes the take(s): the 1st is the primary; the others become variations (part)."""
     d = ctx.version_dir
     sr = sample_rate or int(ctx.style().get("sample_rate") or 0) or None
     files: list[OutputFile] = []
@@ -154,31 +155,31 @@ def _post(a: Audio, *, trim: bool, fade_out_ms: float, lufs: float | None, mono:
 
 
 class _PostParams(PipelineParams):
-    seed: int | None = Field(None, description="semente (vazio = aleatória)")
-    normalize: bool = Field(True, description="normalizar loudness (alvo do projeto: audio.sfx_lufs / music_lufs)")
-    mono: bool | None = Field(None, description="mono (vazio = mono para SFX curtos, estéreo para o resto)")
+    seed: int | None = Field(None, description="seed (empty = random)")
+    normalize: bool = Field(True, description="normalize loudness (project target: audio.sfx_lufs / music_lufs)")
+    mono: bool | None = Field(None, description="mono (empty = mono for short SFX, stereo for the rest)")
 
 
 # ---------------------------------------------------------------- Text → SFX
 
 class SfxParams(_PostParams):
-    prompt: str = Field(..., description='o som, em inglês de preferência: "heavy wooden door creaking open slowly"')
-    sound_type: SfxType = Field("sfx", description="tipo do som (ajusta o prompt e o pós-processamento)")
-    duration: float = Field(2.0, ge=0.3, le=120.0, description="segundos")
-    variations: int = Field(1, ge=1, le=8, description="tomadas diferentes do mesmo som (ficam como variações)")
-    quality: Literal["fast", "high"] = Field("fast", description="fast = Stable Audio 3 small SFX; high = medium (mais lento)")
-    loop: bool | None = Field(None, description="fechar em loop sem emenda (vazio = sim para ambience)")
-    trim_silence: bool = Field(True, description="cortar silêncio do início/fim (não se aplica a loops)")
+    prompt: str = Field(..., description="the sound, preferably in English: \"heavy wooden door creaking open slowly\"")
+    sound_type: SfxType = Field("sfx", description="sound type (adjusts the prompt and post-processing)")
+    duration: float = Field(2.0, ge=0.3, le=120.0, description="seconds")
+    variations: int = Field(1, ge=1, le=8, description="different takes of the same sound (kept as variations)")
+    quality: Literal["fast", "high"] = Field("fast", description="fast = Stable Audio 3 small SFX; high = medium (slower)")
+    loop: bool | None = Field(None, description="close as a seamless loop (empty = yes for ambience)")
+    trim_silence: bool = Field(True, description="trim silence at the start/end (does not apply to loops)")
     fade_out_ms: float = Field(30.0, ge=0, le=5000)
-    use_style: bool = Field(True, description="anexar o estilo sonoro do projeto (audio.sound)")
+    use_style: bool = Field(True, description="attach the project's sound style (audio.sound)")
     steps: int = Field(8, ge=1, le=100)
 
 
 class TextToSfx(Pipeline):
     id = "audio.sfx"
     title = "Text → SFX"
-    description = ("Efeito sonoro a partir de texto (Stable Audio 3): impactos, passos, magias, UI, criaturas, "
-                   "explosões, ambiências em loop. Gera várias variações de uma vez.")
+    description = ("Sound effect from text (Stable Audio 3): impacts, footsteps, spells, UI, creatures, explosions, "
+                   "looping ambiences. Generates several variations at once.")
     resources = {"gpu"}
     kind = "sfx"
     Params = SfxParams
@@ -196,11 +197,11 @@ class TextToSfx(Pipeline):
         _ensure_comfy(ctx)
         require_models(ctx, [models[key], models["sa3_clip"]])
         ctx.log(f"prompt: {full}")
-        # gera um pouco mais longo para o corte de silêncio / crossfade do loop
+        # generates a bit longer for the silence trim / loop crossfade
         gen_seconds = p.duration + (0.5 if loop else 0.25)
         g, node = graphs.stable_audio(full, NEGATIVE, gen_seconds, seed, models=models, model_key=key,
                                       steps=p.steps, batch=p.variations)
-        takes = _run_audio(ctx, g, node, "gerando som")
+        takes = _run_audio(ctx, g, node, tr("generating sound"))
         mono = p.mono if p.mono is not None else (p.duration <= 4 and p.sound_type != "ambience")
         lufs = float(style.get("sfx_lufs", -16)) if p.normalize else None
         takes = [_post(t, trim=p.trim_silence and not loop, fade_out_ms=p.fade_out_ms, lufs=lufs, mono=mono, loop=loop)
@@ -215,23 +216,23 @@ class TextToSfx(Pipeline):
 # ---------------------------------------------------------------- Text → Music
 
 class MusicParams(_PostParams):
-    prompt: str = Field(..., description='estilo/gênero/instrumentos/clima: "epic orchestral battle theme, taiko drums, brass"')
-    lyrics: str = Field("", description='letra com tags [verse]/[chorus]; vazio = instrumental')
-    duration: float = Field(60.0, ge=5.0, le=300.0, description="segundos")
-    bpm: int | None = Field(None, ge=40, le=240, description="vazio = 120 (ou o que o prompt sugerir)")
-    key: str | None = Field(None, description='tonalidade, ex. "D minor" (vazio = escolhida pela seed)')
+    prompt: str = Field(..., description="style/genre/instruments/mood: \"epic orchestral battle theme, taiko drums, brass\"")
+    lyrics: str = Field("", description="lyrics with [verse]/[chorus] tags; empty = instrumental")
+    duration: float = Field(60.0, ge=5.0, le=300.0, description="seconds")
+    bpm: int | None = Field(None, ge=40, le=240, description="empty = 120 (or whatever the prompt suggests)")
+    key: str | None = Field(None, description="key, e.g. \"D minor\" (empty = chosen by the seed)")
     time_signature: Literal["2", "3", "4", "6"] = "4"
-    language: str = Field("en", description="idioma da letra (en, pt, es, ja...)")
-    loop: bool = Field(False, description="cortar em compassos inteiros e fechar em loop para música de fundo")
-    use_style: bool = Field(True, description="anexar o estilo musical do projeto (audio.music)")
+    language: str = Field("en", description="language of the lyrics (en, pt, es, ja...)")
+    loop: bool = Field(False, description="cut to whole bars and close as a loop for background music")
+    use_style: bool = Field(True, description="attach the project's music style (audio.music)")
     steps: int = Field(8, ge=1, le=100)
 
 
 class TextToMusic(Pipeline):
     id = "audio.music"
-    title = "Text → Música"
-    description = ("Música a partir de texto (ACE-Step 1.5): trilhas, temas de batalha, menus, jingles; "
-                   "instrumental ou com letra; opção de loop em compassos inteiros.")
+    title = "Text → music"
+    description = ("Music from text (ACE-Step 1.5): soundtracks, battle themes, menus, jingles; instrumental or with "
+                   "lyrics; option to loop on whole bars.")
     resources = {"gpu"}
     kind = "music"
     Params = MusicParams
@@ -252,7 +253,7 @@ class TextToMusic(Pipeline):
         ctx.log(f"tags: {tags} | {bpm} bpm, {key}, {p.time_signature}/4")
         g, node = graphs.ace_step15(tags, lyrics, p.duration + extra_s, seed, models=models, bpm=bpm, key=key,
                                     time_signature=p.time_signature, language=p.language, steps=p.steps)
-        a = _run_audio(ctx, g, node, "compondo")[0]
+        a = _run_audio(ctx, g, node, tr("composing"))[0]
         if p.mono:
             a = dsp.to_mono(a)
         if p.loop:
@@ -271,21 +272,21 @@ class TextToMusic(Pipeline):
 
 class RetroParams(PipelineParams):
     preset: Literal["coin", "laser", "explosion", "powerup", "hit", "jump", "blip", "click", "magic", "step", "random"] = "coin"
-    seed: int | None = Field(None, description="cada seed gera um som diferente do preset")
-    variations: int = Field(1, ge=1, le=16, description="variações leves do mesmo som (ótimo para passos/tiros)")
-    mutation: float = Field(0.3, ge=0.0, le=1.0, description="quanto as variações diferem entre si")
-    length: float = Field(1.0, ge=0.25, le=4.0, description="multiplica a duração do envelope")
-    params: dict[str, Any] = Field(default_factory=dict, description="sobrescreve parâmetros sfxr (wave, start_freq, slide, decay...)")
+    seed: int | None = Field(None, description="each seed generates a different sound from the preset")
+    variations: int = Field(1, ge=1, le=16, description="light variations of the same sound (great for footsteps/shots)")
+    mutation: float = Field(0.3, ge=0.0, le=1.0, description="how much the variations differ from each other")
+    length: float = Field(1.0, ge=0.25, le=4.0, description="multiplies the envelope duration")
+    params: dict[str, Any] = Field(default_factory=dict, description="overrides sfxr parameters (wave, start_freq, slide, decay...)")
     sample_rate: Literal[22050, 44100, 48000] = 44100
-    bits: Literal[8, 16] = Field(16, description="8 = mais crocante, estilo console antigo")
-    gain_db: float = Field(-1.0, ge=-30, le=0, description="pico final (dBFS)")
+    bits: Literal[8, 16] = Field(16, description="8 = crunchier, old console style")
+    gain_db: float = Field(-1.0, ge=-30, le=0, description="final peak (dBFS)")
 
 
 class RetroSfx(Pipeline):
     id = "audio.retro"
-    title = "Som retrô (sfxr)"
-    description = ("Efeitos 8/16-bit procedurais estilo sfxr: moeda, laser, explosão, power-up, dano, pulo, blip. "
-                   "Roda em CPU, instantâneo, sem modelos. Parâmetros editáveis para ajuste fino.")
+    title = "Retro sound (sfxr)"
+    description = ("Procedural 8/16-bit sfxr-style effects: coin, laser, explosion, power-up, hit, jump, blip. Runs "
+                   "on CPU, instant, no models. Editable parameters for fine tuning.")
     resources = {"cpu"}
     kind = "sfx"
     Params = RetroParams
@@ -305,18 +306,18 @@ class RetroSfx(Pipeline):
             if p.bits == 8:
                 a = dsp.bitcrush(a, 8)
             takes.append(dsp.fade(dsp.normalize_peak(a, p.gain_db), 0.0, 4.0))
-            ctx.progress((i + 1) / p.variations, "sintetizando")
+            ctx.progress((i + 1) / p.variations, tr("synthesizing"))
         ctx.meta.update(seed=seed, prompt=None)
         return finish(ctx, takes, kind="sfx", sample_rate=p.sample_rate,
                       extra={"preset": p.preset, "sfxr": base.to_dict(), "length": p.length, "bits": p.bits})
 
 
-# ---------------------------------------------------------------- Variação (áudio → áudio)
+# ---------------------------------------------------------------- Variation (audio → audio)
 
 class VariationParams(PipelineParams):
-    prompt: str = Field("", description="como o resultado deve soar (vazio = mesmo prompt do original)")
-    strength: float = Field(0.5, ge=0.05, le=0.95, description="0.2 = parecido; 0.8 = bem diferente")
-    engine: Literal["auto", "sfx", "music"] = Field("auto", description="auto: música → ACE-Step, resto → Stable Audio")
+    prompt: str = Field("", description="how the result should sound (empty = same prompt as the original)")
+    strength: float = Field(0.5, ge=0.05, le=0.95, description="0.2 = similar; 0.8 = very different")
+    engine: Literal["auto", "sfx", "music"] = Field("auto", description="auto: music → ACE-Step, the rest → Stable Audio")
     variations: int = Field(1, ge=1, le=8)
     seed: int | None = None
     normalize: bool = True
@@ -324,9 +325,9 @@ class VariationParams(PipelineParams):
 
 class AudioVariation(Pipeline):
     id = "audio.variation"
-    title = "Variação / restyle de áudio"
-    description = ("Gera variações de um som ou música existente (áudio → áudio), mantendo ritmo e forma; "
-                   "com prompt muda timbre/estilo (ex.: 'same footstep but on snow').")
+    title = "Audio variation / restyle"
+    description = ("Generates variations of an existing sound or music (audio → audio), keeping rhythm and shape; "
+                   "with a prompt changes timbre/style (e.g. 'same footstep but on snow').")
     resources = {"gpu"}
     requires_input = True
     Params = VariationParams
@@ -352,12 +353,12 @@ class AudioVariation(Pipeline):
                                             seed + i, models=models, bpm=int(ex.get("bpm") or 120),
                                             key=ex.get("key") or "C major", source_audio=_upload_audio(ctx, src),
                                             denoise=p.strength)
-                takes += _run_audio(ctx, g, node, f"variação {i + 1}")
+                takes += _run_audio(ctx, g, node, tr("variation {i}", i=i + 1))
         else:
             require_models(ctx, [models["sa3_sfx"], models["sa3_clip"]])
             g, node = graphs.stable_audio(prompt or "sound effect", NEGATIVE, src.duration, seed, models=models,
                                           batch=p.variations, source_audio=_upload_audio(ctx, src), denoise=p.strength)
-            takes = _run_audio(ctx, g, node, "gerando variações")
+            takes = _run_audio(ctx, g, node, tr("generating variations"))
         takes = [dsp.match(src, t) for t in takes]
         takes = [dsp.trim(t, 0, min(t.duration, src.duration)) for t in takes]
         if p.normalize:
@@ -368,10 +369,10 @@ class AudioVariation(Pipeline):
                       extra={"strength": p.strength, "engine": "ace-step" if is_music else "stable-audio"})
 
 
-# ---------------------------------------------------------------- Edição
+# ---------------------------------------------------------------- Editing
 
 class Op(BaseModel):
-    """Operação de edição. Campos usados dependem de `op`."""
+    """Edit operation. The fields used depend on `op`."""
 
     model_config = ConfigDict(extra="allow")
     op: Literal["trim", "cut", "silence_trim", "fade", "gain", "normalize", "loudness", "reverse", "speed", "pitch",
@@ -449,37 +450,37 @@ def apply_op(a: Audio, op: dict[str, Any], variations: list[Path] | None = None)
         if idx <= 1:
             return a
         if not variations or idx - 2 >= len(variations):
-            raise ValueError(f"variação {idx} não existe")
+            raise ValueError(tr("variation {idx} does not exist", idx=idx))
         return dsp.load(variations[idx - 2])
-    raise ValueError(f"operação desconhecida: {o}")
+    raise ValueError(tr("unknown operation: {o}", o=o))
 
 
 class EditParams(PipelineParams):
-    ops: list[Op] = Field(default_factory=list, description="operações em ordem (avançado): " + OPS_HELP)
-    trim_start: float | None = Field(None, ge=0, description="segundos")
-    trim_end: float | None = Field(None, ge=0, description="segundos (fim do trecho mantido)")
+    ops: list[Op] = Field(default_factory=list, description="operations in order (advanced): " + OPS_HELP)
+    trim_start: float | None = Field(None, ge=0, description="seconds")
+    trim_end: float | None = Field(None, ge=0, description="seconds (end of the kept section)")
     trim_silence: bool = False
-    pitch_semitones: float = Field(0.0, ge=-24, le=24, description="altura sem mudar a duração")
-    speed: float = Field(1.0, ge=0.25, le=4.0, description="velocidade + altura juntos (varispeed)")
+    pitch_semitones: float = Field(0.0, ge=-24, le=24, description="pitch without changing the duration")
+    speed: float = Field(1.0, ge=0.25, le=4.0, description="speed + pitch together (varispeed)")
     lowpass_hz: float | None = Field(None, ge=50, le=22000)
     highpass_hz: float | None = Field(None, ge=10, le=20000)
-    reverb: float = Field(0.0, ge=0, le=1, description="quantidade de reverb (0 = nenhum)")
-    room: float = Field(0.5, ge=0, le=1, description="tamanho da sala do reverb")
-    echo_ms: float | None = Field(None, ge=20, le=2000, description="delay do eco (vazio = sem eco)")
+    reverb: float = Field(0.0, ge=0, le=1, description="amount of reverb (0 = none)")
+    room: float = Field(0.5, ge=0, le=1, description="reverb room size")
+    echo_ms: float | None = Field(None, ge=20, le=2000, description="echo delay (empty = no echo)")
     distortion: float = Field(0.0, ge=0, le=1)
-    bitcrush_bits: int | None = Field(None, ge=2, le=16, description="som retrô: 8 bits, 4 bits...")
+    bitcrush_bits: int | None = Field(None, ge=2, le=16, description="retro sound: 8 bits, 4 bits...")
     reverse: bool = False
     fade_in_ms: float = Field(0.0, ge=0, le=20000)
     fade_out_ms: float = Field(0.0, ge=0, le=20000)
-    make_loop: bool = Field(False, description="fechar em loop (crossfade fim → início)")
+    make_loop: bool = Field(False, description="close as a loop (crossfade end → start)")
     loop_crossfade_ms: float = Field(250.0, ge=5, le=5000)
     normalize: Literal["none", "peak", "loudness"] = "none"
-    target: float = Field(-16.0, ge=-40, le=0, description="alvo: dBFS de pico ou LUFS")
+    target: float = Field(-16.0, ge=-40, le=0, description="target: peak dBFS or LUFS")
     channels: Literal["keep", "mono", "stereo"] = "keep"
 
 
 def edit_ops(p: EditParams) -> list[dict[str, Any]]:
-    """Converte os campos simples em operações (na ordem que soa natural) depois de `ops`."""
+    """Converts the simple fields into operations (in the order that sounds natural) after `ops`."""
     ops = [o.model_dump() for o in p.ops]
     if p.trim_start is not None or p.trim_end is not None:
         ops.append({"op": "trim", "start": p.trim_start or 0.0, "end": p.trim_end})
@@ -518,9 +519,9 @@ def edit_ops(p: EditParams) -> list[dict[str, Any]]:
 
 class AudioEdit(Pipeline):
     id = "audio.edit"
-    title = "Editar áudio"
-    description = ("Corta, faz fade, normaliza, muda altura/velocidade, filtra, reverb, eco, distorção, bitcrush, "
-                   "inverte e fecha loops. Grava nova versão (CPU, instantâneo).")
+    title = "Edit audio"
+    description = ("Trims, fades, normalizes, changes pitch/speed, filters, reverb, echo, distortion, bitcrush, "
+                   "reverses and closes loops. Writes a new version (CPU, instant).")
     resources = {"cpu"}
     requires_input = True
     same_asset = True
@@ -530,7 +531,7 @@ class AudioEdit(Pipeline):
         a = _audio_of(ctx)
         ops = edit_ops(p)
         if not ops:
-            raise ValueError("nenhuma edição pedida")
+            raise ValueError(tr("no edit requested"))
         variations = ctx.input_files("part")
         for i, op in enumerate(ops):
             ctx.check_cancelled()
@@ -544,18 +545,18 @@ class AudioEdit(Pipeline):
         return finish(ctx, [a], kind=inp.kind if inp else "audio", sample_rate=a.sr, extra=extra)
 
 
-# ---------------------------------------------------------------- Mixagem em camadas
+# ---------------------------------------------------------------- Layered mixing
 
 class Layer(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    asset: str = Field(..., description="slug, slug@v003 ou arquivo")
-    offset: float = Field(0.0, ge=0, description="segundos a partir do início")
+    asset: str = Field(..., description="slug, slug@v003 or file")
+    offset: float = Field(0.0, ge=0, description="seconds from the start")
     gain_db: float = Field(0.0, ge=-60, le=24)
     pan: float = Field(0.0, ge=-1, le=1)
 
 
 class MixParams(PipelineParams):
-    layers: list[Layer] = Field(..., min_length=1, description="camadas somadas sobre o asset de entrada (ou sobre silêncio)")
+    layers: list[Layer] = Field(..., min_length=1, description="layers added on top of the input asset (or on silence)")
     base_gain_db: float = Field(0.0, ge=-60, le=24)
     normalize: Literal["none", "peak", "loudness"] = "peak"
     target: float = Field(-1.0, ge=-40, le=0)
@@ -563,9 +564,9 @@ class MixParams(PipelineParams):
 
 class AudioMix(Pipeline):
     id = "audio.mix"
-    title = "Mixar camadas"
-    description = ("Combina vários sons num só (ex.: impacto + whoosh + debris = golpe completo; sequências com "
-                   "offset). A entrada é a camada base (opcional).")
+    title = "Mix layers"
+    description = ("Combines several sounds into one (e.g. impact + whoosh + debris = full hit; sequences with "
+                   "offset). The input is the base layer (optional).")
     resources = {"cpu"}
     accepts_input = True
     Params = MixParams
@@ -580,7 +581,7 @@ class AudioMix(Pipeline):
             first = _audio_of(ctx, p.layers[0].asset)
             base = dsp.silence(0.01, first.sr, 2)
         for i, ly in enumerate(p.layers):
-            ctx.progress(i / len(p.layers), f"camada {i + 1}")
+            ctx.progress(i / len(p.layers), tr("layer {i}", i=i + 1))
             base = dsp.mix(base, _audio_of(ctx, ly.asset), ly.offset, ly.gain_db, ly.pan)
         if p.normalize == "peak":
             base = dsp.normalize_peak(base, p.target)

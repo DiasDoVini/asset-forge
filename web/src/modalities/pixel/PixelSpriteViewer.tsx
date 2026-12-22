@@ -1,4 +1,4 @@
-// Viewer do sprite.png (tamanho exato) ampliado, com overlay da spec (área segura e pivô) e grade.
+// Viewer for sprite.png (exact size) magnified, with spec overlay (safe area and pivot) and grid.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Crosshair, Grid3x3, Minus, Plus, Scan } from 'lucide-react'
 import type { PixelSpec } from '@/core/api'
@@ -6,6 +6,7 @@ import type { ViewerProps } from '@/core/registry'
 import { Button } from '@/components/ui/button'
 import { drawBorder, drawChecker, drawGridLines, drawImageSource, drawSpecOverlay, SLOT_DARK, SLOT_LIGHT } from './draw'
 import { cn } from '@/lib/utils'
+import { tr } from '@/core/i18n'
 
 export function PixelSpriteViewer({ url, asset }: ViewerProps) {
   const wrap = useRef<HTMLDivElement>(null)
@@ -67,15 +68,15 @@ export function PixelSpriteViewer({ url, asset }: ViewerProps) {
         )}
       </div>
       <div className="flex items-center gap-1 border-t px-2 py-1 text-xs text-muted-foreground">
-        {img && <span>{W}×{H}px</span>}
-        {spec && <span className="ml-2 font-mono">{spec.name} · pivô ({spec.pivot.join(', ')})</span>}
+        {img && <span>{tr('{W}×{H}px', { W, H })}</span>}
+        {spec && <span className="ml-2 font-mono">{tr('{name} · pivot ({pivot})', { name: spec.name, pivot: spec.pivot.join(', ') })}</span>}
         <div className="ml-auto flex items-center gap-1">
-          <Button size="icon-xs" variant={grid ? 'secondary' : 'ghost'} onClick={() => setGrid(!grid)} title="Grade"><Grid3x3 /></Button>
-          <Button size="icon-xs" variant={overlay ? 'secondary' : 'ghost'} onClick={() => setOverlay(!overlay)} title="Pivô e área segura" disabled={!spec}><Crosshair /></Button>
+          <Button size="icon-xs" variant={grid ? 'secondary' : 'ghost'} onClick={() => setGrid(!grid)} title={tr('Grid')}><Grid3x3 /></Button>
+          <Button size="icon-xs" variant={overlay ? 'secondary' : 'ghost'} onClick={() => setOverlay(!overlay)} title={tr('Pivot and safe area')} disabled={!spec}><Crosshair /></Button>
           <span className={cn('w-8 text-center tabular-nums')}>{z}x</span>
           <Button size="icon-xs" variant="ghost" onClick={() => setZoom(Math.max(1, z - 1))}><Minus /></Button>
           <Button size="icon-xs" variant="ghost" onClick={() => setZoom(Math.min(40, z + 1))}><Plus /></Button>
-          <Button size="icon-xs" variant="ghost" onClick={() => setZoom(null)} title="Ajustar"><Scan /></Button>
+          <Button size="icon-xs" variant="ghost" onClick={() => setZoom(null)} title={tr('Fit')}><Scan /></Button>
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
-// Camadas de tilemap e tilesets (como no Aseprite 1.3): o cel guarda uma grade de índices; a imagem é renderizada a
-// partir do tileset. Pintar pixels numa camada de tilemap edita os tiles (modo "manual": o tile muda em todo lugar;
-// modo "auto": cria/reaproveita tiles, sem afetar as outras cópias). Tudo puro.
+// Tilemap layers and tilesets (as in Aseprite 1.3): the cel holds a grid of indices; the image is rendered from
+// the tileset. Painting pixels on a tilemap layer edits the tiles ("manual" mode: the tile changes everywhere;
+// "auto" mode: creates/reuses tiles, without affecting the other copies). All pure.
 import { celKey, newCelImage, type CelImage, type Layer, type SpriteDoc, type Tilemap, type Tileset } from './doc'
 
 export type PixelMode = 'auto' | 'manual'
@@ -16,7 +16,7 @@ export function emptyTilemap(W: number, H: number, ts: Tileset): Tilemap {
   return { cols, rows, tiles: new Uint32Array(cols * rows) }
 }
 
-/** Imagem RGBA (W×H) dos tiles. Índices fora do tileset são tratados como vazio. */
+/** RGBA image (W×H) of the tiles. Indices outside the tileset are treated as empty. */
 export function renderTilemap(ts: Tileset, tm: Tilemap, W: number, H: number): Uint8ClampedArray {
   const out = new Uint8ClampedArray(W * H * 4)
   for (let r = 0; r < tm.rows; r++)
@@ -36,7 +36,7 @@ export function renderTilemap(ts: Tileset, tm: Tilemap, W: number, H: number): U
   return out
 }
 
-/** Recorta o tile (c, r) de uma imagem W×H (o que passa da borda fica transparente). */
+/** Slices tile (c, r) out of a W×H image (whatever goes past the edge is transparent). */
 export function cutTile(data: Uint8ClampedArray, W: number, H: number, tw: number, th: number, c: number, r: number): Uint8ClampedArray {
   const out = new Uint8ClampedArray(tw * th * 4)
   for (let y = 0; y < th; y++) {
@@ -62,7 +62,7 @@ const same = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
   return true
 }
 
-/** Hash simples de um tile (para achar tiles iguais rápido). */
+/** Simple hash of a tile (to find identical tiles quickly). */
 function tileKey(t: Uint8ClampedArray): string {
   let h1 = 2166136261, h2 = 0
   for (let i = 0; i < t.length; i += 4) {
@@ -74,7 +74,7 @@ function tileKey(t: Uint8ClampedArray): string {
   return `${h1 >>> 0}:${h2}`
 }
 
-/** Índice de um tile igual no tileset (ou -1). */
+/** Index of an identical tile in the tileset (or -1). */
 function findTile(ts: Tileset, t: Uint8ClampedArray, index?: Map<string, number[]>): number {
   if (empty(t)) return 0
   const cands = index ? index.get(tileKey(t)) ?? [] : ts.tiles.map((_, i) => i)
@@ -94,7 +94,7 @@ function buildIndex(ts: Tileset): Map<string, number[]> {
 
 export const tilesetOf = (doc: SpriteDoc, layer: Layer) => doc.tilesets.find((t) => t.id === layer.tileset)
 
-/** Troca um tileset e re-renderiza todos os cels de tilemap que o usam. */
+/** Replaces a tileset and re-renders all tilemap cels that use it. */
 export function replaceTileset(doc: SpriteDoc, ts: Tileset): SpriteDoc {
   const tilesets = doc.tilesets.map((t) => (t.id === ts.id ? ts : t))
   const layers = new Set(doc.layers.filter((l) => l.kind === 'tilemap' && l.tileset === ts.id).map((l) => l.id))
@@ -108,7 +108,7 @@ export function replaceTileset(doc: SpriteDoc, ts: Tileset): SpriteDoc {
   return { ...doc, tilesets, cels }
 }
 
-/** Grava a grade de tiles de um cel (e a imagem renderizada). */
+/** Writes a cel's tile grid (and the rendered image). */
 export function setTilemap(doc: SpriteDoc, layerId: number, frame: number, tm: Tilemap): SpriteDoc {
   const layer = doc.layers.find((l) => l.id === layerId)
   const ts = layer && tilesetOf(doc, layer)
@@ -117,7 +117,7 @@ export function setTilemap(doc: SpriteDoc, layerId: number, frame: number, tm: T
   const img: CelImage = { ...newCelImage(doc.w, doc.h, renderTilemap(ts, tm, doc.w, doc.h)), tilemap: tm }
   const cels = { ...doc.cels }
   if (old) {
-    for (const [k, c] of Object.entries(doc.cels)) if (c === old) cels[k] = img // cels ligados
+    for (const [k, c] of Object.entries(doc.cels)) if (c === old) cels[k] = img // linked cels
   } else cels[celKey(layerId, frame)] = img
   return { ...doc, cels }
 }
@@ -129,8 +129,8 @@ export function getTilemap(doc: SpriteDoc, layer: Layer, frame: number): Tilemap
 }
 
 /**
- * Leva uma pintura em pixels (a imagem nova do cel inteiro) para a camada de tilemap.
- * manual: o tile editado muda em todas as cópias; auto: cada célula alterada recebe um tile igual existente ou um novo.
+ * Brings a pixel painting (the cel's whole new image) onto the tilemap layer.
+ * manual: the edited tile changes in all copies; auto: each changed cell gets an existing identical tile or a new one.
  */
 export function applyPixels(doc: SpriteDoc, layerId: number, frame: number, data: Uint8ClampedArray, mode: PixelMode): SpriteDoc {
   const layer = doc.layers.find((l) => l.id === layerId)
@@ -168,7 +168,7 @@ export function applyPixels(doc: SpriteDoc, layerId: number, frame: number, data
   return setTilemap(d, layerId, frame, tm)
 }
 
-/** Balde de tiles: troca a região contígua (4 vizinhos) de mesmo índice. */
+/** Tile paint bucket: replaces the contiguous region (4 neighbors) with the same index. */
 export function fillTiles(tm: Tilemap, c: number, r: number, tile: number): Tilemap {
   if (c < 0 || r < 0 || c >= tm.cols || r >= tm.rows) return tm
   const target = tm.tiles[r * tm.cols + c]
@@ -189,7 +189,7 @@ export function fillTiles(tm: Tilemap, c: number, r: number, tile: number): Tile
   return { ...tm, tiles: out }
 }
 
-/** Nova camada de tilemap (com tileset novo ou um existente), logo acima de `above`. */
+/** New tilemap layer (with a new tileset or an existing one), right above `above`. */
 export function addTilemapLayer(doc: SpriteDoc, above: number | null, tw: number, th: number, tilesetId?: number): { doc: SpriteDoc; id: number } {
   let tsId = tilesetId
   let tilesets = doc.tilesets
@@ -206,7 +206,7 @@ export function addTilemapLayer(doc: SpriteDoc, above: number | null, tw: number
   return { doc: { ...doc, layers, tilesets, nextId: id + 1 }, id }
 }
 
-/** Converte uma camada de imagem em tilemap: recorta todos os quadros em tiles, reaproveitando os iguais. */
+/** Converts an image layer into a tilemap: slices all frames into tiles, reusing identical ones. */
 export function convertToTilemap(doc: SpriteDoc, layerId: number, tw: number, th: number): SpriteDoc {
   const layer = doc.layers.find((l) => l.id === layerId)
   if (!layer || layer.kind !== 'image') return doc
@@ -244,7 +244,7 @@ export function convertToTilemap(doc: SpriteDoc, layerId: number, tw: number, th
   return { ...doc, layers, cels, tilesets: [...doc.tilesets, ts] }
 }
 
-/** Camada de tilemap → imagem comum (os pixels ficam; a grade é descartada). */
+/** Tilemap layer → regular image (the pixels stay; the grid is discarded). */
 export function convertToImage(doc: SpriteDoc, layerId: number): SpriteDoc {
   const cels = { ...doc.cels }
   const done = new Map<CelImage, CelImage>()
@@ -257,7 +257,7 @@ export function convertToImage(doc: SpriteDoc, layerId: number): SpriteDoc {
   return { ...doc, layers, cels }
 }
 
-/** Remove do tileset os tiles que nenhum cel usa (renumerando as grades). */
+/** Removes from the tileset the tiles no cel uses (renumbering the grids). */
 export function pruneTileset(doc: SpriteDoc, tsId: number): SpriteDoc {
   const ts = doc.tilesets.find((t) => t.id === tsId)
   if (!ts) return doc

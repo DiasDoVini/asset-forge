@@ -1,4 +1,4 @@
-// "Detalhar": mark a region of a generated mesh (brush, volumes or a text description) and regenerate it with
+// "Detail": mark a region of a generated mesh (brush, volumes or a text description) and regenerate it with
 // more detail (3d.refine_region).
 import { OrbitControls } from "@react-three/drei"
 import { Canvas, type ThreeEvent } from "@react-three/fiber"
@@ -20,6 +20,7 @@ import { runJob, splitRef } from "../editor/jobs"
 import { PrimitivePreview, type GizmoMode } from "../editor/Previews"
 import type { PrimitiveTool, Quat, Vec3 } from "../editor/ops"
 import { StudioEnvironment } from "../environment"
+import { tr } from '@/core/i18n'
 
 type Tool = "brush" | "erase" | "volume" | "text"
 
@@ -109,11 +110,11 @@ export function RefineEditor({ asset, project }: PanelProps) {
       } : {}),
       ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
     }
-    setBusy("Enviando…")
+    setBusy(tr('Sending…'))
     try {
       const ref = await runJob(project.slug, "3d.refine_region", { input_asset: asset.ref, region, octree_resolution: octree },
-        (job) => setBusy(`${job.message ?? "Processando"} ${Math.round((job.progress ?? 0) * 100)}%`))
-      toast.success(`Região detalhada: ${ref}`)
+        (job) => setBusy(`${job.message ?? tr('Processing')} ${Math.round((job.progress ?? 0) * 100)}%`))
+      toast.success(tr('Region detailed: {ref}', { ref }))
       const { slug, version } = splitRef(ref)
       await qc.invalidateQueries({ queryKey: ["versions", project.slug, slug] })
       nav(`/p/${project.slug}/a/${slug}/${version}`)
@@ -124,7 +125,7 @@ export function RefineEditor({ asset, project }: PanelProps) {
     }
   }
 
-  if (!file) return <p className="p-4 text-sm text-muted-foreground">Este asset não tem malha 3D.</p>
+  if (!file) return <p className="p-4 text-sm text-muted-foreground">{tr('This asset has no 3D mesh.')}</p>
   const brushing = tool === "brush" || tool === "erase"
 
   return (
@@ -153,15 +154,15 @@ export function RefineEditor({ asset, project }: PanelProps) {
             : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }} />
         </Canvas>
         <div className="absolute top-2 left-2 flex flex-wrap gap-1 rounded-md bg-background/80 p-1 text-xs backdrop-blur">
-          <ToolButton active={tool === "brush"} onClick={() => setTool("brush")} icon={<Brush />} label="Pincel" />
-          <ToolButton active={tool === "erase"} onClick={() => setTool("erase")} icon={<Eraser />} label="Apagar" />
-          <ToolButton active={tool === "volume"} onClick={() => setTool("volume")} icon={<Box />} label="Volume" />
-          <ToolButton active={tool === "text"} onClick={() => setTool("text")} icon={<Type />} label="Texto" />
+          <ToolButton active={tool === "brush"} onClick={() => setTool("brush")} icon={<Brush />} label={tr('Brush')} />
+          <ToolButton active={tool === "erase"} onClick={() => setTool("erase")} icon={<Eraser />} label={tr('Erase')} />
+          <ToolButton active={tool === "volume"} onClick={() => setTool("volume")} icon={<Box />} label={tr('Volume')} />
+          <ToolButton active={tool === "text"} onClick={() => setTool("text")} icon={<Type />} label={tr('Text')} />
           {tool === "volume" && (["translate", "rotate", "scale"] as const).map((m) => (
-            <Button key={m} size="sm" variant={gizmo === m ? "secondary" : "ghost"} onClick={() => setGizmo(m)}>{{ translate: "Mover", rotate: "Girar", scale: "Escalar" }[m]}</Button>
+            <Button key={m} size="sm" variant={gizmo === m ? "secondary" : "ghost"} onClick={() => setGizmo(m)}>{{ translate: tr('Move'), rotate: tr('Rotate'), scale: tr('Scale') }[m]}</Button>
           ))}
         </div>
-        {brushing && <p className="absolute bottom-2 left-2 rounded bg-background/80 px-2 py-1 text-[11px] text-muted-foreground">Botão esquerdo pinta · direito gira · meio arrasta · roda aproxima</p>}
+        {brushing && <p className="absolute bottom-2 left-2 rounded bg-background/80 px-2 py-1 text-[11px] text-muted-foreground">{tr('Left button paints · right rotates · middle pans · wheel zooms')}</p>}
         {busy && (
           <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm">
             <span className="flex items-center gap-2 rounded-md bg-background px-3 py-2 text-sm shadow"><Loader2 className="size-4 animate-spin" />{busy}</span>
@@ -170,57 +171,56 @@ export function RefineEditor({ asset, project }: PanelProps) {
       </div>
 
       <aside className="w-80 shrink-0 space-y-4 overflow-y-auto pr-1 text-sm">
-        <Section title="Detalhar uma região">
+        <Section title={tr('Detail a region')}>
           <p className="text-xs text-muted-foreground">
-            Marque a área (rosto, mãos, uma arma…). Ela é recortada da imagem de origem, ampliada e gerada de novo com o
-            Hunyuan3D só para ela, e depois costurada no modelo. Leva alguns minutos. Cores/texturas precisam ser refeitas depois.
+            {tr('Mark the area (face, hands, a weapon…). It is cropped from the source image, enlarged and regenerated with Hunyuan3D just for that region, then stitched into the model. Takes a few minutes. Colors/textures need to be redone afterwards.')}
           </p>
-          {!hasSource && <p className="text-xs text-amber-500">Este asset não tem imagem de origem: só funciona com modelos gerados por imagem/texto.</p>}
+          {!hasSource && <p className="text-xs text-amber-500">{tr('This asset has no source image: it only works with models generated from image/text.')}</p>}
         </Section>
 
-        <Section title="Pincel">
+        <Section title={tr('Brush')}>
           <label className="flex items-center gap-2 text-xs">
-            <span className="w-14 text-muted-foreground">Tamanho</span>
+            <span className="w-14 text-muted-foreground">{tr('Size')}</span>
             <input type="range" min={1} max={15} step={0.5} value={radiusPct} onChange={(e) => setRadiusPct(Number(e.target.value))} className="flex-1" />
             <span className="w-10 text-right tabular-nums">{radiusPct}%</span>
           </label>
           <div className="flex items-center justify-between text-xs">
             <span className="text-muted-foreground">{points.length} pinceladas</span>
-            <Button size="sm" variant="ghost" disabled={!points.length} onClick={() => setPoints([])}><Trash2 />Limpar</Button>
+            <Button size="sm" variant="ghost" disabled={!points.length} onClick={() => setPoints([])}><Trash2 />{tr('Clear')}</Button>
           </div>
         </Section>
 
-        <Section title="Volumes">
+        <Section title={tr('Volumes')}>
           <div className="flex gap-1">
-            <Button size="sm" variant="secondary" className="flex-1" onClick={() => addVolume("sphere")}><Circle />Esfera</Button>
-            <Button size="sm" variant="secondary" className="flex-1" onClick={() => addVolume("box")}><Box />Caixa</Button>
+            <Button size="sm" variant="secondary" className="flex-1" onClick={() => addVolume("sphere")}><Circle />{tr('Sphere')}</Button>
+            <Button size="sm" variant="secondary" className="flex-1" onClick={() => addVolume("box")}><Box />{tr('Box')}</Button>
           </div>
           {volumes.map((v, i) => (
             <div key={v.id} className={cn("flex items-center gap-2 rounded-md border px-2 py-1 text-xs", selected === v.id && "border-primary")}>
-              <button type="button" className="flex-1 text-left" onClick={() => { setSelected(v.id); setTool("volume") }}>{v.shape === "box" ? "Caixa" : "Esfera"} {i + 1}</button>
-              <Button size="icon-xs" variant="ghost" aria-label="Remover" onClick={() => setVolumes((vs) => vs.filter((x) => x.id !== v.id))}><Trash2 /></Button>
+              <button type="button" className="flex-1 text-left" onClick={() => { setSelected(v.id); setTool("volume") }}>{v.shape === "box" ? tr('Box') : tr('Sphere')} {i + 1}</button>
+              <Button size="icon-xs" variant="ghost" aria-label={tr('Remove')} onClick={() => setVolumes((vs) => vs.filter((x) => x.id !== v.id))}><Trash2 /></Button>
             </div>
           ))}
         </Section>
 
-        <Section title="Por texto">
-          <Input value={prompt} onChange={(e) => setPrompt(e.target.value)} onFocus={() => setTool("text")} placeholder='ex.: "o rosto", "a mão direita"' />
-          <p className="text-[11px] text-muted-foreground">O Claude localiza a parte na imagem de origem (precisa de ANTHROPIC_API_KEY no servidor). Soma-se ao pincel e aos volumes.</p>
+        <Section title={tr('By text')}>
+          <Input value={prompt} onChange={(e) => setPrompt(e.target.value)} onFocus={() => setTool("text")} placeholder={tr('e.g. "the face", "the right hand"')} />
+          <p className="text-[11px] text-muted-foreground">{tr('Claude locates the part in the source image (needs ANTHROPIC_API_KEY on the server). Adds to the brush and volumes.')}</p>
         </Section>
 
-        <Section title="Qualidade">
+        <Section title={tr('Quality')}>
           <label className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-muted-foreground">Detalhe da região</span>
+            <span className="text-muted-foreground">{tr('Region detail')}</span>
             <select className="h-7 rounded-md border bg-background px-1" value={octree} onChange={(e) => setOctree(Number(e.target.value))}>
-              <option value={256}>Rápido (256)</option>
-              <option value={384}>Alto (384)</option>
-              <option value={512}>Máximo (512)</option>
+              <option value={256}>{tr('Fast (256)')}</option>
+              <option value={384}>{tr('High (384)')}</option>
+              <option value={512}>{tr('Max (512)')}</option>
             </select>
           </label>
-          <p className="text-[11px] text-muted-foreground">O resultado mantém o número de triângulos do modelo; a região recebe mais deles por ter mais detalhe.</p>
+          <p className="text-[11px] text-muted-foreground">{tr('The result keeps the model\'s triangle count; the region gets more of them because it has more detail.')}</p>
         </Section>
 
-        <Button className="w-full" disabled={!!busy || empty} onClick={submit}><Sparkles />Detalhar região</Button>
+        <Button className="w-full" disabled={!!busy || empty} onClick={submit}><Sparkles />{tr('Detail region')}</Button>
       </aside>
     </div>
   )

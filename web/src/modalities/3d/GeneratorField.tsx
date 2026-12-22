@@ -5,13 +5,14 @@ import type { FieldCtx } from "@/core/SchemaForm"
 import { SchemaForm } from "@/core/SchemaForm"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
+import { tr } from '@/core/i18n'
 
 type Method = "auto" | "trellis2" | "hunyuan3d-2.1"
 
 const METHODS: { id: Method; title: string; note: string }[] = [
-  { id: "auto", title: "Automático", note: "TRELLIS.2 se a instância dele estiver rodando (porta 8190); senão Hunyuan3D 2.1, com as opções padrão de cada um." },
-  { id: "trellis2", title: "TRELLIS.2", note: "Microsoft TRELLIS.2-4B: bordas nítidas, rosto e peças pequenas, textura opcional na mesma execução. ~4–8 min." },
-  { id: "hunyuan3d-2.1", title: "Hunyuan3D 2.1", note: "Tencent Hunyuan3D 2.1: mais rápido (~1 min), forma mais suave. Também é o usado com vistas extras (multi-view)." },
+  { id: "auto", title: tr('Automatic'), note: tr('TRELLIS.2 if its instance is running (port 8190); otherwise Hunyuan3D 2.1, with each one\'s default options.') },
+  { id: "trellis2", title: tr('TRELLIS.2'), note: tr('Microsoft TRELLIS.2-4B: sharp edges, face and small parts, optional texture in the same run. ~4–8 min.') },
+  { id: "hunyuan3d-2.1", title: tr('Hunyuan3D 2.1'), note: tr('Tencent Hunyuan3D 2.1: faster (~1 min), smoother shape. Also the one used with extra views (multi-view).') },
 ]
 const BLOCK: Partial<Record<Method, "trellis" | "hunyuan">> = { trellis2: "trellis", "hunyuan3d-2.1": "hunyuan" }
 
@@ -33,7 +34,7 @@ export function GeneratorField({ value, set, values, setField, root }: Ctx) {
   const schema = block ? blockSchema(root, block) : undefined
   return (
     <div className="grid gap-2 rounded-lg border p-3">
-      <Label>Método de geração</Label>
+      <Label>{tr('Generation method')}</Label>
       <div className="grid grid-cols-3 gap-1 rounded-md bg-muted p-1">
         {METHODS.map((m) => (
           <button key={m.id} type="button" disabled={multiView && m.id !== "hunyuan3d-2.1"}
@@ -45,7 +46,7 @@ export function GeneratorField({ value, set, values, setField, root }: Ctx) {
         ))}
       </div>
       <p className="text-xs text-muted-foreground">
-        {multiView ? "Com vistas extras o modelo multi-view do Hunyuan3D é usado." : METHODS.find((m) => m.id === effective)!.note}
+        {multiView ? tr('With extra views the Hunyuan3D multi-view model is used.') : METHODS.find((m) => m.id === effective)!.note}
       </p>
       {block && schema && (
         <div className="mt-1 border-t pt-3">

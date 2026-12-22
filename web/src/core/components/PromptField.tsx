@@ -6,6 +6,7 @@ import { api } from '../api'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { tr } from '@/core/i18n'
 
 export function targetFor(pipeline: string): string {
   if (pipeline.startsWith('video.')) return 'video'
@@ -15,7 +16,7 @@ export function targetFor(pipeline: string): string {
   return 'image'
 }
 
-/** Campo de prompt com “Melhorar” via LLM local (Ollama) — respeita a política de conteúdo do projeto. */
+/** Prompt field with “Improve” via local LLM (Ollama) — respects the project's content policy. */
 export function PromptField({ project, pipeline, value, set, label, description, required }: {
   project: string
   pipeline: string
@@ -46,12 +47,12 @@ export function PromptField({ project, pipeline, value, set, label, description,
         <Label>{label}{required && <span className="text-destructive"> *</span>}</Label>
         <div className="flex gap-1">
           {prev !== null && (
-            <Button size="xs" variant="ghost" onClick={() => { set(prev); setPrev(null) }} title="desfazer"><Undo2 /></Button>
+            <Button size="xs" variant="ghost" onClick={() => { set(prev); setPrev(null) }} title={tr('undo')}><Undo2 /></Button>
           )}
           <Button size="xs" variant="outline" disabled={!value.trim() || busy || !llm.data?.available}
-            title={llm.data?.available ? `reescreve com ${llm.data.model} (local)` : llm.data?.detail ?? 'LLM local indisponível'}
+            title={llm.data?.available ? tr('rewrites with {model} (local)', { model: llm.data.model }) : llm.data?.detail ?? tr('Local LLM unavailable')}
             onClick={improve}>
-            {busy ? <Loader2 className="animate-spin" /> : <Sparkles />} Melhorar
+            {busy ? <Loader2 className="animate-spin" /> : <Sparkles />}{' '}{tr('Improve')}
           </Button>
         </div>
       </div>

@@ -1,8 +1,8 @@
-"""Tarefas em segundo plano da tela de Instalação: baixar arquivos (retomável, com token do Hugging Face), baixar
-modelos pelo Ollama e rodar scripts/instaladores (PowerShell, winget), com progresso, log e cancelamento.
+"""Background tasks of the Setup screen: download files (resumable, with Hugging Face token), download
+models through Ollama and run scripts/installers (PowerShell, winget), with progress, log and cancellation.
 
-Uma tarefa por item por vez; downloads de arquivo rodam no máximo 2 em paralelo. O estado fica em memória (o servidor
-recarregar interrompe as tarefas; os arquivos `.part` ficam e o próximo download continua de onde parou).
+One task per item at a time; file downloads run at most 2 in parallel. The state is kept in memory (a server
+reload interrupts the tasks; the `.part` files stay and the next download resumes where it stopped).
 """
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 import httpx
+
+from .i18n import tr
 
 
 def hf_token() -> str | None:
@@ -97,7 +99,7 @@ class TaskManager:
                 del self.tasks[k]
         return len(old)
 
-    # ---------------------------------------------------------------- iniciar
+    # ---------------------------------------------------------------- start
 
     def _start(self, task: Task, fn: Callable[[Task], None], gate: threading.Semaphore | None = None) -> Task:
         with self._lock:
@@ -116,15 +118,15 @@ class TaskManager:
                     task.status = "running"
                     fn(task)
                     task.status = "done"
-                    task.message = task.message or "pronto"
+                    task.message = task.message or tr("ready")
                 finally:
                     if gate:
                         gate.release()
             except Cancelled:
-                task.status, task.message = "cancelled", "cancelado"
-            except Exception as e:  # noqa: BLE001 — qualquer falha vira estado da tarefa
+                task.status, task.message = "cancelled", tr("cancelled")
+            except Exception as e:  # noqa: BLE001 — any failure becomes the task's state
                 task.status = "cancelled" if task.cancel.is_set() else "error"
-                task.out(f"erro: {e}")
+                task.out(tr("error: {e}", e=e))
             finally:
                 task.finished = time.time()
 
@@ -132,7 +134,7 @@ class TaskManager:
         return task
 
     def download_files(self, item: str, title: str, files: list[tuple[str, Path]]) -> Task:
-        """Baixa (url, destino) em sequência; o progresso soma todos os arquivos que faltam."""
+        """Downloads (url, destination) in sequence; the progress sums all the missing files."""
         def fn(t: Task) -> None:
             tok = hf_token()
             headers = {"Authorization": f"Bearer {tok}"} if tok else {}
@@ -143,19 +145,20 @@ class TaskManager:
                     try:
                         r = c.head(u)
                         if r.status_code in (401, 403):
-                            raise RuntimeError(f"{d.name}: acesso negado ({r.status_code}). Modelo restrito: aceite a licença "
-                                               "no Hugging Face e faça login (hf auth login) ou defina HF_TOKEN")
+                            raise RuntimeError(tr("{name}: access denied ({status_code}). Restricted model: accept "
+                                                  "the license on Hugging Face and log in (hf auth login) or set "
+                                                  "HF_TOKEN", name=d.name, status_code=r.status_code))
                         sizes.append(int(r.headers.get("x-linked-size") or r.headers.get("content-length") or 0))
                     except httpx.HTTPError:
                         sizes.append(0)
                 t.total = sum(sizes)
                 base = 0
                 for (u, d), size in zip(todo, sizes):
-                    t.out(f"baixando {d.name} → {d.parent}")
+                    t.out(tr("downloading {name} → {parent}", name=d.name, parent=d.parent))
                     _download(c, u, d, t, base)
                     base += size or d.stat().st_size
                     t.done = base
-                t.out(f"pronto ({len(todo)} arquivo(s))" if todo else "nada a baixar: já está tudo aqui")
+                t.out(tr("ready ({count} file(s))", count=len(todo)) if todo else tr("nothing to download: everything is already here"))
         return self._start(Task(item, title, "file"), fn, self._files)
 
     def ollama_pull(self, item: str, title: str, model: str) -> Task:
@@ -163,7 +166,7 @@ class TaskManager:
 
         def fn(t: Task) -> None:
             last = ""
-            layers: dict[str, tuple[int, int]] = {}   # o Ollama informa o progresso por camada: soma todas
+            layers: dict[str, tuple[int, int]] = {}   # Ollama reports progress per layer: sum them all
             for msg in local_llm.pull(model):
                 if t.cancel.is_set():
                     raise Cancelled()
@@ -175,11 +178,11 @@ class TaskManager:
                 if st != last:
                     t.out(st)
                     last = st
-            t.out(f"{model} pronto")
+            t.out(tr("{model} ready", model=model))
         return self._start(Task(item, title, "ollama"), fn)
 
     def run_python(self, item: str, title: str, fn: Callable[[Task], None]) -> Task:
-        """Ação rápida em Python (ex.: gravar uma configuração), com o mesmo acompanhamento das demais."""
+        """Quick action in Python (e.g. writing a setting), with the same tracking as the others."""
         return self._start(Task(item, title, "script"), fn)
 
     def run_command(self, item: str, title: str, args: list[str], cwd: Path | None = None) -> Task:
@@ -195,7 +198,7 @@ class TaskManager:
             if t.cancel.is_set():
                 raise Cancelled()
             if code != 0:
-                raise RuntimeError(f"terminou com código {code}")
+                raise RuntimeError(tr("exited with code {code}", code=code))
         return self._start(Task(item, title, "script"), fn)
 
 
@@ -206,10 +209,10 @@ def _download(c: httpx.Client, url: str, dest: Path, t: Task, base: int, retries
         done = part.stat().st_size if part.exists() else 0
         try:
             with c.stream("GET", url, headers={"Range": f"bytes={done}-"} if done else {}, timeout=None) as r:
-                if r.status_code == 416:      # .part já completo
+                if r.status_code == 416:      # .part already complete
                     break
                 if r.status_code in (401, 403):
-                    raise RuntimeError(f"acesso negado ({r.status_code}) a {dest.name}: aceite a licença no Hugging Face e faça login")
+                    raise RuntimeError(tr("access denied ({status_code}) to {name}: accept the license on Hugging Face and log in", status_code=r.status_code, name=dest.name))
                 r.raise_for_status()
                 mode = "ab" if r.status_code == 206 else "wb"
                 got = done if r.status_code == 206 else 0
@@ -223,9 +226,9 @@ def _download(c: httpx.Client, url: str, dest: Path, t: Task, base: int, retries
             break
         except (httpx.TransportError, httpx.RemoteProtocolError) as e:
             wait = min(60, 3 * (attempt + 1))
-            t.out(f"conexão caiu ({e.__class__.__name__}); retomando em {wait}s")
+            t.out(tr("connection dropped ({name}); resuming in {wait}s", name=e.__class__.__name__, wait=wait))
             if t.cancel.wait(wait):
                 raise Cancelled() from None
     else:
-        raise RuntimeError(f"falhou após {retries} tentativas: {dest.name}")
+        raise RuntimeError(tr("failed after {retries} attempts: {name}", retries=retries, name=dest.name))
     part.replace(dest)

@@ -1,4 +1,4 @@
-"""Fatiador (forge_pixel.slice) e o pipeline pixel.slice."""
+"""Slicer (forge_pixel.slice) and the pixel.slice pipeline."""
 import json
 
 import numpy as np
@@ -22,7 +22,7 @@ LIMB = {"format": "asset-forge-pixelmap/1", "width": 8, "height": 12,
 
 
 def _source(scale=8, jitter=False):
-    """A peça ampliada `scale` vezes sobre fundo branco (como uma geração registrada); jitter = ruído leve."""
+    """The part scaled up `scale` times over a white background (like a registered generation); jitter = light noise."""
     big = pm.render(LIMB).resize((8 * scale, 12 * scale), Image.Resampling.NEAREST)
     bg = Image.new("RGBA", big.size, (255, 255, 255, 255))
     bg.alpha_composite(big)
@@ -49,21 +49,21 @@ def test_round_trip_registered_source_is_pixel_exact():
 
 
 def test_source_size_rescales_and_target_box():
-    # fonte em 4x mas coordenadas em 8x (source_size); o rect da metade de cima cai numa caixa 8x6 do topo
+    # source at 4x but coordinates at 8x (source_size); the rect of the top half lands in an 8x6 box at the top
     src = _source(4)
     res = SL.slice_image(src, {**_spec(rect=[0, 0, 64, 48], target=[0, 6, 8, 6]), "source_size": [64, 96]},
                          PAL, default_specs())[0].image
     a = np.asarray(res)
-    assert a[6:, :, 3].sum() == 0 or a[7:, :, 3].sum() == 0          # metade de baixo vazia (só contorno na borda)
+    assert a[6:, :, 3].sum() == 0 or a[7:, :, 3].sum() == 0          # bottom half empty (only outline at the edge)
     assert a[:6, :, 3].any()
 
 
 def test_erase_fills_from_neighbours_and_polygon_cuts():
-    # apaga uma faixa no meio do membro: sem erase_fill fica buraco (vira contorno), com erase_fill não
+    # erases a strip in the middle of the limb: without erase_fill a hole remains (becomes outline), with erase_fill it does not
     erase = [[[24, 40], [48, 40], [48, 56], [24, 56]]]
     hole = SL.slice_image(_source(), _spec(erase=erase, erase_fill=False), PAL, default_specs())[0].image
     full = SL.slice_image(_source(), _spec(erase=erase), PAL, default_specs())[0].image
-    assert np.asarray(hole)[6, 3:6, 3].tolist() == [255, 255, 255]   # o buraco ganhou contorno (opaco, preto)
+    assert np.asarray(hole)[6, 3:6, 3].tolist() == [255, 255, 255]   # the hole got an outline (opaque, black)
     assert tuple(np.asarray(hole)[6, 4, :3]) == (11, 10, 18)
     assert tuple(np.asarray(full)[6, 4, :3]) != (11, 10, 18)
     cut = SL.slice_image(_source(), _spec(polygon=[[0, 0], [64, 0], [64, 48], [0, 48]]), PAL, default_specs())[0].image
@@ -71,7 +71,7 @@ def test_erase_fills_from_neighbours_and_polygon_cuts():
 
 
 def test_mask_and_clear_and_colors(tmp_path):
-    ref = pm.render({**LIMB, "layers": [{"x0": 3, "y_top": 9, "rows": ["dC"] * 7}]})   # silhueta 2 px de largura
+    ref = pm.render({**LIMB, "layers": [{"x0": 3, "y_top": 9, "rows": ["dC"] * 7}]})   # 2 px wide silhouette
     ref.save(tmp_path / "ref.png")
     res = SL.slice_image(_source(), _spec(mask=str(tmp_path / "ref.png"), clear=[[3, 3, 2, 1]]), PAL,
                          default_specs())[0].image

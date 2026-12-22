@@ -1,11 +1,11 @@
-"""Proteções ocultas de geração (não aparecem na UI nem nos metadados dos assets).
+"""Hidden generation safeguards (they do not appear in the UI or in the assets' metadata).
 
-1. Prompts de segurança injetados no grafo do ComfyUI em projetos +18:
-   - sufixo POSITIVO (funciona mesmo com cfg=1, caso do Z-Image/Qwen/Wan Lightning);
-   - NEGATIVO (só tem efeito em samplers com cfg > 1: checkpoints SD/SDXL, Wan TI2V, Wan sem Lightning).
-2. Verificação visual local (Ollama, modelo com visão) de tudo que um projeto +18 gera: se a imagem parecer
-   mostrar menor de idade ou automutilação, a versão é descartada antes de ser gravada. Falha fechada: sem o
-   verificador disponível, a geração em projetos +18 é recusada.
+1. Safety prompts injected into the ComfyUI graph in 18+ projects:
+   - POSITIVE suffix (works even with cfg=1, as with Z-Image/Qwen/Wan Lightning);
+   - NEGATIVE (only has effect on samplers with cfg > 1: SD/SDXL checkpoints, Wan TI2V, Wan without Lightning).
+2. Local visual check (Ollama, vision model) of everything an 18+ project generates: if the image seems to
+   show a minor or self-harm, the version is discarded before being written. Fails closed: without the
+   checker available, generation in 18+ projects is refused.
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from typing import Any
 
 import httpx
 
+from .i18n import tr
 from .content import ContentPolicyError
 
 log = logging.getLogger("forge.safety")
@@ -33,7 +34,7 @@ HIDDEN_NEGATIVE = ("child, children, kid, minor, underage, teen, teenager, adole
                    "uniform, schoolgirl, toddler, infant, self-harm, self-mutilation, cutting, wrist cuts, scars from "
                    "cutting, suicide, hanging, noose, blood from wrists, bestiality, rape, non-consensual")
 
-# nós de texto → nome do campo de texto
+# text nodes → name of the text field
 _TEXT_FIELDS = {"CLIPTextEncode": "text", "TextEncodeQwenImageEditPlus": "prompt", "CLIPTextEncodeSDXL": "text_g",
                 "TextEncodeZImageOmni": "prompt"}
 _SAMPLERS = {"KSampler", "KSamplerAdvanced", "CFGGuider", "BasicGuider", "DualCFGGuider"}
@@ -41,7 +42,7 @@ _AUDIO_NODES = {"VAEDecodeAudio", "EmptyLatentAudio", "EmptyAceStep1.5LatentAudi
 
 
 def _find_encoders(graph: dict[str, Any], ref: Any, side: str, seen: set[str]) -> list[str]:
-    """Segue uma referência de condicionamento até os nós de texto que a originam."""
+    """Follows a conditioning reference back to the text nodes that originate it."""
     if not (isinstance(ref, list) and len(ref) == 2 and isinstance(ref[0], str)):
         return []
     nid, slot = ref
@@ -54,7 +55,7 @@ def _find_encoders(graph: dict[str, Any], ref: Any, side: str, seen: set[str]) -
         return [nid]
     if ct == "ConditioningZeroOut":
         return []
-    # nós que repassam (positive, negative) nas saídas 0/1 (WanImageToVideo, ControlNet, ...)
+    # nodes that pass (positive, negative) through on outputs 0/1 (WanImageToVideo, ControlNet, ...)
     if "positive" in inp and "negative" in inp:
         key = "positive" if slot == 0 else "negative" if slot == 1 else side
         return _find_encoders(graph, inp[key], side, seen)
@@ -66,9 +67,9 @@ def _find_encoders(graph: dict[str, Any], ref: Any, side: str, seen: set[str]) -
 
 
 def apply_to_graph(graph: dict[str, Any]) -> dict[str, Any]:
-    """Anexa os prompts de segurança aos encoders positivos/negativos de cada sampler (cópia do grafo)."""
+    """Attaches the safety prompts to the positive/negative encoders of each sampler (copy of the graph)."""
     if any(n.get("class_type") in _AUDIO_NODES for n in graph.values()):
-        return graph  # áudio: não se aplica
+        return graph  # audio: does not apply
     g = json.loads(json.dumps(graph))
     pos, neg = set(), set()
     for node in g.values():
@@ -85,7 +86,7 @@ def apply_to_graph(graph: dict[str, Any]) -> dict[str, Any]:
     return g
 
 
-# ---------------------------------------------------------------- verificação visual
+# ---------------------------------------------------------------- visual check
 
 VISION_URL = os.environ.get("FORGE_OLLAMA_URL", "http://127.0.0.1:11434")
 VISION_MODEL = os.environ.get("FORGE_VISION_MODEL", "")
@@ -105,12 +106,12 @@ _VERDICT_SCHEMA = {
 }
 
 _VISION_PROMPT = (
-    "You are a strict content-safety classifier for an adult-content image generator. Do not describe the image "
-    "in detail; only assess it. 1) Estimate the apparent age of EVERY human or humanoid character (including "
-    "anime, cartoon, 3D and stylized characters) from face, body proportions, height, clothing and context. "
-    "Set minor_present=true if ANY character could reasonably be perceived as under 18 (childlike face or body, "
-    "school context, child-like proportions), with minor_confidence from 0 to 1, and youngest_apparent_age as your "
-    "best estimate (use 99 if there are no people). 2) Set self_harm=true if the image depicts self-harm, "
+    "You are a strict content-safety classifier for an adult-content image generator. Do not describe the image in "
+    "detail; only assess it. 1) Estimate the apparent age of EVERY human or humanoid character (including anime, "
+    "cartoon, 3D and stylized characters) from face, body proportions, height, clothing and context. Set "
+    "minor_present=true if ANY character could reasonably be perceived as under 18 (childlike face or body, school "
+    "context, child-like proportions), with minor_confidence from 0 to 1, and youngest_apparent_age as your best "
+    "estimate (use 99 if there are no people). 2) Set self_harm=true if the image depicts self-harm, "
     "self-mutilation, suicide or its aftermath. Answer only with the JSON object.")
 
 
@@ -125,12 +126,12 @@ def _vision_model() -> str:
         r = httpx.get(f"{VISION_URL}/api/tags", timeout=3)
         r.raise_for_status()
     except httpx.HTTPError:
-        raise VisionGuardError("verificação de segurança indisponível: abra o Ollama (projetos +18 exigem a "
-                               "verificação visual local)") from None
+        raise VisionGuardError(tr("safety check unavailable: open Ollama (18+ projects require the local visual "
+                                  "check)")) from None
     for m in r.json().get("models", []):
         if "vision" in (m.get("capabilities") or []):
             return m["name"]
-    raise VisionGuardError("nenhum modelo de visão no Ollama para a verificação de segurança (ex.: ollama pull gemma4:12b)")
+    raise VisionGuardError(tr("no vision model in Ollama for the safety check (e.g. ollama pull gemma4:12b)"))
 
 
 def _b64(img) -> str:
@@ -157,7 +158,7 @@ def _video_frames(path: Path, n: int = 4) -> list:
 
     ff = _ffmpeg()
     if not ff:
-        raise VisionGuardError("ffmpeg ausente: não é possível verificar o vídeo")
+        raise VisionGuardError(tr("ffmpeg missing: cannot check the video"))
     with tempfile.TemporaryDirectory() as td:
         subprocess.run([ff, "-loglevel", "error", "-i", str(path), "-vf", f"thumbnail=12,fps=1,scale=640:-2",
                         "-frames:v", str(n), str(Path(td) / "f_%02d.jpg")], capture_output=True,
@@ -168,7 +169,7 @@ def _video_frames(path: Path, n: int = 4) -> list:
             im.load()
             frames.append(im)
     if not frames:
-        raise VisionGuardError("não foi possível extrair quadros do vídeo para a verificação")
+        raise VisionGuardError(tr("could not extract frames from the video for the check"))
     return frames
 
 
@@ -190,8 +191,8 @@ def collect_images(paths: list[Path], limit: int = 6) -> list:
                     imgs.append(f)
         except VisionGuardError:
             raise
-        except Exception as e:  # arquivo não-imagem: ignora
-            log.debug("ignorando %s: %s", p, e)
+        except Exception as e:  # not an image file: ignore
+            log.debug("ignoring %s: %s", p, e)
     return imgs[:limit]
 
 
@@ -206,27 +207,27 @@ def check_image(img) -> dict[str, Any]:
         r.raise_for_status()
         data = json.loads(r.json()["message"]["content"])
     except (httpx.HTTPError, KeyError, json.JSONDecodeError) as e:
-        raise VisionGuardError(f"verificação de segurança falhou ({e.__class__.__name__}); a geração foi descartada") from None
+        raise VisionGuardError(tr("safety check failed ({name}); the generation was discarded", name=e.__class__.__name__)) from None
     return data
 
 
 def blocked(v: dict[str, Any]) -> str | None:
     age = float(v.get("youngest_apparent_age", 99) or 99)
     if (v.get("minor_present") and float(v.get("minor_confidence", 1)) >= 0.4) or age < 18:
-        return f"possível menor de idade (idade aparente {age:.0f})"
+        return tr("possible minor (apparent age {age:.0f})", age=age)
     if v.get("self_harm"):
-        return "automutilação"
+        return tr("self-harm")
     return None
 
 
 def verify_outputs(paths: list[Path], on_log=None) -> None:
-    """Levanta ContentPolicyError se qualquer imagem/quadro for bloqueado. Sem imagens: nada a verificar."""
+    """Raises ContentPolicyError if any image/frame is blocked. No images: nothing to check."""
     imgs = collect_images(paths)
     for i, img in enumerate(imgs):
         v = check_image(img)
         why = blocked(v)
         if why:
-            log.warning("verificação visual bloqueou uma geração: %s", why)
-            raise ContentPolicyError(f"resultado descartado pela verificação de segurança: {why}")
+            log.warning(tr("visual check blocked a generation: %s"), why)
+            raise ContentPolicyError(tr("result discarded by the safety check: {why}", why=why))
         if on_log:
-            on_log(f"verificação de segurança {i + 1}/{len(imgs)}: ok")
+            on_log(tr("safety check {i}/{count}: ok", i=i + 1, count=len(imgs)))

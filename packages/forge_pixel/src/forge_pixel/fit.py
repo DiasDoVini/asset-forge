@@ -1,16 +1,16 @@
-"""Encaixa QUALQUER imagem (render de IA sem fundo, rascunho, foto de papel) na spec: canvas exato,
-conteúdo na área segura ancorado no pivô, alfa binário, paleta travada, sem ilhas e contorno de 1 px.
+"""Fits ANY image (background-less AI render, sketch, photo of paper) to the spec: exact canvas,
+content in the safe area anchored to the pivot, binary alpha, locked palette, no islands and 1 px outline.
 
-Determinístico: a mesma entrada gera o mesmo PNG (sem aleatoriedade, sem pontilhado).
+Deterministic: the same input generates the same PNG (no randomness, no dithering).
 
-Regras de âncora (spec.anchor, vertical; spec.anchor_x, horizontal), com y a partir de baixo:
-    bottom  a base da caixa (contorno incluso) fica na linha do pivô     (cabeça, torso: pescoço/quadril no pivô)
-    top     o topo da caixa fica na linha do pivô                         (membros, mão, capa: pendurados no pivô)
-    center  a caixa fica centrada no pivô                                 (pelve, ícone, item de costas)
-    floor   a base da caixa fica na base da área segura                   (bota: sola em y=1)
-    none    centrada na área segura
-    anchor_x: center (centro no pivô) | right (borda direita do conteúdo na coluna do pivô) | left
-Depois a caixa é empurrada para dentro da área segura (que é a regra dura).
+Anchor rules (spec.anchor, vertical; spec.anchor_x, horizontal), with y from the bottom:
+    bottom  the base of the box (outline included) sits on the pivot line     (head, torso: neck/hips on the pivot)
+    top     the top of the box sits on the pivot line                         (limbs, hand, cape: hanging from the pivot)
+    center  the box is centered on the pivot                                  (pelvis, icon, back item)
+    floor   the base of the box sits on the base of the safe area             (boot: sole at y=1)
+    none    centered in the safe area
+    anchor_x: center (center on the pivot) | right (content's right edge at the pivot column) | left
+Then the box is pushed inside the safe area (which is the hard rule).
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ import math
 import numpy as np
 from PIL import Image
 
+from forge_core.i18n import tr
 from .palette import hex_to_rgb, quantize_array, reduce_colors, rgb_to_oklab, rgb_to_hex
 from .raster import bbox, border_pixels, components, outline_ring, to_image, to_rgba
 from .spec import AssetSpec, PaletteSet
@@ -29,8 +30,8 @@ def _round(x: float) -> int:
 
 
 def key_background(arr: np.ndarray, tolerance: float = 24.0) -> np.ndarray:
-    """Imagem sem alfa: remove o fundo de cor sólida (a cor dos 4 cantos, se forem iguais),
-    só a parte conectada às bordas (não fura o desenho)."""
+    """Image without alpha: removes the solid-color background (the color of the 4 corners, if they are equal),
+    only the part connected to the edges (doesn't punch holes in the drawing)."""
     rgb = arr[..., :3].astype(np.int32)
     corners = np.array([rgb[0, 0], rgb[0, -1], rgb[-1, 0], rgb[-1, -1]])
     if np.abs(corners - corners[0]).max() > tolerance:
@@ -48,7 +49,7 @@ def key_background(arr: np.ndarray, tolerance: float = 24.0) -> np.ndarray:
 
 
 def _resize(arr: np.ndarray, size: tuple[int, int]) -> np.ndarray:
-    """Redução por área (BOX, alfa pré-multiplicado pelo Pillow) ou ampliação por vizinho mais próximo."""
+    """Reduction by area (BOX, alpha premultiplied by Pillow) or enlargement by nearest neighbor."""
     w, h = size
     src_h, src_w = arr.shape[:2]
     if (w, h) == (src_w, src_h):
@@ -59,7 +60,7 @@ def _resize(arr: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 
 
 def _limit_colors(arr: np.ndarray, max_colors: int, colors: list[str] | None) -> np.ndarray:
-    """Mantém as N cores mais usadas (empate: hex) e requantiza o resto para elas."""
+    """Keeps the N most used colors (tie: hex) and requantizes the rest to them."""
     op = arr[..., 3] == 255
     if not op.any():
         return arr
@@ -72,8 +73,8 @@ def _limit_colors(arr: np.ndarray, max_colors: int, colors: list[str] | None) ->
 
 
 def _peel_dark_border(arr: np.ndarray, outline_color: str, threshold: float = 0.12) -> np.ndarray:
-    """Tira o contorno escuro que a imagem de origem já tinha (para não dobrar com o contorno novo).
-    Só age se a maioria da borda da silhueta for escura."""
+    """Removes the dark outline the source image already had (so it doesn't double with the new outline).
+    Only acts if most of the silhouette's edge is dark."""
     op = arr[..., 3] == 255
     border = border_pixels(op, edges=True)
     if border.sum() == 0:
@@ -85,7 +86,7 @@ def _peel_dark_border(arr: np.ndarray, outline_color: str, threshold: float = 0.
         return arr
     out = arr.copy()
     peel = dark & border
-    if peel.sum() >= op.sum():  # não apaga o desenho inteiro
+    if peel.sum() >= op.sum():  # doesn't erase the whole drawing
         return arr
     out[peel, 3] = 0
     out[peel, :3] = 0
@@ -93,7 +94,7 @@ def _peel_dark_border(arr: np.ndarray, outline_color: str, threshold: float = 0.
 
 
 def remove_islands(arr: np.ndarray, min_island: int, connectivity: int = 8, keep_colors: set[str] | None = None) -> np.ndarray:
-    """Apaga grupos opacos menores que `min_island` (menos os feitos só de `keep_colors`)."""
+    """Erases opaque groups smaller than `min_island` (except those made only of `keep_colors`)."""
     if min_island <= 1:
         return arr
     out = arr.copy()
@@ -112,7 +113,7 @@ def _palette_colors(spec: AssetSpec, palette: PaletteSet | None, group: str | No
         return None
     cols = palette.allowed(group if group is not None else spec.palette_group)
     if spec.outline in ("required", "none") and len(cols) > 1:
-        cols = cols - {spec.outline_color}   # a cor do contorno fica exclusiva do contorno
+        cols = cols - {spec.outline_color}   # the outline color stays exclusive to the outline
     return sorted(cols)
 
 
@@ -130,7 +131,7 @@ def _quantize(arr: np.ndarray, spec: AssetSpec, palette: PaletteSet | None, grou
 
 
 def _box_origin(spec: AssetSpec, bw: int, bh: int, cw: int, margin: int) -> tuple[int, int]:
-    """Canto inferior esquerdo (x, y, origem embaixo) da caixa de conteúdo+contorno."""
+    """Bottom left corner (x, y, origin at the bottom) of the content+outline box."""
     sx, sy, sw, sh = spec.safe_rect()
     px, py = spec.pivot_xy()
     if spec.anchor == "bottom":
@@ -151,7 +152,7 @@ def _box_origin(spec: AssetSpec, bw: int, bh: int, cw: int, margin: int) -> tupl
         bx = _round(px) - margin
     else:
         bx = _round(px - bw / 2)
-    # a área segura manda
+    # the safe area rules
     bx = min(max(bx, sx), sx + sw - bw)
     by = min(max(by, sy), sy + sh - bh)
     return bx, by
@@ -160,17 +161,17 @@ def _box_origin(spec: AssetSpec, bw: int, bh: int, cw: int, margin: int) -> tupl
 def fit_to_spec(img: Image.Image | np.ndarray, spec: AssetSpec, palette: PaletteSet | None = None, *,
                 palette_group: str | None = None, upscale: bool = False, alpha_threshold: int = 128,
                 key_bg: bool = True) -> Image.Image:
-    """Devolve um RGBA com EXATAMENTE spec.canvas, pronto para os validadores. Ver docstring do módulo."""
+    """Returns an RGBA with EXACTLY spec.canvas, ready for the validators. See the module docstring."""
     arr = to_rgba(img)
     if key_bg and not spec.opaque and (arr[..., 3] == 255).all():
         arr = key_background(arr)
     mask = arr[..., 3] >= alpha_threshold
     b = bbox(mask)
     if b is None:
-        raise ValueError("a imagem não tem pixels opacos")
+        raise ValueError(tr("the image has no opaque pixels"))
     W, H = spec.canvas
 
-    if spec.opaque:  # tile sólido: preenche o canvas todo (recorte central na proporção do canvas)
+    if spec.opaque:  # solid tile: fills the whole canvas (center crop in the canvas proportion)
         x0, y0, x1, y1 = b
         cw, ch = x1 - x0, y1 - y0
         target = W / H
@@ -200,7 +201,7 @@ def fit_to_spec(img: Image.Image | np.ndarray, spec: AssetSpec, palette: Palette
         avail_w = min(avail_w, spec.coverage[1] - 2 * m)
         avail_h = min(avail_h, spec.coverage[1] - 2 * m)
     if avail_w < 1 or avail_h < 1:
-        raise ValueError(f"área segura pequena demais para a spec {spec.name}")
+        raise ValueError(tr("safe area too small for spec {name}", name=spec.name))
     scale = min(avail_w / cw, avail_h / ch)
     if scale >= 1:
         need_cov = spec.coverage and max(cw, ch) + 2 * m < spec.coverage[0]
@@ -210,7 +211,7 @@ def fit_to_spec(img: Image.Image | np.ndarray, spec: AssetSpec, palette: Palette
     small = _resize(crop, (nw, nh))
     small[..., 3] = np.where(small[..., 3] >= alpha_threshold, 255, 0)
     small[small[..., 3] == 0, :3] = 0
-    if not (small[..., 3] > 0).any():  # tudo sumiu na redução: usa vizinho mais próximo
+    if not (small[..., 3] > 0).any():  # everything vanished in the reduction: use nearest neighbor
         small = to_rgba(to_image(crop).resize((nw, nh), Image.Resampling.NEAREST))
         small[..., 3] = np.where(small[..., 3] >= alpha_threshold, 255, 0)
     small = _quantize(small, spec, palette, palette_group)
@@ -219,13 +220,13 @@ def fit_to_spec(img: Image.Image | np.ndarray, spec: AssetSpec, palette: Palette
     small = remove_islands(small, spec.min_island, spec.island_connectivity, set(spec.sparkle_colors))
     b2 = bbox(small[..., 3] > 0)
     if b2 is None:
-        raise ValueError("nada sobrou depois de reduzir/limpar a imagem (tente outra entrada ou spec maior)")
+        raise ValueError(tr("nothing was left after reducing/cleaning the image (try another input or a larger spec)"))
     small = small[b2[1]:b2[3], b2[0]:b2[2]]
     ch, cw = small.shape[:2]
     bw, bh = cw + 2 * m, ch + 2 * m
     bx, by = _box_origin(spec, bw, bh, cw, m)
     out = np.zeros((H, W, 4), np.uint8)
-    top = H - (by + bh) + m                      # linha de imagem do topo do conteúdo
+    top = H - (by + bh) + m                      # image row of the content's top
     left = bx + m
     out[top:top + ch, left:left + cw] = small
     if m:

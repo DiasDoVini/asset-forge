@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { tr } from '@/core/i18n'
 
 // Mirrors forge_3d.geometry.anim: keyframes are offsets from each part's rest pose, in the parent's
 // frame; rotation is intrinsic XYZ Euler in degrees (three.js order). Part nodes in animated.glb are
@@ -157,13 +158,13 @@ export function toThreeClip(clip: Clip, rest: Record<string, THREE.Vector3>): TH
 }
 
 export const PRESETS = [
-  { id: "hinge", label: "Dobradiça (abrir/fechar)" },
-  { id: "slide", label: "Deslizar e voltar" },
-  { id: "spin", label: "Girar" },
-  { id: "bob", label: "Flutuar" },
-  { id: "recoil", label: "Recuo" },
-  { id: "shake", label: "Tremer" },
-  { id: "pulse", label: "Pulsar" },
+  { id: "hinge", label: tr('Hinge (open/close)') },
+  { id: "slide", label: tr('Slide and return') },
+  { id: "spin", label: tr('Rotate') },
+  { id: "bob", label: tr('Bob') },
+  { id: "recoil", label: tr('Recoil') },
+  { id: "shake", label: tr('Shake') },
+  { id: "pulse", label: tr('Pulse') },
 ] as const
 
 export type PresetId = (typeof PRESETS)[number]["id"]

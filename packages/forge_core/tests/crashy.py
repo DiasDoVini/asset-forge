@@ -1,4 +1,4 @@
-"""Modalidade de teste carregada no subprocesso via FORGE_MODALITIES=crashy:modality."""
+"""Test modality loaded in the subprocess via FORGE_MODALITIES=crashy:modality."""
 import faulthandler
 import time
 
@@ -17,8 +17,8 @@ class Ok(Pipeline):
     Params = OkParams
 
     def run(self, ctx, params):
-        ctx.log("olá do worker")
-        ctx.progress(0.5, "meio")
+        ctx.log("hello from the worker")
+        ctx.progress(0.5, "halfway")
         out = ctx.version_dir / "image.png"
         Image.new("RGB", (4, 4), "red").save(out)
         return [OutputFile(out)]
@@ -30,7 +30,7 @@ class Segfault(Pipeline):
 
     def run(self, ctx, params):
         (ctx.version_dir / "partial.bin").write_bytes(b"x")
-        faulthandler._read_null()  # access violation nativo (sem SEH do ctypes)
+        faulthandler._read_null()  # native access violation (no ctypes SEH)
         return []
 
 
@@ -39,7 +39,7 @@ class Hang(Pipeline):
     resources = {"cpu"}
 
     def run(self, ctx, params):
-        time.sleep(600)  # ignora cancelamento: o pai precisa matar o processo
+        time.sleep(600)  # ignores cancellation: the parent has to kill the process
         return []
 
 

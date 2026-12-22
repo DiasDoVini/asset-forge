@@ -1,6 +1,6 @@
-"""ffmpeg/ffprobe: metadados, extração de quadros, codificação e operações de edição.
+"""ffmpeg/ffprobe: metadata, frame extraction, encoding and editing operations.
 
-Procura o ffmpeg em FORGE_FFMPEG, no PATH e na instalação do winget (Gyan.FFmpeg).
+Looks for ffmpeg in FORGE_FFMPEG, in PATH and in the winget install (Gyan.FFmpeg).
 """
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from functools import cache
 from pathlib import Path
 
 from PIL import Image
+
+from forge_core.i18n import tr
 
 
 class FFmpegError(RuntimeError):
@@ -36,7 +38,7 @@ def binary(name: str = "ffmpeg") -> str:
     hits = sorted(glob.glob(os.path.join(local, "Microsoft", "WinGet", "Packages", "Gyan.FFmpeg*", "*", "bin", f"{name}.exe")))
     if hits:
         return hits[-1]
-    raise FFmpegError(f"{name} não encontrado. Instale com `winget install Gyan.FFmpeg` ou defina FORGE_FFMPEG.")
+    raise FFmpegError(tr("{name} not found. Install it with `winget install Gyan.FFmpeg` or set FORGE_FFMPEG.", name=name))
 
 
 def run(args: list[str], *, timeout: float = 1800) -> str:
@@ -44,7 +46,7 @@ def run(args: list[str], *, timeout: float = 1800) -> str:
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if p.returncode != 0:
-        raise FFmpegError(f"ffmpeg falhou: {p.stderr.strip()[-1500:]}")
+        raise FFmpegError(tr("ffmpeg failed: {strip}", strip=p.stderr.strip()[-1500:]))
     return p.stdout
 
 
@@ -66,11 +68,11 @@ def probe(path: str | Path) -> Info:
     p = subprocess.run([binary("ffprobe"), "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(path)],
                        capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if p.returncode != 0:
-        raise FFmpegError(f"ffprobe falhou: {p.stderr.strip()[-500:]}")
+        raise FFmpegError(tr("ffprobe failed: {strip}", strip=p.stderr.strip()[-500:]))
     d = json.loads(p.stdout)
     v = next((s for s in d["streams"] if s["codec_type"] == "video"), None)
     if v is None:
-        raise FFmpegError("arquivo sem trilha de vídeo")
+        raise FFmpegError(tr("file has no video track"))
     num, den = (v.get("avg_frame_rate") or v.get("r_frame_rate") or "24/1").split("/")
     fps = float(num) / float(den) if float(den) else 24.0
     dur = float(v.get("duration") or d.get("format", {}).get("duration") or 0)
@@ -78,17 +80,17 @@ def probe(path: str | Path) -> Info:
     return Info(int(v["width"]), int(v["height"]), fps, dur, frames, any(s["codec_type"] == "audio" for s in d["streams"]))
 
 
-# ---------------------------------------------------------------- quadros
+# ---------------------------------------------------------------- frames
 
 def frame_at(path: str | Path, t: float) -> Image.Image:
-    """Quadro no tempo t (s). t < 0 conta do fim (-0.001 = último quadro)."""
+    """Frame at time t (s). t < 0 counts from the end (-0.001 = last frame)."""
     info = probe(path)
     if t < 0:
         t = max(0.0, info.duration + t - 1.0 / max(info.fps, 1))
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "f.png"
         run(["-ss", f"{max(0.0, t):.4f}", "-i", str(path), "-frames:v", "1", str(out)])
-        if not out.exists():  # depois do fim: pega o último
+        if not out.exists():  # past the end: take the last one
             run(["-sseof", "-0.5", "-i", str(path), "-update", "1", str(out)])
         im = Image.open(out)
         im.load()
@@ -111,7 +113,7 @@ H264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medi
 
 
 def encode_frames(frames: list[Image.Image] | list[Path], fps: float, out: Path, *, audio: Path | None = None) -> Path:
-    """PNGs/imagens → MP4 H.264 (lados pares)."""
+    """PNGs/images → H.264 MP4 (even sides)."""
     with tempfile.TemporaryDirectory() as td:
         for i, f in enumerate(frames):
             dst = Path(td) / f"f_{i:05d}.png"
@@ -134,7 +136,7 @@ def poster(path: str | Path, out: Path, t: float | None = None) -> Path:
 
 
 def normalize(src: Path, out: Path, *, fps: float | None = None, width: int | None = None, height: int | None = None) -> Path:
-    """Re-encoda para H.264 + AAC (ou sem áudio) — formato base de todos os assets de vídeo."""
+    """Re-encodes to H.264 + AAC (or without audio) — the base format of all video assets."""
     vf = []
     if width and height:
         vf.append(f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2")

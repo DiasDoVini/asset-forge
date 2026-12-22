@@ -1,10 +1,10 @@
-"""Prévias ampliadas (só para conferir; o PNG final nunca é ampliado).
+"""Enlarged previews (for checking only; the final PNG is never enlarged).
 
-- zoom_preview: ampliação pixel perfeita sobre xadrez, grade de 1 px (linha mais forte a cada 4 px),
-  área segura em verde e pivô como cruz carmim com centro dourado — o mesmo código visual dos
-  modelos em art/guia-de-partes/. O pivô é medido a partir do canto INFERIOR esquerdo.
-- contact_sheet: folha em grade com rótulos.
-- side_by_side: folha lado a lado igual ao art/tools/preview.js (fundo #1a1830, margem de 4 px).
+- zoom_preview: pixel-perfect enlargement over a checkerboard, 1 px grid (stronger line every 4 px),
+  safe area in green and pivot as a crimson cross with a gold center — the same visual code as the
+  models in art/guia-de-partes/. The pivot is measured from the BOTTOM left corner.
+- contact_sheet: grid sheet with labels.
+- side_by_side: side-by-side sheet equal to art/tools/preview.js (background #1a1830, 4 px margin).
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def zoom_preview(img: Image.Image | np.ndarray, spec: AssetSpec | None = None, s
     h, w = arr.shape[:2]
     s = max(1, int(scale))
     big = np.repeat(np.repeat(arr, s, axis=0), s, axis=1)
-    # xadrez: cada pixel de arte vira 2x2 casas
+    # checkerboard: each art pixel becomes 2x2 squares
     half = max(1, s // 2)
     yy, xx = np.mgrid[0:h * s, 0:w * s]
     chk = ((yy // half + xx // half) % 2).astype(bool)
@@ -53,7 +53,7 @@ def zoom_preview(img: Image.Image | np.ndarray, spec: AssetSpec | None = None, s
         for x in range(0, w + 1):
             d.line([(min(x * s, w * s - 1), 0), (min(x * s, w * s - 1), h * s - 1)], fill=GRID_STRONG if x % 4 == 0 else GRID)
         for y in range(0, h + 1):
-            # linhas fortes a cada 4 px contadas de BAIXO (como o pivô)
+            # strong lines every 4 px counted from the BOTTOM (like the pivot)
             yb = h - y
             d.line([(0, min(y * s, h * s - 1)), (w * s - 1, min(y * s, h * s - 1))], fill=GRID_STRONG if yb % 4 == 0 else GRID)
     if spec is not None and safe and spec.safe_area is not None and (w, h) == tuple(spec.canvas):
@@ -73,7 +73,7 @@ def zoom_preview(img: Image.Image | np.ndarray, spec: AssetSpec | None = None, s
 
 def side_by_side(candidate: Image.Image | np.ndarray, references: Sequence[Image.Image | np.ndarray] = (),
                  scale: int = 12, bg: str = "#1a1830", pad: int = 4) -> Image.Image:
-    """Igual ao art/tools/preview.js: células lado a lado, ampliação inteira, alfa composto no fundo."""
+    """Same as art/tools/preview.js: cells side by side, integer enlargement, alpha composited on the background."""
     imgs = [to_rgba(candidate), *[to_rgba(r) for r in references]]
     bgc = np.array(hex_to_rgb(bg), dtype=np.float64)
     W = pad + sum(i.shape[1] * scale + pad for i in imgs)
@@ -91,7 +91,7 @@ def side_by_side(candidate: Image.Image | np.ndarray, references: Sequence[Image
 
 def contact_sheet(items: Sequence[tuple[Image.Image | np.ndarray, str] | Image.Image], scale: int = 8, columns: int = 6,
                   bg: str = "#1a1830", pad: int = 8, label_h: int = 14) -> Image.Image:
-    """Grade de sprites ampliados com rótulo embaixo de cada um."""
+    """Grid of enlarged sprites with a label below each one."""
     norm: list[tuple[np.ndarray, str]] = []
     for it in items:
         if isinstance(it, tuple):

@@ -1,22 +1,22 @@
-"""Montagem do personagem por ossos (rig 2D) para testar o encaixe das peças, sem abrir a Unity.
+"""Bone-based character assembly (2D rig) to test how the parts fit, without opening Unity.
 
-Os dados do esqueleto seguem o layout de um jogo Unity de referência:
-- `RigLayout.cs`: ossos (nome, pai, posição em px relativa ao pai, Y para cima; a raiz fica nos pés),
-  osso de cada parte e a ordem de desenho (`PartId`, de trás para frente);
-- `ClipFactory.cs`: poses (ângulos em graus, +CCW: braço/perna + = para a frente; `hipsY` = altura
-  do quadril em px);
-- o pivô de cada sprite é o do `.meta` (= tabela de specs do forge_pixel): o pivô fica na origem do osso.
+The skeleton data follows the layout of a reference Unity game:
+- `RigLayout.cs`: bones (name, parent, position in px relative to the parent, Y up; the root is at the feet),
+  each part's bone and the draw order (`PartId`, back to front);
+- `ClipFactory.cs`: poses (angles in degrees, +CCW: arm/leg + = forward; `hipsY` = hip height
+  in px);
+- each sprite's pivot is the `.meta`'s (= forge_pixel's spec table): the pivot sits at the bone's origin.
 
-A composição imita o que a Unity faz com sprites de filtro "point": cada pixel de saída (no centro)
-é levado ao espaço do sprite pela transformação inversa e pega o texel que cai lá. Em `scale=1` é a
-leitura a 1x; em `scale=6` é como a câmera do jogo (~5–6 px de tela por px de arte) mostra a rotação.
+The composition imitates what Unity does with "point" filter sprites: each output pixel (at its center)
+is taken to sprite space by the inverse transform and gets the texel that falls there. At `scale=1` it is
+the 1x reading; at `scale=6` it is how the game camera (~5–6 screen px per art px) shows the rotation.
 
     rig = Rig.profile()
     comp = rig.compose(parts, POSES["idle"], scale=1)      # parts: {"thigh_R": Image, ...}
-    rep = joint_report(rig, new_parts, cur_parts, POSES)   # emendas: buracos, contorno, largura
+    rep = joint_report(rig, new_parts, cur_parts, POSES)   # seams: holes, outline, width
 
-Coordenadas: mundo em px de arte, Y para cima, origem na raiz (pés). Sprites com origem no canto
-inferior esquerdo (como o `.meta`).
+Coordinates: world in art px, Y up, origin at the root (feet). Sprites with origin at the bottom
+left corner (like the `.meta`).
 """
 from __future__ import annotations
 
@@ -27,15 +27,16 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 from PIL import Image
 
+from forge_core.i18n import tr
 from .spec import OUTLINE_COLOR, AssetSpec, default_specs
 from .palette import hex_to_rgb
 
-Pose = Mapping[str, float]          # osso -> graus (+ "hipsY" -> px)
+Pose = Mapping[str, float]          # bone -> degrees (+ "hipsY" -> px)
 HIPS_Y = "hipsY"
-_EPS = 1e-4                         # desempate de amostras exatamente na borda de um texel
+_EPS = 1e-4                         # tie-break for samples exactly on a texel's edge
 
 
-# ---------------------------------------------------------------- dados do jogo
+# ---------------------------------------------------------------- game data
 
 @dataclass(frozen=True)
 class Bone:
@@ -44,7 +45,7 @@ class Bone:
     pos: tuple[float, float]
 
 
-# RigLayout.Bones (px relativos ao pai; a raiz fica nos pés)
+# RigLayout.Bones (px relative to the parent; the root is at the feet)
 PROFILE_BONES: tuple[Bone, ...] = (
     Bone("hips", "", (0, 14)),
     Bone("thigh_L", "hips", (-1.5, 0)), Bone("shin_L", "thigh_L", (0, -7)),
@@ -57,15 +58,15 @@ PROFILE_BONES: tuple[Bone, ...] = (
     Bone("hand_R", "forearm_R", (0, -6)),
     Bone("cape_0", "torso", (-3, 12)), Bone("cape_1", "cape_0", (0, -8)),
     Bone("back", "torso", (-4, 6)),
-    # soquetes de arma (CharacterRig.MakeSocket): filhos da mão, 1 px abaixo da origem dela
+    # weapon sockets (CharacterRig.MakeSocket): children of the hand, 1 px below its origin
     Bone("weapon_L", "hand_L", (0, -1)), Bone("weapon_R", "hand_R", (0, -1)),
 )
 
-# PartId (ordem do enum = ordem de desenho, de trás para frente) -> osso (RigLayout.PartBone)
+# PartId (enum order = draw order, back to front) -> bone (RigLayout.PartBone)
 PROFILE_PARTS: tuple[tuple[str, str], ...] = (
     ("cape_1", "cape_1"), ("cape_0", "cape_0"), ("back", "back"),
     ("arm_up_L", "upper_arm_L"), ("arm_low_L", "forearm_L"), ("hand_L", "hand_L"),
-    ("weapon_L", "weapon_L"),          # RigLayout.WeaponSort: logo acima da mão (a de trás fica atrás do tronco)
+    ("weapon_L", "weapon_L"),          # RigLayout.WeaponSort: right above the hand (the back one stays behind the torso)
     ("thigh_L", "thigh_L"), ("shin_L", "shin_L"), ("boot_L", "shin_L"),
     ("pelvis", "hips"), ("thigh_R", "thigh_R"), ("shin_R", "shin_R"), ("boot_R", "shin_R"),
     ("torso", "torso"),
@@ -74,18 +75,18 @@ PROFILE_PARTS: tuple[tuple[str, str], ...] = (
     ("weapon_R", "weapon_R"),
 )
 
-# parte -> preset de spec (pivô)
+# part -> spec preset (pivot)
 PART_SPEC: dict[str, str] = {
     "cape_0": "cape", "cape_1": "cape", "back": "back", "pelvis": "pelvis", "torso": "torso",
     "head": "head", "hair": "hair", "hat": "hat",
-    # arma: pivô no topo do cabo (empunhadura), lâmina para baixo; o padrão é a espada, troque com
-    # rig.pivots["weapon_R"] = spec.pivot_xy() para adaga/picareta
+    # weapon: pivot at the top of the handle (grip), blade down; the default is the sword, change with
+    # rig.pivots["weapon_R"] = spec.pivot_xy() for dagger/pickaxe
     "weapon_L": "sword", "weapon_R": "sword",
     **{f"{p}_{s}": ("hand" if p == "hand" else "boot" if p == "boot" else "limb")
        for p in ("arm_up", "arm_low", "hand", "thigh", "shin", "boot") for s in "LR"},
 }
 
-# ClipFactory.Idle e quadros-chave de outros clips (com Idle por baixo)
+# ClipFactory.Idle and keyframes of other clips (with Idle underneath)
 IDLE: dict[str, float] = {
     HIPS_Y: 14, "torso": 0, "head": 0,
     "upper_arm_L": 6, "forearm_L": 4, "hand_L": 75,
@@ -103,63 +104,63 @@ def _p(**kw: float) -> dict[str, float]:
 
 POSES: dict[str, dict[str, float]] = {
     "idle": dict(IDLE),
-    # anim_loco_run_v01 quadro a (contato: perna da frente esticada à frente, a de trás dobrada)
+    # anim_loco_run_v01 frame a (contact: front leg stretched forward, back one bent)
     "run_contact": _p(hipsY=13.2, torso=-8, head=4, thigh_R=38, shin_R=-20, thigh_L=-32, shin_L=-45,
                       upper_arm_R=-20, forearm_R=20, hand_R=110, upper_arm_L=40, forearm_L=-25,
                       cape_0=-28, cape_1=-35),
-    # quadro b (passagem: canela de trás bem dobrada)
+    # frame b (passing: back shin strongly bent)
     "run_pass": _p(hipsY=14.4, torso=-8, head=4, thigh_R=5, shin_R=-55, thigh_L=5, shin_L=-10,
                    upper_arm_R=5, forearm_R=20, hand_R=110, upper_arm_L=5, forearm_L=-20, cape_0=-26, cape_1=-32),
-    # anim_loco_fall_v01 (os dois braços erguidos)
+    # anim_loco_fall_v01 (both arms raised)
     "arms_up": _p(hipsY=14, torso=-2, thigh_R=15, shin_R=-20, thigh_L=-15, shin_L=-15,
                   upper_arm_L=130, forearm_L=10, upper_arm_R=120, forearm_R=20, hand_R=80, cape_0=35, cape_1=50),
-    # anim_loco_land_v01 quadro 2 (agachado: joelhos a ~110°, o pior caso do joelho)
+    # anim_loco_land_v01 frame 2 (crouched: knees at ~110°, the worst case for the knee)
     "crouch": _p(hipsY=8, torso=-22, head=11, thigh_R=58, shin_R=-110, thigh_L=50, shin_L=-108,
                  upper_arm_L=35, forearm_L=-10, upper_arm_R=30, forearm_R=30, hand_R=100, cape_0=14, cape_1=22),
 }
 
-# braços girados (golpes da espada e picareta): o ombro é a emenda mais exigida (até 205°)
+# rotated arms (sword and pickaxe strikes): the shoulder is the most demanding seam (up to 205°)
 ARM_POSES: dict[str, dict[str, float]] = {
-    # anim_sword_slash1_v01 quadro 7 (braço na horizontal, à frente)
+    # anim_sword_slash1_v01 frame 7 (arm horizontal, forward)
     "arm_90": _p(torso=-20, head=6, upper_arm_L=-25, forearm_L=-15, upper_arm_R=106, forearm_R=4, hand_R=0,
                  cape_0=-30, cape_1=-26),
-    # slash1 quadro 3 (espada erguida por cima da cabeça)
+    # slash1 frame 3 (sword raised above the head)
     "arm_165": _p(torso=10, head=-4, upper_arm_L=25, upper_arm_R=165, forearm_R=20, hand_R=15, cape_0=10, cape_1=6),
-    # anim_sword_slash3_v01 quadro 6 (antecipação: braço lá atrás, 205°)
+    # anim_sword_slash3_v01 frame 6 (anticipation: arm way back, 205°)
     "arm_205": _p(torso=24, head=-8, upper_arm_L=55, forearm_L=-25, upper_arm_R=205, forearm_R=25, hand_R=15,
                   cape_0=25, cape_1=20),
-    # golpe para trás do braço de trás (corrida: braço L à frente, R para trás)
+    # backward swing of the back arm (run: L arm forward, R back)
     "arm_back": _p(torso=-8, head=4, upper_arm_R=-40, forearm_R=20, upper_arm_L=130, forearm_L=10, cape_0=-28, cape_1=-35),
 }
 
-# capa de −60° a +70° (dash, impulso da parede, queda de costas): a junta capa 0 × capa 1 e o contorno da
-# capa contra o torso
+# cape from −60° to +70° (dash, wall kick, backward fall): the cape 0 × cape 1 joint and the cape's outline
+# against the torso
 CAPE_POSES: dict[str, dict[str, float]] = {
-    # anim_loco_dash_v01: corpo em flecha, capa a −60° (segmento 1 a −55° sobre ele)
+    # anim_loco_dash_v01: arrow-shaped body, cape at −60° (segment 1 at −55° over it)
     "cape_m60": _p(hipsY=11, torso=-32, head=18, thigh_R=55, shin_R=-65, thigh_L=-45, shin_L=-15,
                    upper_arm_L=-70, forearm_L=-10, hand_L=0, upper_arm_R=-68, forearm_R=0, hand_R=10,
                    cape_0=-60, cape_1=-55),
-    # anim_loco_walljump_v01: capa a −40°/−45°
+    # anim_loco_walljump_v01: cape at −40°/−45°
     "cape_m40": _p(torso=-18, head=8, upper_arm_L=150, forearm_L=20, upper_arm_R=100, forearm_R=15, hand_R=45,
                    thigh_R=45, shin_R=-60, thigh_L=-40, shin_L=-35, cape_0=-40, cape_1=-45),
-    # capa a +70° com o segmento 1 a +10° (valores do quadro "caído" da morte, com o corpo em pé)
+    # cape at +70° with segment 1 at +10° (values of the death's "fallen" frame, with the body standing)
     "cape_p70": _p(cape_0=70, cape_1=10),
 }
 
-POSE_LABELS: dict[str, str] = {"cape_m60": "capa −60° (dash)", "cape_m40": "capa −40° (impulso da parede)",
-                               "cape_p70": "capa +70°","arm_90": "braço a 90° (golpe 1)", "arm_165": "braço a 165° (golpe 1, alto)",
-                               "arm_205": "braço a 205° (golpe 3, antecipação)", "arm_back": "braço R para trás, L a 130°",
-                               "idle": "parado", "run_contact": "corrida: contato", "run_pass": "corrida: passagem",
-                               "arms_up": "braços erguidos (queda)", "crouch": "agachado (pouso)"}
+POSE_LABELS: dict[str, str] = {"cape_m60": "cape −60° (dash)", "cape_m40": "cape −40° (wall kick)",
+                               "cape_p70": "cape +70°","arm_90": "arm at 90° (strike 1)", "arm_165": "arm at 165° (strike 1, high)",
+                               "arm_205": "arm at 205° (strike 3, anticipation)", "arm_back": "R arm back, L at 130°",
+                               "idle": "idle", "run_contact": "run: contact", "run_pass": "run: passing",
+                               "arms_up": "arms raised (fall)", "crouch": "crouching (landing)"}
 
 
-# ---------------------------------------------------------------- layout 3/4 (de frente, virado para a direita)
-# spec do personagem 3/4. Os mesmos ossos e PartId do perfil, com offsets
-# novos e ordem de desenho nova; o perfil (PROFILE_*) fica intacto. Virar para a esquerda = espelhar (X = −1).
+# ---------------------------------------------------------------- 3/4 layout (front view, facing right)
+# 3/4 character spec. The same bones and PartId as the profile, with new offsets
+# and new draw order; the profile (PROFILE_*) stays intact. Facing left = mirroring (X = −1).
 THREEQ_BONES: tuple[Bone, ...] = (
     Bone("hips", "", (0, 14)),
-    Bone("thigh_L", "hips", (-3, 0)), Bone("shin_L", "thigh_L", (0, -7)),     # perna de trás
-    Bone("thigh_R", "hips", (3, 0)), Bone("shin_R", "thigh_R", (0, -7)),      # perna da frente
+    Bone("thigh_L", "hips", (-3, 0)), Bone("shin_L", "thigh_L", (0, -7)),     # back leg
+    Bone("thigh_R", "hips", (3, 0)), Bone("shin_R", "thigh_R", (0, -7)),      # front leg
     Bone("torso", "hips", (0, -1)),
     Bone("head", "torso", (0, 13)),
     Bone("upper_arm_L", "torso", (-5, 12)), Bone("forearm_L", "upper_arm_L", (0, -6)),
@@ -171,9 +172,9 @@ THREEQ_BONES: tuple[Bone, ...] = (
     Bone("weapon_L", "hand_L", (0, -1)), Bone("weapon_R", "hand_R", (0, -1)),
 )
 
-# ordem de desenho 3/4: capa → braço de trás (e arma secundária) → perna de trás → pelve → tronco → perna da
-# frente → cabeça → arma principal → braço da frente (a mão cobre o cabo). A pelve fica atrás do tronco como no
-# perfil (a túnica cobre a cintura da calça).
+# 3/4 draw order: cape → back arm (and secondary weapon) → back leg → pelvis → torso → front
+# leg → head → main weapon → front arm (the hand covers the handle). The pelvis stays behind the torso as in the
+# profile (the tunic covers the pants' waist).
 THREEQ_PARTS: tuple[tuple[str, str], ...] = (
     ("cape_1", "cape_1"), ("cape_0", "cape_0"), ("back", "back"),
     ("arm_up_L", "upper_arm_L"), ("arm_low_L", "forearm_L"), ("hand_L", "hand_L"), ("weapon_L", "weapon_L"),
@@ -185,14 +186,14 @@ THREEQ_PARTS: tuple[tuple[str, str], ...] = (
     ("arm_up_R", "upper_arm_R"), ("arm_low_R", "forearm_R"), ("hand_R", "hand_R"),
 )
 
-# pivôs que mudam na 3/4 (o resto vem de PART_SPEC): tronco 18x18 (9,0), capa 0 18x16 (9,15), capa 1 18x14 (9,13)
+# pivots that change in 3/4 (the rest comes from PART_SPEC): torso 18x18 (9,0), cape 0 18x16 (9,15), cape 1 18x14 (9,13)
 PIVOTS34: dict[str, tuple[float, float]] = {"torso": (9.0, 0.0), "cape_0": (9.0, 15.0), "cape_1": (9.0, 13.0)}
 
 IDLE34: dict[str, float] = {
     HIPS_Y: 14, "torso": 0, "head": 0,
-    "upper_arm_L": -3, "forearm_L": 0, "hand_L": 0,      # braços soltos, levemente abertos
-    "upper_arm_R": 3, "forearm_R": 4, "hand_R": 20,      # espada da lua apontando para baixo-frente
-    "thigh_L": 0, "shin_L": 0, "thigh_R": 0, "shin_R": 0,  # peso nos dois pés, sem inclinação
+    "upper_arm_L": -3, "forearm_L": 0, "hand_L": 0,      # loose arms, slightly open
+    "upper_arm_R": 3, "forearm_R": 4, "hand_R": 20,      # moon sword pointing down-forward
+    "thigh_L": 0, "shin_L": 0, "thigh_R": 0, "shin_R": 0,  # weight on both feet, no tilt
     "cape_0": 0, "cape_1": 0,
 }
 
@@ -203,8 +204,8 @@ def _p34(**kw: float) -> dict[str, float]:
     return d
 
 
-# poses de teste da spec (§4): parado, passo em tesoura, golpe com o braço a 90°, 165° e 205°.
-# Nos golpes o clip troca tronco e cabeça pelas variantes de torção (_b): POSE34_SWAPS.
+# spec test poses (§4): idle, scissor step, strike with the arm at 90°, 165° and 205°.
+# In the strikes the clip swaps torso and head for the twist variants (_b): POSE34_SWAPS.
 POSES34: dict[str, dict[str, float]] = {
     "idle": dict(IDLE34),
     "step": _p34(hipsY=13.6, thigh_R=22, shin_R=-12, thigh_L=-18, shin_L=-22,
@@ -215,13 +216,13 @@ POSES34: dict[str, dict[str, float]] = {
 }
 POSE34_SWAPS: dict[str, dict[str, str]] = {p: {"torso": "torso_b", "head": "head_b"}
                                            for p in ("strike_90", "strike_165", "strike_205")}
-POSE34_LABELS: dict[str, str] = {"idle": "parado", "step": "passo em tesoura", "strike_90": "golpe: braço a 90°",
-                                 "strike_165": "golpe: braço a 165°", "strike_205": "golpe: braço a 205°"}
+POSE34_LABELS: dict[str, str] = {"idle": "idle", "step": "scissor step", "strike_90": "strike: arm at 90°",
+                                 "strike_165": "strike: arm at 165°", "strike_205": "strike: arm at 205°"}
 
 
 def sprites_for_pose(sprites: Mapping[str, Image.Image], pose_name: str,
                      swaps: Mapping[str, Mapping[str, str]] | None = None) -> dict[str, Image.Image]:
-    """Troca peças pelas variantes do quadro (ex.: tronco/cabeça de torção no golpe) quando existirem."""
+    """Swaps parts for the frame's variants (e.g. twist torso/head in the strike) when they exist."""
     out = dict(sprites)
     for part, alt in ((swaps if swaps is not None else POSE34_SWAPS).get(pose_name) or {}).items():
         if alt in sprites:
@@ -231,12 +232,12 @@ def sprites_for_pose(sprites: Mapping[str, Image.Image], pose_name: str,
 
 @dataclass(frozen=True)
 class Joint:
-    """Emenda entre duas peças: o ponto fica em `offset` (px) no referencial do osso `bone`.
-    `parent_end`/`child_end`: qual ponta de cada peça encosta ("top"/"bottom") para comparar a largura;
-    None = a peça não tem "ponta" nessa emenda (o ombro sai do meio do torso): só a outra é comparada.
-    `rule`: "equal" = as pontas e a largura na emenda ficam iguais às atuais; "cover" = a ponta da filha
-    só precisa cobrir a ponta da mãe (barra de casaco sobre a pelve: a silhueta da barra pode mudar),
-    e a largura vira só informação (frestas e furos de contorno continuam valendo)."""
+    """Seam between two parts: the point sits at `offset` (px) in the frame of bone `bone`.
+    `parent_end`/`child_end`: which end of each part touches ("top"/"bottom") to compare the width;
+    None = the part has no "end" at this seam (the shoulder comes out of the middle of the torso): only the other is compared.
+    `rule`: "equal" = the ends and the width at the seam stay equal to the current ones; "cover" = the child's end
+    only needs to cover the parent's end (coat hem over the pelvis: the hem's silhouette may change),
+    and the width becomes informational only (gaps and outline holes still count)."""
     name: str
     parent: str
     child: str
@@ -248,34 +249,34 @@ class Joint:
 
 
 PROFILE_JOINTS: tuple[Joint, ...] = (
-    Joint("cintura", "pelvis", "torso", "torso", parent_end="top", child_end="bottom", rule="cover"),
-    Joint("quadril_L", "pelvis", "thigh_L", "thigh_L", parent_end="bottom"),
-    Joint("quadril_R", "pelvis", "thigh_R", "thigh_R", parent_end="bottom"),
-    Joint("joelho_L", "thigh_L", "shin_L", "shin_L"),
-    Joint("joelho_R", "thigh_R", "shin_R", "shin_R"),
-    Joint("tornozelo_L", "shin_L", "boot_L", "shin_L", (0, -3)),     # topo do cano da bota
-    Joint("tornozelo_R", "shin_R", "boot_R", "shin_R", (0, -3)),
-    Joint("cotovelo_L", "arm_up_L", "arm_low_L", "forearm_L"),
-    Joint("cotovelo_R", "arm_up_R", "arm_low_R", "forearm_R"),
-    Joint("pulso_L", "arm_low_L", "hand_L", "hand_L"),
-    Joint("pulso_R", "arm_low_R", "hand_R", "hand_R"),
-    # ombro: o braço alto pende do torso (x ±1, y 12); o torso não tem ponta ali
-    Joint("ombro_L", "torso", "arm_up_L", "upper_arm_L", parent_end=None),
-    Joint("ombro_R", "torso", "arm_up_R", "upper_arm_R", parent_end=None),
-    # capa: o segmento 1 pende 8 px abaixo do pivô do segmento 0; o 0 pende do torso (x −3, y 12)
-    Joint("capa", "cape_0", "cape_1", "cape_1"),
-    Joint("capa_ombro", "torso", "cape_0", "cape_0", parent_end=None),
-    # pescoço: a cabeça pende do torso (0, 13); a base do pescoço (y0) termina no pivô
-    Joint("pescoco", "torso", "head", "head", parent_end=None, child_end="bottom"),
-    # item de costas (aljava): pende do torso em (−4, 6); só frestas/furos e largura na emenda
-    Joint("costas", "torso", "back", "back", parent_end=None, child_end=None),
-    # empunhadura: o topo do cabo da arma fica no soquete (1 px abaixo da origem da mão)
-    Joint("empunhadura_L", "hand_L", "weapon_L", "weapon_L", parent_end=None),
-    Joint("empunhadura_R", "hand_R", "weapon_R", "weapon_R", parent_end=None),
+    Joint("waist", "pelvis", "torso", "torso", parent_end="top", child_end="bottom", rule="cover"),
+    Joint("hip_L", "pelvis", "thigh_L", "thigh_L", parent_end="bottom"),
+    Joint("hip_R", "pelvis", "thigh_R", "thigh_R", parent_end="bottom"),
+    Joint("knee_L", "thigh_L", "shin_L", "shin_L"),
+    Joint("knee_R", "thigh_R", "shin_R", "shin_R"),
+    Joint("ankle_L", "shin_L", "boot_L", "shin_L", (0, -3)),     # top of the boot shaft
+    Joint("ankle_R", "shin_R", "boot_R", "shin_R", (0, -3)),
+    Joint("elbow_L", "arm_up_L", "arm_low_L", "forearm_L"),
+    Joint("elbow_R", "arm_up_R", "arm_low_R", "forearm_R"),
+    Joint("wrist_L", "arm_low_L", "hand_L", "hand_L"),
+    Joint("wrist_R", "arm_low_R", "hand_R", "hand_R"),
+    # shoulder: the raised arm hangs from the torso (x ±1, y 12); the torso has no end there
+    Joint("shoulder_L", "torso", "arm_up_L", "upper_arm_L", parent_end=None),
+    Joint("shoulder_R", "torso", "arm_up_R", "upper_arm_R", parent_end=None),
+    # cape: segment 1 hangs 8 px below segment 0's pivot; 0 hangs from the torso (x −3, y 12)
+    Joint("cape", "cape_0", "cape_1", "cape_1"),
+    Joint("cape_shoulder", "torso", "cape_0", "cape_0", parent_end=None),
+    # neck: the head hangs from the torso (0, 13); the neck base (y0) ends at the pivot
+    Joint("neck", "torso", "head", "head", parent_end=None, child_end="bottom"),
+    # back item (quiver): hangs from the torso at (−4, 6); only gaps/holes and width at the seam
+    Joint("back", "torso", "back", "back", parent_end=None, child_end=None),
+    # grip: the top of the weapon's handle sits at the socket (1 px below the hand's origin)
+    Joint("grip_L", "hand_L", "weapon_L", "weapon_L", parent_end=None),
+    Joint("grip_R", "hand_R", "weapon_R", "weapon_R", parent_end=None),
 )
 
 
-# ---------------------------------------------------------------- transformações
+# ---------------------------------------------------------------- transforms
 
 def _mat(tx: float = 0.0, ty: float = 0.0, deg: float = 0.0) -> np.ndarray:
     a = math.radians(deg)
@@ -285,23 +286,23 @@ def _mat(tx: float = 0.0, ty: float = 0.0, deg: float = 0.0) -> np.ndarray:
 
 @dataclass
 class Composite:
-    """Resultado da montagem. `owner[i, j]` = índice em `order` da parte que pintou o pixel (-1 = vazio)."""
+    """Result of the assembly. `owner[i, j]` = index in `order` of the part that painted the pixel (-1 = empty)."""
     image: Image.Image
     owner: np.ndarray
     order: list[str]
-    x0: float                       # mundo: borda esquerda da imagem
-    y1: float                       # mundo: borda de cima da imagem
+    x0: float                       # world: left edge of the image
+    y1: float                       # world: top edge of the image
     scale: int
 
     def to_pixel(self, x: float, y: float) -> tuple[int, int]:
-        """Mundo -> (coluna, linha) da imagem."""
+        """World -> (column, row) of the image."""
         return int(math.floor((x - self.x0) * self.scale)), int(math.floor((self.y1 - y) * self.scale))
 
 
 @dataclass
 class Rig:
     bones: Sequence[Bone]
-    parts: Sequence[tuple[str, str]]                     # (parte, osso) na ordem de desenho
+    parts: Sequence[tuple[str, str]]                     # (part, bone) in draw order
     pivots: dict[str, tuple[float, float]] = field(default_factory=dict)
 
     @classmethod
@@ -312,7 +313,7 @@ class Rig:
 
     @classmethod
     def three_quarter(cls, specs: Mapping[str, AssetSpec] | None = None) -> "Rig":
-        """Layout 3/4 (spec-personagem-3-4.md): mesmos ossos/PartId, offsets e ordem de desenho novos."""
+        """3/4 layout (spec-personagem-3-4.md): same bones/PartId, new offsets and draw order."""
         specs = specs or default_specs()
         piv = {p: tuple(map(float, specs[s].pivot_xy())) for p, s in PART_SPEC.items()}
         piv.update(PIVOTS34)
@@ -325,11 +326,11 @@ class Rig:
     def bone_of(self, part: str) -> str:
         return dict(self.parts)[part]
 
-    # ---- ossos
+    # ---- bones
     def world(self, pose: Pose) -> dict[str, np.ndarray]:
-        """Matriz 3x3 (mundo <- osso) de cada osso. O quadril usa pose["hipsY"] no lugar da altura fixa."""
+        """3x3 matrix (world <- bone) of each bone. The hips use pose["hipsY"] in place of the fixed height."""
         out: dict[str, np.ndarray] = {}
-        for b in self.bones:                      # pais vêm antes dos filhos na tabela
+        for b in self.bones:                      # parents come before children in the table
             x, y = b.pos
             if b.name == "hips" and HIPS_Y in pose:
                 y = float(pose[HIPS_Y])
@@ -343,21 +344,21 @@ class Rig:
         return float(p[0]), float(p[1])
 
     def bone_axis(self, bone: str, pose: Pose) -> tuple[float, float]:
-        """Direção (unitária, no mundo) do eixo "para baixo" do osso (o segmento pendurado)."""
+        """Direction (unit, in the world) of the bone's "down" axis (the hanging segment)."""
         m = self.world(pose)[bone]
         v = m[:2, :2] @ np.array([0.0, -1.0])
         return float(v[0]), float(v[1])
 
     def part_matrix(self, part: str, pose: Pose, world: dict[str, np.ndarray] | None = None) -> np.ndarray:
-        """Mundo <- sprite (coordenadas do sprite com origem no canto inferior esquerdo)."""
+        """World <- sprite (sprite coordinates with origin at the bottom left corner)."""
         w = world or self.world(pose)
         px, py = self.pivots[part]
         return w[self.bone_of(part)] @ _mat(-px, -py)
 
-    # ---- amostragem
+    # ---- sampling
     def sample(self, sprites: Mapping[str, Image.Image], pose: Pose, xs: np.ndarray, ys: np.ndarray
                ) -> tuple[np.ndarray, np.ndarray]:
-        """Cor RGBA (N, 4) e dono (N,) nos pontos do mundo (xs, ys)."""
+        """RGBA color (N, 4) and owner (N,) at the world points (xs, ys)."""
         xs = np.asarray(xs, np.float64).ravel()
         ys = np.asarray(ys, np.float64).ravel()
         rgba = np.zeros((xs.size, 4), np.uint8)
@@ -383,7 +384,7 @@ class Rig:
         return rgba, owner
 
     def bounds(self, sprites: Mapping[str, Image.Image], pose: Pose, pad: int = 1) -> tuple[int, int, int, int]:
-        """Caixa (x0, y0, x1, y1) inteira, no mundo, que contém todas as peças na pose."""
+        """Integer box (x0, y0, x1, y1), in the world, containing all the parts in the pose."""
         w = self.world(pose)
         xs, ys = [], []
         for part in self.order:
@@ -400,7 +401,7 @@ class Rig:
 
     def compose(self, sprites: Mapping[str, Image.Image], pose: Pose, scale: int = 1,
                 bounds: tuple[int, int, int, int] | None = None) -> Composite:
-        """Monta o personagem. `bounds` (x0, y0, x1, y1) no mundo fixa o quadro (todas as poses alinhadas)."""
+        """Assembles the character. `bounds` (x0, y0, x1, y1) in the world fixes the frame (all poses aligned)."""
         x0, y0, x1, y1 = bounds or self.bounds(sprites, pose)
         W, H = (x1 - x0) * scale, (y1 - y0) * scale
         jj, ii = np.meshgrid(np.arange(W), np.arange(H))
@@ -411,12 +412,12 @@ class Rig:
         return Composite(img, owner.reshape(H, W), self.order, float(x0), float(y1), scale)
 
 
-# ---------------------------------------------------------------- medidas de emenda
+# ---------------------------------------------------------------- seam measurements
 
 def end_extent(img: Image.Image, pivot: tuple[float, float], end: str,
                outline: str = OUTLINE_COLOR) -> dict[str, float] | None:
-    """Linha de preenchimento (sem contorno) da ponta `end` ("top"/"bottom") da peça: y e x mín/máx
-    relativos ao pivô (bordas de pixel: um pixel x ocupa [x, x+1])."""
+    """Fill row (no outline) of the part's `end` ("top"/"bottom") end: y and min/max x
+    relative to the pivot (pixel edges: a pixel x occupies [x, x+1])."""
     arr = np.asarray(img.convert("RGBA"))
     oc = np.all(arr[..., :3] == hex_to_rgb(outline), axis=2)
     fill = (arr[..., 3] > 0) & ~oc
@@ -438,10 +439,10 @@ def _border(op: np.ndarray) -> np.ndarray:
 
 def seam_stats(comp: Composite, point: tuple[float, float], radius: int = 2,
                outline: str = OUTLINE_COLOR) -> dict[str, Any]:
-    """Numa janela (2·radius+1)² px em volta do ponto da emenda (montagem a 1x):
-    - `gaps`: pixels vazios com opacos dos dois lados (esquerda e direita, ou cima e baixo): fresta;
-    - `outline_breaks`: pixels da borda da silhueta que não são da cor do contorno (contorno furado
-      ou coberto pelo preenchimento da vizinha)."""
+    """In a (2·radius+1)² px window around the seam point (1x assembly):
+    - `gaps`: empty pixels with opaque ones on both sides (left and right, or above and below): gap;
+    - `outline_breaks`: silhouette edge pixels that are not the outline color (outline with holes
+      or covered by the neighbor's fill)."""
     arr = np.asarray(comp.image)
     op = arr[..., 3] > 0
     oc = np.all(arr[..., :3] == hex_to_rgb(outline), axis=2) & op
@@ -464,14 +465,14 @@ def seam_stats(comp: Composite, point: tuple[float, float], radius: int = 2,
 
 def cross_width(rig: Rig, sprites: Mapping[str, Image.Image], pose: Pose, joint: Joint,
                 span: float = 8.0, step: float = 0.125) -> dict[str, float]:
-    """Largura da silhueta na emenda: amostra a linha perpendicular ao osso da peça filha, passando
-    pelo ponto da emenda, e mede o trecho opaco contínuo que contém o ponto (ou o mais próximo).
-    `center` = deslocamento do meio desse trecho em relação ao ponto (px, + = para a frente do osso)."""
+    """Silhouette width at the seam: samples the line perpendicular to the child part's bone, passing
+    through the seam point, and measures the continuous opaque stretch that contains the point (or the nearest one).
+    `center` = offset of that stretch's middle relative to the point (px, + = toward the front of the bone)."""
     px, py = rig.joint_point(joint, pose)
     ax, ay = rig.bone_axis(rig.bone_of(joint.child), pose)
-    nx, ny = -ay, ax                       # perpendicular ("para a frente" quando o osso pende)
+    nx, ny = -ay, ax                       # perpendicular ("forward" when the bone hangs)
     ts = np.arange(-span, span + step / 2, step)
-    # só as duas peças da emenda: braço, mão ou a outra perna passando por perto não contam
+    # only the two parts of the seam: an arm, hand or the other leg passing nearby don't count
     pair = {k: v for k, v in sprites.items() if k in (joint.parent, joint.child)}
     rgba, _ = rig.sample(pair, pose, px + ts * nx, py + ts * ny)
     op = rgba[:, 3] > 0
@@ -493,11 +494,11 @@ def joint_report(rig: Rig, new: Mapping[str, Image.Image], cur: Mapping[str, Ima
                  poses: Mapping[str, Pose], joints: Sequence[Joint] = PROFILE_JOINTS,
                  changed: Sequence[str] | None = None, radius: int = 2, width_tol: float = 0.25
                  ) -> list[dict[str, Any]]:
-    """Teste de junção: compara a montagem com as peças novas (`new`) e com as atuais (`cur`) em cada
-    pose. Só entram emendas que tocam uma peça trocada (`changed`; padrão = as que diferem).
-    Uma emenda passa quando, em toda pose: a largura e o centro da silhueta na emenda ficam a
-    ≤ `width_tol` px dos atuais, e não surgem frestas nem furos de contorno a mais que na montagem atual;
-    e as pontas das peças (linha de preenchimento que encosta) têm o mesmo x mín/máx das atuais."""
+    """Joint test: compares the assembly with the new parts (`new`) and with the current ones (`cur`) in each
+    pose. Only seams that touch a replaced part (`changed`; default = those that differ) are included.
+    A seam passes when, in every pose: the silhouette's width and center at the seam stay within
+    ≤ `width_tol` px of the current ones, and no more gaps or outline holes appear than in the current assembly;
+    and the parts' ends (the fill row that touches) have the same min/max x as the current ones."""
     if changed is None:
         changed = [p for p in new if p in cur and
                    np.asarray(new[p].convert("RGBA")).tobytes() != np.asarray(cur[p].convert("RGBA")).tobytes()]
@@ -544,15 +545,15 @@ def joint_report(rig: Rig, new: Mapping[str, Image.Image], cur: Mapping[str, Ima
 
 
 def report_markdown(rows: Sequence[Mapping[str, Any]]) -> str:
-    lines = ["| emenda | pose | largura nova/atual (Δ) | Δ centro | frestas nova/atual | furos de contorno nova/atual | ok |",
+    lines = [tr("| seam | pose | new/current width (Δ) | Δ center | new/current gaps | new/current outline holes | ok |"),
              "|---|---|---|---|---|---|---|"]
     for r in rows:
         for pose, s in r["poses"].items():
             lines.append(f"| {r['joint']} | {pose} | {s['width_new']:.2f}/{s['width_cur']:.2f} ({s['d_width']:+.2f}) | "
                          f"{s['d_center']:+.2f} | {s['gaps_new']}/{s['gaps_cur']} | {s['breaks_new']}/{s['breaks_cur']} | "
-                         f"{'sim' if s['ok'] else 'NÃO'} |")
+                         f"{tr("yes") if s['ok'] else tr("NO")} |")
     lines.append("")
-    lines.append("| emenda | ponta | peça | x mín..máx nova | atual | Δ |")
+    lines.append(tr("| seam | end | part | min..max x new | current | Δ |"))
     lines.append("|---|---|---|---|---|---|")
     for r in rows:
         for role, e in r["ends"].items():
@@ -566,10 +567,10 @@ def report_markdown(rows: Sequence[Mapping[str, Any]]) -> str:
 
 def covered_outline(rig: Rig, sprites: Mapping[str, Image.Image], pose: Pose, under: str, over: str,
                     max_local_y: float | None = None, outline: str = OUTLINE_COLOR) -> dict[str, Any]:
-    """Quantos pixels do contorno da peça `under` ficam cobertos pelo PREENCHIMENTO da peça `over` na
-    montagem a 1x (contorno coberto por contorno não conta: a linha continua). `max_local_y` limita aos
-    pixels do contorno de `under` com y do sprite ≤ esse valor (ex.: coxa sem a tampa do quadril, y ≤ 8,
-    que fica sob o torso por construção). Ex.: barra do casaco (torso) × contorno da coxa R."""
+    """How many pixels of the `under` part's outline are covered by the FILL of the `over` part in the
+    1x assembly (outline covered by outline doesn't count: the line continues). `max_local_y` limits it to the
+    `under` outline pixels with sprite y ≤ that value (e.g. thigh without the hip cap, y ≤ 8,
+    which sits under the torso by construction). E.g.: coat hem (torso) × R thigh outline."""
     x0, y0, x1, y1 = rig.bounds(sprites, pose)
     W, H = x1 - x0, y1 - y0
     jj, ii = np.meshgrid(np.arange(W), np.arange(H))
@@ -591,15 +592,15 @@ def covered_outline(rig: Rig, sprites: Mapping[str, Image.Image], pose: Pose, un
 
 def visible_area(rig: Rig, sprites: Mapping[str, Image.Image], part: str, poses: Mapping[str, Pose] | Sequence[Pose],
                  ) -> dict[str, Any]:
-    """Área visível real de uma peça na montagem (regra do guia de partes: detalhe que o rig cobre não conta).
+    """Actual visible area of a part in the assembly (parts guide rule: detail that the rig covers doesn't count).
 
-    Para cada pixel opaco do sprite, leva o CENTRO dele ao mundo em cada pose e pergunta quem é o dono da
-    montagem ali: se for a própria peça, o pixel é visível naquela pose. Devolve:
-      `mask`    (H, W) bool, linhas de imagem (topo = 0): visível em pelo menos uma pose;
-      `always`  (H, W) bool: visível em todas as poses;
-      `count`   (H, W) int: em quantas poses;
-      `rows`    {y (de baixo): (opacos, visíveis em alguma pose)}, `hidden_rows` = linhas com pixels opacos
-                que nunca aparecem; `ratio` = visíveis / opacos."""
+    For each opaque pixel of the sprite, takes its CENTER to the world in each pose and asks who owns the
+    assembly there: if it is the part itself, the pixel is visible in that pose. Returns:
+      `mask`    (H, W) bool, image rows (top = 0): visible in at least one pose;
+      `always`  (H, W) bool: visible in all poses;
+      `count`   (H, W) int: in how many poses;
+      `rows`    {y (from the bottom): (opaque, visible in some pose)}, `hidden_rows` = rows with opaque pixels
+                that never show; `ratio` = visible / opaque."""
     img = np.asarray(sprites[part].convert("RGBA"))
     h, w = img.shape[:2]
     op = img[..., 3] > 0
@@ -627,10 +628,10 @@ def visible_area(rig: Rig, sprites: Mapping[str, Image.Image], part: str, poses:
 def seam_report(rig: Rig, sprites: Mapping[str, Image.Image], poses: Mapping[str, Pose],
                 joints: Sequence[Joint] = PROFILE_JOINTS, radius: int = 2,
                 swaps: Mapping[str, Mapping[str, str]] | None = None) -> list[dict[str, Any]]:
-    """Emendas de um conjunto NOVO sem montagem de referência (ex.: a visão 3/4): para cada junta presente,
-    a diferença entre as pontas das duas peças ("degrau", x mín/máx do preenchimento relativo ao pivô; só quando
-    as duas têm ponta) e, em cada pose (a 1x), as frestas e os furos de contorno na janela da emenda.
-    `swaps` = POSE34_SWAPS para trocar tronco/cabeça nos golpes."""
+    """Seams of a NEW set without a reference assembly (e.g. the 3/4 view): for each present joint,
+    the difference between the two parts' ends ("step", min/max x of the fill relative to the pivot; only when
+    both have an end) and, in each pose (at 1x), the gaps and outline holes in the seam window.
+    `swaps` = POSE34_SWAPS to swap torso/head in the strikes."""
     out = []
     for j in joints:
         if j.parent not in sprites or j.child not in sprites:

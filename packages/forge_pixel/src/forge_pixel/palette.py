@@ -1,7 +1,7 @@
-"""Cores: hex <-> RGB, OKLab (numpy), quantização exata sem pontilhado, rampas e escurecimento.
+"""Colors: hex <-> RGB, OKLab (numpy), exact quantization without dithering, ramps and darkening.
 
-A quantização mapeia cada pixel opaco para a cor permitida mais próxima em OKLab (distância
-perceptual). Não há dithering: o resultado é determinístico e cada pixel recebe uma cor da lista.
+Quantization maps each opaque pixel to the closest allowed color in OKLab (perceptual
+distance). There is no dithering: the result is deterministic and each pixel gets a color from the list.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Iterable
 import numpy as np
 from PIL import Image
 
+from forge_core.i18n import tr
 from .spec import norm_hex
 
 
@@ -24,12 +25,12 @@ def rgb_to_hex(rgb: Iterable[int]) -> str:
 
 
 def js_round(x: np.ndarray | float) -> np.ndarray:
-    """Math.round do JavaScript (meio arredonda para cima), usado pelo art/tools/gen-parts.js."""
+    """JavaScript's Math.round (half rounds up), used by art/tools/gen-parts.js."""
     return np.floor(np.asarray(x, dtype=np.float64) + 0.5)
 
 
 def darken(c: str, factor: float = 0.78) -> str:
-    """Multiplica cada canal (arredondamento igual ao gen-parts.js: Math.round(c * f))."""
+    """Multiplies each channel (rounding equal to gen-parts.js: Math.round(c * f))."""
     rgb = np.array(hex_to_rgb(c), dtype=np.float64)
     return rgb_to_hex(np.clip(js_round(rgb * factor), 0, 255).astype(int))
 
@@ -54,7 +55,7 @@ _M2 = np.array([[0.2104542553, 0.7936177850, -0.0040720468],
 
 
 def rgb_to_oklab(rgb: np.ndarray) -> np.ndarray:
-    """rgb (..., 3) em 0..255 -> OKLab (..., 3)."""
+    """rgb (..., 3) in 0..255 -> OKLab (..., 3)."""
     lin = _srgb_to_linear(np.asarray(rgb, dtype=np.float64) / 255.0)
     lms = lin @ _M1.T
     return np.cbrt(lms) @ _M2.T
@@ -72,24 +73,24 @@ def color_distance(a: str, b: str) -> float:
 
 
 def sorted_colors(colors: Iterable[str]) -> list[str]:
-    """Ordem estável (hex normalizado, ordenado) para a quantização ser determinística."""
+    """Stable order (normalized hex, sorted) so quantization is deterministic."""
     return sorted({norm_hex(c) for c in colors})
 
 
 def nearest(color: str, colors: Iterable[str]) -> str:
     cs = sorted_colors(colors)
     if not cs:
-        raise ValueError("paleta vazia")
+        raise ValueError(tr("empty palette"))
     lab = rgb_to_oklab(np.array([hex_to_rgb(c) for c in cs]))
     d = np.linalg.norm(lab - rgb_to_oklab(np.array(hex_to_rgb(color))), axis=1)
     return cs[int(np.argmin(d))]
 
 
 def quantize_array(rgba: np.ndarray, colors: Iterable[str], alpha_threshold: int = 128) -> np.ndarray:
-    """Quantiza os pixels opacos (alfa ≥ limiar) para a cor mais próxima (OKLab). Alfa vira binário."""
+    """Quantizes the opaque pixels (alpha ≥ threshold) to the closest color (OKLab). Alpha becomes binary."""
     cs = sorted_colors(colors)
     if not cs:
-        raise ValueError("paleta vazia")
+        raise ValueError(tr("empty palette"))
     arr = np.asarray(rgba, dtype=np.uint8).copy()
     opaque = arr[..., 3] >= alpha_threshold
     arr[..., 3] = np.where(opaque, 255, 0)
@@ -98,7 +99,7 @@ def quantize_array(rgba: np.ndarray, colors: Iterable[str], alpha_threshold: int
         return arr
     pal_rgb = np.array([hex_to_rgb(c) for c in cs], dtype=np.uint8)
     pal_lab = rgb_to_oklab(pal_rgb)
-    # quantiza por cor única (rápido e idêntico pixel a pixel)
+    # quantizes by unique color (fast and identical pixel by pixel)
     src = arr[opaque, :3]
     uniq, inv = np.unique(src, axis=0, return_inverse=True)
     lab = rgb_to_oklab(uniq)
@@ -113,7 +114,7 @@ def quantize(img: Image.Image, colors: Iterable[str], alpha_threshold: int = 128
 
 
 def reduce_colors(rgba: np.ndarray, max_colors: int) -> np.ndarray:
-    """Sem paleta do projeto: limita a N cores (median cut do Pillow, sem pontilhado). Determinístico."""
+    """No project palette: limits to N colors (Pillow's median cut, no dithering). Deterministic."""
     arr = np.asarray(rgba, dtype=np.uint8).copy()
     opaque = arr[..., 3] == 255
     if not opaque.any():
@@ -124,17 +125,17 @@ def reduce_colors(rgba: np.ndarray, max_colors: int) -> np.ndarray:
     rgb = Image.fromarray(np.ascontiguousarray(arr[..., :3]), "RGB")
     q = rgb.quantize(colors=max_colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
     pal = np.array(q.getpalette()[: 3 * max_colors], dtype=np.uint8).reshape(-1, 3)
-    # recalcula por vizinho mais próximo em OKLab com as cores escolhidas
+    # recomputes by nearest neighbor in OKLab with the chosen colors
     colors = [rgb_to_hex(c) for c in pal]
     out = quantize_array(arr, colors)
     return out
 
 
-# ---------------------------------------------------------------- rampas
+# ---------------------------------------------------------------- ramps
 
 def ramp(color: str, steps: int = 3, spread: float = 0.12, hue_shift: float = 0.0) -> list[str]:
-    """Rampa de tons em OKLab ao redor da cor (escuro -> claro), com deslocamento opcional de matiz
-    nas pontas (sombra mais fria/violeta, luz mais quente). A cor base fica no meio quando `steps` é ímpar."""
+    """Tone ramp in OKLab around the color (dark -> light), with optional hue shift
+    at the ends (cooler/violet shadow, warmer light). The base color stays in the middle when `steps` is odd."""
     if steps < 1:
         return []
     lab = rgb_to_oklab(np.array(hex_to_rgb(color), dtype=np.float64))
@@ -150,7 +151,7 @@ def ramp(color: str, steps: int = 3, spread: float = 0.12, hue_shift: float = 0.
 
 
 def colors_of(img: Image.Image | np.ndarray) -> dict[str, int]:
-    """Cor -> número de pixels opacos (alfa > 0), ordenado por uso (desc) e hex."""
+    """Color -> number of opaque pixels (alpha > 0), sorted by usage (desc) and hex."""
     arr = np.asarray(img.convert("RGBA") if isinstance(img, Image.Image) else img)
     op = arr[..., 3] > 0
     if not op.any():

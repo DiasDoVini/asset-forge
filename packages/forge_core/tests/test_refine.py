@@ -40,7 +40,7 @@ class Fix(Pipeline):
 
     def run(self, ctx, p):
         if p.color == "boom":
-            raise RuntimeError("falhou de propósito")
+            raise RuntimeError("failed on purpose")
         out = ctx.version_dir / "image.png"
         Image.new("RGB", (8, 8), p.color).save(out)
         ctx.meta["extra"] = {"from": ctx.input.ref}
@@ -49,17 +49,17 @@ class Fix(Pipeline):
 
 class R(Refiner):
     id = "fake.thing"
-    default_criteria = ["ser verde"]
+    default_criteria = ["be green"]
 
     def initial_action(self, brief):
         return Action(pipeline="fake.gen", params={"prompt": brief.prompt})
 
     def actions(self):
-        return [ActionSpec("fake.gen", "do zero"), ActionSpec("fake.fix", "corrigir cor")]
+        return [ActionSpec("fake.gen", "from scratch"), ActionSpec("fake.fix", "fix color")]
 
     def previews(self, ctx):
         img = Image.open(ctx.project.store.files_of(ctx.asset, "primary")[0])
-        return [preview_from_image(img, ctx, "p.png", "frente")]
+        return [preview_from_image(img, ctx, "p.png", "front")]
 
 
 @pytest.fixture(autouse=True)
@@ -82,12 +82,12 @@ def _color(project, ref):
 
 def test_manual_loop(project):
     eng = RefineEngine(project)
-    s = eng.create("fake.thing", Brief(prompt="algo verde", max_iterations=5), critic="manual", folder="Testes")
+    s = eng.create("fake.thing", Brief(prompt="something green", max_iterations=5), critic="manual", folder="Tests")
     s = eng.step(s.id)
     assert s.status == "awaiting_review" and s.iterations[0].result == f"{s.asset}@v001"
-    assert s.iterations[0].previews[0].label == "frente"
-    assert project.store.get_meta(s.asset).folder == "Testes"
-    s = eng.review(s.id, Review(score=3, verdict="revise", issues=["está vermelho"],
+    assert s.iterations[0].previews[0].label == "front"
+    assert project.store.get_meta(s.asset).folder == "Tests"
+    s = eng.review(s.id, Review(score=3, verdict="revise", issues=["it is red"],
                                 next_action=Action(pipeline="fake.fix", params={"input_asset": "$current", "color": "#00ff00"})))
     assert s.status == "ready"
     s = eng.step(s.id)
@@ -96,22 +96,22 @@ def test_manual_loop(project):
     assert _color(project, it.result) == (0, 255, 0)
     s = eng.review(s.id, Review(score=9, verdict="accept"))
     assert s.status == "done" and s.final == f"{s.asset}@v002" and s.best == f"{s.asset}@v002"
-    # persistido
+    # persisted
     assert load_session(project, s.id).status == "done"
 
 
 def test_validation_and_errors(project):
     eng = RefineEngine(project)
     s = eng.step(eng.create("fake.thing", Brief(prompt="x")).id)
-    with pytest.raises(ValueError):  # ação fora do catálogo
+    with pytest.raises(ValueError):  # action outside the catalog
         eng.review(s.id, Review(score=2, verdict="revise", next_action=Action(pipeline="fake.other")))
-    with pytest.raises(Exception):  # params inválidos para a ação
+    with pytest.raises(Exception):  # invalid params for the action
         eng.review(s.id, Review(score=2, verdict="revise", next_action=Action(pipeline="fake.fix", params={"nope": 1})))
-    # erro na execução vira parte da iteração; sessão segue para revisão
+    # execution error becomes part of the iteration; session moves on to review
     eng.review(s.id, Review(score=2, verdict="revise",
                             next_action=Action(pipeline="fake.fix", params={"input_asset": "$current", "color": "boom"})))
     s = eng.step(s.id)
-    assert s.status == "awaiting_review" and "falhou de propósito" in s.iterations[-1].error
+    assert s.status == "awaiting_review" and "failed on purpose" in s.iterations[-1].error
     assert s.iterations[-1].result is None
 
 
@@ -124,33 +124,33 @@ def test_api_mode_runs_until_accept_or_limit(project):
     eng = RefineEngine(project, critic=lambda s, r: next(script))
     s = eng.create("fake.thing", Brief(prompt="x", target_score=8), critic="api")
     s = eng.run_until_pause(s.id)
-    # nota 8.5 >= alvo 8 encerra mesmo com verdict=revise
+    # score 8.5 >= target 8 ends it even with verdict=revise
     assert s.status == "done" and len(s.iterations) == 3 and s.final == f"{s.asset}@v003"
     assert _color(project, s.final) == (0, 255, 0)
 
     loop = RefineEngine(project, critic=lambda s, r: Review(score=1, verdict="revise",
-                        next_action=Action(pipeline="fake.gen", params={"prompt": "de novo"})))
+                        next_action=Action(pipeline="fake.gen", params={"prompt": "again"})))
     s2 = loop.run_until_pause(loop.create("fake.thing", Brief(prompt="y", max_iterations=3), critic="api").id)
-    assert s2.status == "done" and len(s2.iterations) == 3 and "limite" in s2.message
+    assert s2.status == "done" and len(s2.iterations) == 3 and "limit" in s2.message
 
 
 def test_api_critic_failure_falls_back_to_manual(project):
     def broken(s, r):
-        raise RuntimeError("sem credencial")
+        raise RuntimeError("no credential")
 
     eng = RefineEngine(project, critic=broken)
     s = eng.run_until_pause(eng.create("fake.thing", Brief(prompt="x"), critic="api").id)
-    assert s.status == "awaiting_review" and s.critic == "manual" and "indisponível" in s.message
+    assert s.status == "awaiting_review" and s.critic == "manual" and "unavailable" in s.message
 
 
 def test_critic_parses_and_validates(project, monkeypatch):
     eng = RefineEngine(project)
-    s = eng.step(eng.create("fake.thing", Brief(prompt="algo verde", criteria=["sem borda"])).id)
+    s = eng.step(eng.create("fake.thing", Brief(prompt="something green", criteria=["no border"])).id)
     replies = iter([
-        {"score": 3, "verdict": "revise", "summary": "s", "issues": ["vermelho"],
-         "next_action": {"pipeline": "fake.nope", "params_json": "{}", "note": ""}},  # inválido -> corrige
-        {"score": 3, "verdict": "revise", "summary": "s", "issues": ["vermelho"],
-         "next_action": {"pipeline": "fake.fix", "params_json": json.dumps({"input_asset": "$current", "color": "#00ff00"}), "note": "pintar"}},
+        {"score": 3, "verdict": "revise", "summary": "s", "issues": ["red"],
+         "next_action": {"pipeline": "fake.nope", "params_json": "{}", "note": ""}},  # invalid -> fixes
+        {"score": 3, "verdict": "revise", "summary": "s", "issues": ["red"],
+         "next_action": {"pipeline": "fake.fix", "params_json": json.dumps({"input_asset": "$current", "color": "#00ff00"}), "note": "paint"}},
     ])
     seen = []
 
@@ -165,9 +165,9 @@ def test_critic_parses_and_validates(project, monkeypatch):
     assert rv.next_action.pipeline == "fake.fix" and rv.reviewer == "claude-api:claude-opus-5-5"
     first = seen[0][0]["content"]
     text = first[0]["text"]
-    assert "algo verde" in text and "ser verde" in text and "sem borda" in text and "fake.fix" in text
-    assert any(b["type"] == "image" for b in first)          # prévia enviada como imagem
-    assert seen[1][-1]["role"] == "user" and "inválida" in seen[1][-1]["content"]
+    assert "something green" in text and "be green" in text and "no border" in text and "fake.fix" in text
+    assert any(b["type"] == "image" for b in first)          # preview sent as an image
+    assert seen[1][-1]["role"] == "user" and "invalid" in seen[1][-1]["content"]
 
 
 def test_server_manual_flow(tmp_path):
@@ -191,7 +191,7 @@ def test_server_manual_flow(tmp_path):
     with TestClient(create_app(settings, isolate_jobs=False)) as c:
         c.post("/api/projects", json={"slug": "demo"})
         assert c.get("/api/refiners").json()["refiners"][0]["id"] == "fake.thing"
-        s = c.post("/api/projects/demo/refine", json={"refiner": "fake.thing", "brief": {"prompt": "verde"}}).json()
+        s = c.post("/api/projects/demo/refine", json={"refiner": "fake.thing", "brief": {"prompt": "green"}}).json()
         s = wait(c, s["id"], "awaiting_review")
         url = s["iterations"][0]["previews"][0]["url"]
         assert c.get(url).status_code == 200
@@ -199,10 +199,10 @@ def test_server_manual_flow(tmp_path):
                      json={"score": 2, "verdict": "revise", "next_action": {"pipeline": "fake.zzz"}})
         assert bad.status_code == 400
         c.post(f"/api/projects/demo/refine/{s['id']}/review",
-               json={"score": 2, "verdict": "revise", "issues": ["vermelho"],
+               json={"score": 2, "verdict": "revise", "issues": ["red"],
                      "next_action": {"pipeline": "fake.fix", "params": {"input_asset": "$current", "color": "#00ff00"}}})
         s = wait(c, s["id"], "awaiting_review")
-        assert len(s["iterations"]) == 2 and s["iterations"][1]["job_id"]  # rodou como job da fila
+        assert len(s["iterations"]) == 2 and s["iterations"][1]["job_id"]  # ran as a queue job
         jobs = c.get("/api/jobs").json()
         assert any("refine" in j["request"]["tags"] for j in jobs)
         s = c.post(f"/api/projects/demo/refine/{s['id']}/review", json={"score": 9, "verdict": "accept"}).json()

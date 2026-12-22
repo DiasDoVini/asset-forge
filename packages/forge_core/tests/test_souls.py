@@ -1,4 +1,4 @@
-"""Creator Souls: ingestão com catálogo, busca, análise de estilo, anexos, export/import e API."""
+"""Creator Souls: ingestion with catalog, search, style analysis, attachments, export/import and API."""
 from pathlib import Path
 
 import numpy as np
@@ -13,7 +13,7 @@ from forge_core.souls.index import SearchIndex, expand_query, tokens
 from forge_core.souls.ingest import build, category_of, first_frame, parse_catalog
 from forge_core.souls.package import export_soul, import_soul
 
-CATALOG = """# catálogo de teste
+CATALOG = """# test catalog
 
 ## Item (4)
 
@@ -34,7 +34,7 @@ CATALOG = """# catálogo de teste
 
 
 def _sprite(color, size=8, scale=2) -> Image.Image:
-    """Sprite de pixel art 2x com contorno escuro."""
+    """2x pixel art sprite with a dark outline."""
     a = np.zeros((size, size, 4), np.uint8)
     a[1:-1, 1:-1] = (*color, 255)
     a[1, 1:-1] = a[-2, 1:-1] = a[1:-1, 1] = a[1:-1, -2] = (20, 20, 20, 255)
@@ -53,7 +53,7 @@ def folder(tmp_path):
     for i in range(4):
         strip.paste(_sprite((60, 120, 255)), (0, i * 16))
     strip.save(d / "NPC_1.png")
-    Image.new("RGBA", (16, 16)).save(d / "Empty_1.png")  # vazia: ignorada
+    Image.new("RGBA", (16, 16)).save(d / "Empty_1.png")  # empty: ignored
     (d / "CATALOG.md").write_text(CATALOG, encoding="utf-8")
     return d
 
@@ -68,7 +68,7 @@ def souls_dir(tmp_path, monkeypatch):
 
 @pytest.fixture
 def soul(folder):
-    s = get_library().create("Teste")
+    s = get_library().create("Test")
     return build(s, folder, describe=False)
 
 
@@ -86,13 +86,13 @@ def test_catalog_and_names(folder):
 
 def test_build_index_and_analysis(soul):
     m = soul.manifest
-    assert m.status == "ready" and m.count == 6  # a vazia foi ignorada
+    assert m.status == "ready" and m.count == 6  # the empty one was ignored
     assert m.categories == {"Item": 4, "NPC": 2}
     assert m.pixel.is_pixel_art and m.pixel.scale == 2 and m.pixel.outline == "#141414"
     assert m.palette and soul.cover.exists() and all(soul.ref_path(e["id"]).exists() for e in soul.entries())
     assert "pixel art" in m.style.prompt and "2x" in m.style.prompt
     slime = next(e for e in soul.entries() if e["stem"] == "NPC_1")
-    assert (slime["fw"], slime["fh"]) == (16, 16)  # 1º quadro do strip
+    assert (slime["fw"], slime["fh"]) == (16, 16)  # 1st frame of the strip
 
 
 def test_retrieval(soul):
@@ -103,7 +103,7 @@ def test_retrieval(soul):
     assert top("inimigo olho")[0] == "DemonEye"
     assert top("bow", categories=["NPC"]) == []
     soul.manifest.pinned = [next(e["id"] for e in soul.entries() if e["name"] == "WoodenBow")]
-    assert top("xyzzy") == ["WoodenBow"]  # sem casamento: usa as fixadas
+    assert top("xyzzy") == ["WoodenBow"]  # no match: uses the pinned ones
 
 
 def test_bm25_prefers_full_coverage():
@@ -146,8 +146,8 @@ def test_soul_ref_as_pipeline_input(soul, tmp_path):
 
 def test_export_import_roundtrip(soul, tmp_path):
     f = export_soul(soul, tmp_path / "x.soul")
-    s2 = import_soul(get_library(), f, "Cópia")
-    assert s2.id != soul.id and s2.manifest.name == "Cópia" and s2.manifest.count == soul.manifest.count
+    s2 = import_soul(get_library(), f, "Copy")
+    assert s2.id != soul.id and s2.manifest.name == "Copy" and s2.manifest.count == soul.manifest.count
     assert s2.retrieve("fire sword", 1)[0]["name"] == "FieryGreatsword"
     assert {s.id for s in get_library().list()} == {soul.id, s2.id}
 
@@ -177,7 +177,7 @@ def test_api(folder, tmp_path):
         assert refs[0]["name"] == "BlueSlime" and refs[0]["ref"].startswith(f"soul:{sid}/")
         exp = c.get(f"/api/souls/{sid}/export")
         assert exp.status_code == 200 and len(exp.content) > 100
-        imp = c.post("/api/souls/import", files={"file": ("a.soul", exp.content)}, data={"name": "Importada"})
+        imp = c.post("/api/souls/import", files={"file": ("a.soul", exp.content)}, data={"name": "Imported"})
         assert imp.status_code == 201
         assert c.delete(f"/api/souls/{sid}").status_code == 200
         assert c.get("/api/projects/p").json()["souls"] == []

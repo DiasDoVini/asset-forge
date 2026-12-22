@@ -16,6 +16,7 @@ import { RefineEditor } from "./refine/RefineEditor"
 import { GeneratorField } from "./GeneratorField"
 import { SideViewsField } from "./SideViewsField"
 import { isMeshFile } from "./mesh"
+import { tr } from '@/core/i18n'
 
 const hasMesh = (a: { files: { path: string; mime?: string | null }[] }) => a.files.some((f) => isMeshFile(f))
 
@@ -36,35 +37,35 @@ registerModality({
   panels: [
     {
       id: "mesh-edit",
-      title: "Editar",
+      title: tr('Edit'),
       placement: "tab",
       component: MeshEditor,
       when: (a) => hasMesh(a) && a.kind !== "animation",
     },
     {
       id: "anim-edit",
-      title: "Animar",
+      title: tr('Animate'),
       placement: "tab",
       component: AnimationEditor,
       when: (a) => a.kind === "animation" && a.modality === "3d",
     },
     {
       id: "refine",
-      title: "Detalhar",
+      title: tr('Detail'),
       placement: "tab",
       component: RefineEditor,
       when: (a) => hasMesh(a) && a.kind === "mesh" && a.modality === "3d",
     },
     {
       id: "paint",
-      title: "Pintar",
+      title: tr('Paint'),
       placement: "tab",
       component: PaintEditor,
       when: (a) => a.modality === "3d" && a.kind !== "print" && a.files.some((f) => f.role === "primary" && /\.glb$/i.test(f.path)),
     },
     {
       id: "skeleton",
-      title: "Esqueleto",
+      title: tr('Skeleton'),
       placement: "tab",
       component: SkeletonEditor,
       when: (a) => a.modality === "3d" && (a.kind === "mesh" ? hasMesh(a) : a.kind === "animation" && (a.extra?.animation as { type?: string } | undefined)?.type === "skeleton"),
@@ -72,7 +73,7 @@ registerModality({
     {
       // concept (2D image or mesh) -> animatable character; rigged character -> more library animations
       id: "character",
-      title: "Personagem",
+      title: tr('Character'),
       placement: "tab",
       component: CharacterPanel,
       when: (a) => (a.modality === "3d" && (a.kind === "mesh" ? hasMesh(a) : a.kind === "animation" && (a.extra?.animation as { type?: string } | undefined)?.type === "skeleton"))
@@ -80,14 +81,14 @@ registerModality({
     },
     {
       id: "rig",
-      title: "Peças",
+      title: tr('Parts'),
       placement: "tab",
       component: RigEditor,
       when: (a) => hasMesh(a) && a.kind !== "print" && a.modality === "3d",
     },
     {
       id: "mesh-info",
-      title: "Malha",
+      title: tr('Mesh'),
       placement: "inspector",
       component: MeshInfoPanel,
       when: (a) => hasMesh(a),

@@ -1,19 +1,19 @@
-"""Animações de sprite: formato em disco, alinhamento, sprite sheet, GIF e JSON (Aseprite).
+"""Sprite animations: on-disk format, alignment, sprite sheet, GIF and JSON (Aseprite).
 
-Uma animação é um asset `kind="animation"` (modalidade 2d). Pasta da versão:
+An animation is an asset `kind="animation"` (modality 2d). Version folder:
 
-    animation.json      primary  — metadados + lista de frames (formato abaixo)
-    frames/000.png      part     — um PNG RGBA por frame, todos do mesmo tamanho
-    sheet.png           texture  — tira horizontal com todos os frames
-    preview.gif         preview  — GIF animado (galeria/UI)
+    animation.json      primary  — metadata + frame list (format below)
+    frames/000.png      part     — one RGBA PNG per frame, all the same size
+    sheet.png           texture  — horizontal strip with all frames
+    preview.gif         preview  — animated GIF (gallery/UI)
 
 animation.json:
     {"base": "knight@v001", "action": "...", "preset": "walk", "method": "video",
      "fps": 10, "loop": true, "anchor": "bottom", "size": [w, h], "pixel": {...} | null,
      "frames": [{"file": "frames/000.png", "duration": 100}, ...]}
 
-Inspirado no Aseprite (frames com duração própria, tags, export sheet+JSON) e em sheets de
-RPG (uma linha por animação de um personagem).
+Inspired by Aseprite (frames with their own duration, tags, sheet+JSON export) and by
+RPG sheets (one row per animation of a character).
 """
 from __future__ import annotations
 
@@ -38,19 +38,19 @@ ANIM_FILE = "animation.json"
 @dataclass(frozen=True)
 class Preset:
     title: str
-    motion: str           # descrição do movimento (inglês: entendida por todos os modelos)
+    motion: str           # motion description (English: understood by all models)
     fps: int
     loop: bool
     anchor: Anchor
     frames: int
-    phases: tuple[str, ...] = ()  # poses-chave (método "edit"), interpoladas para N frames
+    phases: tuple[str, ...] = ()  # key poses ("edit" method), interpolated to N frames
 
 
 PRESETS: dict[str, Preset] = {
-    "idle": Preset("Parado (idle)", "idle stance, subtle breathing, chest gently rising and falling, slight sway, blinking",
+    "idle": Preset("Idle", "idle stance, subtle breathing, chest gently rising and falling, slight sway, blinking",
                    6, True, "bottom", 4,
                    ("neutral standing pose", "chest slightly raised, inhaling", "neutral standing pose", "body slightly lowered, exhaling")),
-    "walk": Preset("Andar", "walking in place, natural walk cycle, arms swinging opposite to the legs", 10, True, "bottom", 8,
+    "walk": Preset("Walk", "walking in place, natural walk cycle, arms swinging opposite to the legs", 10, True, "bottom", 8,
                    ("contact pose: front leg forward heel down, back leg extended, arms opposite",
                     "down pose: body lowest, front knee bent taking the weight",
                     "passing pose: back leg lifted passing under the body, supporting leg straight",
@@ -59,7 +59,7 @@ PRESETS: dict[str, Preset] = {
                     "down pose on the other leg",
                     "passing pose with the other leg lifted",
                     "up pose pushing off with the other foot")),
-    "run": Preset("Correr", "running in place, fast run cycle, body leaning forward, arms pumping", 12, True, "bottom", 8,
+    "run": Preset("Run", "running in place, fast run cycle, body leaning forward, arms pumping", 12, True, "bottom", 8,
                   ("contact: front foot striking the ground, leaning forward",
                    "recoil: knee bent absorbing impact",
                    "passing: back leg swinging forward high",
@@ -72,40 +72,40 @@ PRESETS: dict[str, Preset] = {
                      12, False, "bottom", 6,
                      ("ready stance", "anticipation: weapon pulled back, body coiled", "strike: weapon swinging fast forward",
                       "impact: arm fully extended", "follow-through: weapon past the target", "recovery back to ready stance")),
-    "jump": Preset("Pulo", "jumping: crouch, take off, rise, apex in the air, fall, land", 10, False, "union", 6,
+    "jump": Preset("Jump", "jumping: crouch, take off, rise, apex in the air, fall, land", 10, False, "union", 6,
                    ("crouch preparing to jump", "take off, legs extending", "rising in the air, knees tucked",
                     "apex of the jump", "falling, legs reaching down", "landing, knees bent absorbing")),
-    "hurt": Preset("Dano", "getting hit and recoiling backwards in pain, then recovering", 10, False, "bottom", 4,
+    "hurt": Preset("Hurt", "getting hit and recoiling backwards in pain, then recovering", 10, False, "bottom", 4,
                    ("neutral", "hit: head and torso jerked back, pained face", "recoiling further back", "recovering to neutral")),
-    "death": Preset("Morte", "dying: staggering, collapsing and falling to the ground, lying still", 8, False, "union", 6,
+    "death": Preset("Death", "dying: staggering, collapsing and falling to the ground, lying still", 8, False, "union", 6,
                     ("hit and staggering", "knees buckling", "falling down", "hitting the ground", "lying on the ground", "lying still")),
-    "cast": Preset("Magia", "casting a spell: raising hands, magical energy gathering, releasing the spell forward", 10, False, "bottom", 6,
+    "cast": Preset("Cast", "casting a spell: raising hands, magical energy gathering, releasing the spell forward", 10, False, "bottom", 6,
                    ("neutral", "hands raising", "energy gathering in the hands, glowing", "hands thrust forward releasing",
                     "spell released, glow fading", "back to neutral")),
-    "spin": Preset("Girar (item)", "rotating 360 degrees around its vertical axis, like a spinning collectible item", 12, True, "center", 8,
+    "spin": Preset("Spin (item)", "rotating 360 degrees around its vertical axis, like a spinning collectible item", 12, True, "center", 8,
                    ("front view", "rotated 45 degrees", "side view", "rotated 135 degrees", "back view", "rotated 225 degrees",
                     "other side view", "rotated 315 degrees")),
-    "float": Preset("Flutuar (item)", "floating gently up and down with a soft glow, collectible item bobbing", 8, True, "union", 6,
+    "float": Preset("Float (item)", "floating gently up and down with a soft glow, collectible item bobbing", 8, True, "union", 6,
                     ("at rest", "slightly up", "highest", "slightly up", "at rest", "slightly down")),
 }
 
 
 def phases_for(preset: Preset | None, action: str, n: int) -> list[str]:
-    """Descrição da pose de cada frame (método por frame)."""
+    """Pose description for each frame (per-frame method)."""
     if preset and preset.phases:
         k = len(preset.phases)
         return [preset.phases[min(k - 1, int(i * k / n))] for i in range(n)]
     return [f"pose {i + 1} of {n}, at {round(100 * i / n)}% of the motion" for i in range(n)]
 
 
-# ---------------------------------------------------------------- formato
+# ---------------------------------------------------------------- format
 
 @dataclass
 class Animation:
     frames: list[Image.Image]
     fps: int = 10
     loop: bool = True
-    durations: list[int] | None = None   # ms por frame (None = 1000/fps)
+    durations: list[int] | None = None   # ms per frame (None = 1000/fps)
     meta: dict[str, Any] = field(default_factory=dict)  # base, action, preset, method, anchor, pixel...
 
     def __post_init__(self) -> None:
@@ -149,7 +149,7 @@ def _preview_scale(size: tuple[int, int]) -> int:
     return max(1, 192 // max(1, max(size)))
 
 
-# ---------------------------------------------------------------- alinhamento
+# ---------------------------------------------------------------- alignment
 
 def _alpha(img: Image.Image) -> np.ndarray:
     return np.asarray(img.convert("RGBA"))[..., 3]
@@ -169,12 +169,12 @@ def _centroid_x(a: np.ndarray) -> float:
 
 
 def align_frames(frames: list[Image.Image], anchor: Anchor = "bottom", pad: int = 4) -> list[Image.Image]:
-    """Põe todos os frames no mesmo canvas.
+    """Puts all frames on the same canvas.
 
-    bottom: pés na mesma linha de base e centro de massa horizontal fixo ("in place").
-    center: centro de massa fixo nos dois eixos (itens girando).
-    union:  recorte comum a todos (preserva deslocamento real: pulo, queda) — câmera fixa.
-    none:   só padroniza o tamanho do canvas.
+    bottom: feet on the same baseline and fixed horizontal center of mass ("in place").
+    center: fixed center of mass on both axes (spinning items).
+    union:  crop common to all (preserves real displacement: jump, fall) — fixed camera.
+    none:   only standardizes the canvas size.
     """
     frames = [f.convert("RGBA") for f in frames]
     if anchor == "none" or not frames:
@@ -196,7 +196,7 @@ def align_frames(frames: list[Image.Image], anchor: Anchor = "bottom", pad: int 
         r, b_ = max(b[2] for b in valid), max(b[3] for b in valid)
         return [_pad(f.crop((l, t, r, b_)), pad) for f in frames]
 
-    # bottom / center: recorta cada frame e alinha pelo âncora
+    # bottom / center: crops each frame and aligns by the anchor
     crops, anchors = [], []
     for f, a, box in zip(frames, alphas, boxes):
         if not box:
@@ -242,7 +242,7 @@ def _pad(img: Image.Image, pad: int) -> Image.Image:
 
 
 def fit_canvas(frames: list[Image.Image], size: tuple[int, int], anchor: Anchor = "bottom") -> list[Image.Image]:
-    """Encaixa frames (já alinhados entre si) num canvas fixo, ex.: o tamanho de uma animação existente."""
+    """Fits frames (already aligned with each other) onto a fixed canvas, e.g. the size of an existing animation."""
     w, h = size
     out = []
     for f in frames:
@@ -256,7 +256,7 @@ def fit_canvas(frames: list[Image.Image], size: tuple[int, int], anchor: Anchor 
 
 
 def match_height(frames: list[Image.Image], target_h: int) -> list[Image.Image]:
-    """Escala uniforme para que o maior frame tenha `target_h` de altura de conteúdo."""
+    """Uniform scale so that the largest frame has `target_h` of content height."""
     hs = [b[3] - b[1] for b in (_bbox(_alpha(f)) for f in frames) if b]
     if not hs:
         return frames
@@ -270,7 +270,7 @@ def match_height(frames: list[Image.Image], target_h: int) -> list[Image.Image]:
 
 def build_sheet(frames: list[Image.Image], layout: str = "row", columns: int | None = None, padding: int = 0,
                 scale: int = 1) -> tuple[Image.Image, list[tuple[int, int, int, int]]]:
-    """Grade de frames (todos do mesmo tamanho). Retorna (imagem, [x, y, w, h] por frame)."""
+    """Frame grid (all the same size). Returns (image, [x, y, w, h] per frame)."""
     n = len(frames)
     fw, fh = frames[0].width * scale, frames[0].height * scale
     if layout == "row":
@@ -294,7 +294,7 @@ def build_sheet(frames: list[Image.Image], layout: str = "row", columns: int | N
 def aseprite_json(image_name: str, sheet_size: tuple[int, int], rects: list[tuple[int, int, int, int]],
                   durations: list[int], tags: list[dict[str, Any]], frame_prefix: str = "frame",
                   slices: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """JSON no formato "array" do Aseprite (lido por Phaser `load.aseprite`, Godot/Unity importers)."""
+    """JSON in Aseprite's "array" format (read by Phaser `load.aseprite`, Godot/Unity importers)."""
     frames = []
     for i, ((x, y, w, h), dur) in enumerate(zip(rects, durations)):
         frames.append({
@@ -319,7 +319,7 @@ def aseprite_json(image_name: str, sheet_size: tuple[int, int], rects: list[tupl
 
 
 def _slice_json(s: dict[str, Any]) -> dict[str, Any]:
-    """Fatia no formato do JSON do Aseprite (uma chave, no quadro 0)."""
+    """Slice in Aseprite JSON format (one key, on frame 0)."""
     key: dict[str, Any] = {"frame": int(s.get("frame", 0)),
                            "bounds": {"x": s["x"], "y": s["y"], "w": s["w"], "h": s["h"]}}
     if s.get("center"):
@@ -348,7 +348,7 @@ def _hex_rgb(c: str) -> tuple[int, int, int]:
 
 def save_gif(frames: list[Image.Image], durations: list[int], path: Path, scale: int = 1, loop: bool = True,
              background: str | None = None) -> Path:
-    """GIF animado. Sem `background`: transparência binária (alpha >= 128) com disposal=2."""
+    """Animated GIF. Without `background`: binary transparency (alpha >= 128) with disposal=2."""
     out = []
     for f in frames:
         f = f.convert("RGBA")
@@ -381,14 +381,14 @@ def save_gif(frames: list[Image.Image], durations: list[int], path: Path, scale:
 
 def find_cycle(frames: list[Image.Image], min_period: int = 6, warmup_frac: float = 0.2,
                size: tuple[int, int] = (64, 64)) -> tuple[int, int, float] | None:
-    """Acha o melhor trecho cíclico [s, s+P) num vídeo: o frame s+P volta a ser quase igual a s,
-    com bastante movimento no meio. Pula o arranque (o vídeo começa parado na pose base).
-    Retorna (s, P, qualidade) ou None se não houver movimento suficiente."""
+    """Finds the best cyclic span [s, s+P) in a video: frame s+P is almost equal to s again,
+    with plenty of motion in between. Skips the start-up (the video starts still in the base pose).
+    Returns (s, P, quality) or None if there is not enough motion."""
     n = len(frames)
     if n < min_period * 2:
         return None
     small = np.stack([np.asarray(f.convert("RGBA").resize(size, Image.Resampling.BILINEAR), np.float32) for f in frames])
-    # considera cor * alpha (fundo transparente não conta)
+    # considers color * alpha (a transparent background doesn't count)
     a = small[..., 3:4] / 255.0
     feat = (small[..., :3] * a).reshape(n, -1)
     D = np.abs(feat[:, None, :] - feat[None, :, :]).mean(-1)
@@ -399,10 +399,10 @@ def find_cycle(frames: list[Image.Image], min_period: int = 6, warmup_frac: floa
         for s in range(warm, n - P):
             seg = D[s, s + 1:s + P]
             motion = float(seg.max())
-            if motion < 0.5 * motion_scale:  # trecho parado
+            if motion < 0.5 * motion_scale:  # still section
                 continue
-            closure = D[s, s + P] / motion          # 0 = fecha perfeito
-            score = closure * (1 + 0.015 * P)       # prefere um ciclo (não dois)
+            closure = D[s, s + P] / motion          # 0 = closes perfectly
+            score = closure * (1 + 0.015 * P)       # prefers one cycle (not two)
             if best is None or score < best[0]:
                 best = (score, s, P)
     if best is None:
@@ -412,7 +412,7 @@ def find_cycle(frames: list[Image.Image], min_period: int = 6, warmup_frac: floa
 
 
 def sample_indices(total: int, n: int, loop: bool) -> list[int]:
-    """Índices de n frames espaçados em `total` (num loop, o último frame == primeiro é ignorado)."""
+    """Indices of n frames spaced across `total` (in a loop, the last frame == first is ignored)."""
     span = total - 1 if loop else total
     if n >= span:
         return list(range(span if loop else total))

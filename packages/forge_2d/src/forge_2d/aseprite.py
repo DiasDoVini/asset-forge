@@ -1,15 +1,15 @@
-"""Leitura e escrita do formato binário do Aseprite (.aseprite / .ase), sem depender do Aseprite.
+"""Reading and writing the Aseprite binary format (.aseprite / .ase), without depending on Aseprite.
 
-Referência: https://github.com/aseprite/aseprite/blob/main/docs/ase-file-specs.md
+Reference: https://github.com/aseprite/aseprite/blob/main/docs/ase-file-specs.md
 
-Leitura: RGBA, tons de cinza e indexado (paleta + índice transparente); camadas (visibilidade, grupos, opacidade,
-modos de mistura mais comuns), cels raw/comprimidos/ligados, camadas de tilemap com tilesets embutidos, tags (com
-direção e repetições), durações por frame e fatias (retângulo, centro de 9-slice e pivô). Camadas de referência e
-tilesets externos são pulados.
-Cada frame vem composto numa imagem RGBA do tamanho do canvas; `layers=True` devolve também cada camada à parte.
+Reading: RGBA, grayscale and indexed (palette + transparent index); layers (visibility, groups, opacity,
+the most common blend modes), raw/compressed/linked cels, tilemap layers with embedded tilesets, tags (with
+direction and repeats), per-frame durations and slices (rectangle, 9-slice center and pivot). Reference layers and
+external tilesets are skipped.
+Each frame comes composited into an RGBA image of the canvas size; `layers=True` also returns each layer separately.
 
-Escrita: RGBA, uma camada por vez (ou várias, com nome), um cel comprimido por frame/camada, tags e durações.
-O que se grava é lido de volta por este módulo e pelo Aseprite.
+Writing: RGBA, one layer at a time (or several, named), one compressed cel per frame/layer, tags and durations.
+What is written is read back by this module and by Aseprite.
 """
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ from typing import Any, BinaryIO
 
 import numpy as np
 from PIL import Image
+
+from forge_core.i18n import tr
 
 MAGIC_FILE = 0xA5E0
 MAGIC_FRAME = 0xF1FA
@@ -39,13 +41,13 @@ class AsepriteError(ValueError):
 class AseLayer:
     name: str
     flags: int
-    type: int            # 0 normal, 1 grupo, 2 tilemap
+    type: int            # 0 normal, 1 group, 2 tilemap
     child_level: int
     blend: int
     opacity: int
-    tileset: int | None = None   # camadas de tilemap
-    effects: list[dict[str, Any]] = field(default_factory=list)   # efeitos do editor do Asset Forge
-    clip: bool = False           # máscara de recorte (só onde a camada de baixo tem pixels)
+    tileset: int | None = None   # tilemap layers
+    effects: list[dict[str, Any]] = field(default_factory=list)   # Asset Forge editor effects
+    clip: bool = False           # clipping mask (only where the layer below has pixels)
 
     @property
     def visible(self) -> bool:
@@ -63,9 +65,9 @@ class AseCel:
     y: int
     opacity: int
     z: int
-    image: Image.Image | None      # RGBA (tilemaps: renderizado a partir do tileset no fim da leitura)
-    link: int | None = None        # frame de onde copiar (cel ligado)
-    tilemap: tuple[int, int, list[int]] | None = None   # (colunas, linhas, índices) em cels de tilemap
+    image: Image.Image | None      # RGBA (tilemaps: rendered from the tileset at the end of reading)
+    link: int | None = None        # frame to copy from (linked cel)
+    tilemap: tuple[int, int, list[int]] | None = None   # (columns, rows, indices) in tilemap cels
 
 
 @dataclass
@@ -83,7 +85,7 @@ class AseFile:
     height: int
     color_depth: int
     layers: list[AseLayer] = field(default_factory=list)
-    frames: list[list[AseCel]] = field(default_factory=list)   # cels de cada frame
+    frames: list[list[AseCel]] = field(default_factory=list)   # cels of each frame
     durations: list[int] = field(default_factory=list)         # ms
     tags: list[AseTag] = field(default_factory=list)
     palette: list[tuple[int, int, int, int]] = field(default_factory=list)
@@ -91,11 +93,11 @@ class AseFile:
     tilesets: dict[int, tuple[int, int, list[Image.Image]]] = field(default_factory=dict)  # id -> (tw, th, tiles)
     grid: tuple[int, int, int, int] = (0, 0, 16, 16)
     pixel_ratio: tuple[int, int] = (1, 1)
-    skipped: list[str] = field(default_factory=list)           # o que não foi lido (tilemaps...)
+    skipped: list[str] = field(default_factory=list)           # what was not read (tilemaps...)
 
-    # ---- composição -----------------------------------------------------
+    # ---- composition -----------------------------------------------------
     def parents(self, idx: int) -> list[int]:
-        """Índices dos grupos acima da camada. No arquivo o grupo vem ANTES dos filhos (nível + 1)."""
+        """Indices of the groups above the layer. In the file the group comes BEFORE its children (level + 1)."""
         out = []
         level = self.layers[idx].child_level
         for j in range(idx - 1, -1, -1):
@@ -108,11 +110,11 @@ class AseFile:
         return out
 
     def _layer_visible(self, idx: int) -> bool:
-        """Visível se ela e todos os grupos acima dela estão visíveis."""
+        """Visible if it and all the groups above it are visible."""
         return self.layers[idx].visible and all(self.layers[j].visible for j in self.parents(idx))
 
     def resolved_cels(self, frame: int) -> list[AseCel]:
-        """Cels do frame com os ligados já resolvidos para a imagem original."""
+        """Cels of the frame with linked ones already resolved to the original image."""
         out = []
         for c in self.frames[frame]:
             if c.link is not None:
@@ -125,7 +127,7 @@ class AseFile:
         return out
 
     def _placed(self, c: AseCel) -> np.ndarray:
-        """Cel no tamanho do canvas (uint8 RGBA), com a opacidade do cel aplicada."""
+        """Cel at canvas size (uint8 RGBA), with the cel opacity applied."""
         out = np.zeros((self.height, self.width, 4), np.uint8)
         arr = np.asarray(c.image.convert("RGBA"), np.uint8)
         h, w = arr.shape[:2]
@@ -167,7 +169,7 @@ class AseFile:
 
 
 def _blend(dst: np.ndarray, src: np.ndarray, mode: int) -> np.ndarray:
-    """Composição premultiplicada-correta de src sobre dst (floats 0..1) com o modo de mistura do Aseprite."""
+    """Premultiplied-correct composition of src over dst (floats 0..1) with the Aseprite blend mode."""
     sa, da = src[..., 3:4], dst[..., 3:4]
     sc, dc = src[..., :3], dst[..., :3]
     name = BLEND_NAMES[mode] if 0 <= mode < len(BLEND_NAMES) else "normal"
@@ -197,16 +199,16 @@ def _blend(dst: np.ndarray, src: np.ndarray, mode: int) -> np.ndarray:
         b = np.where(sc <= 0, 0.0, 1 - np.minimum(1.0, (1 - dc) / np.maximum(1e-6, sc)))
     elif name == "divide":
         b = np.where(sc <= 0, 1.0, np.minimum(1.0, dc / np.maximum(1e-6, sc)))
-    else:  # normal (e hue/sat/cor/luminosidade, que ficam como normal)
+    else:  # normal (and hue/sat/color/luminosity, which stay as normal)
         b = sc
     ra = sa + da * (1 - sa)
-    # onde há fundo, a mistura entra proporcional à opacidade do fundo; onde não há, vale a cor da fonte
+    # where there's a backdrop, the blend is proportional to its opacity; where there isn't, the source color wins
     mixed = (1 - da) * sc + da * b
     rc = np.where(ra > 0, (sa * mixed + (1 - sa) * da * dc) / np.maximum(ra, 1e-6), 0.0)
     return np.concatenate([rc, ra], axis=-1)
 
 
-# ---------------------------------------------------------------- leitura
+# ---------------------------------------------------------------- reading
 
 class _R:
     def __init__(self, data: bytes) -> None:
@@ -270,11 +272,11 @@ def _pixels_to_rgba(raw: bytes, w: int, h: int, depth: int, palette: list[tuple[
         rgba = pal[idx].copy()
         rgba[idx == transparent, 3] = 0
         return Image.fromarray(rgba, "RGBA")
-    raise AsepriteError(f"profundidade de cor não suportada: {depth}")
+    raise AsepriteError(tr("unsupported color depth: {depth}", depth=depth))
 
 
 def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
-    """Lê um .aseprite/.ase. Levanta AsepriteError se não for um arquivo válido."""
+    """Reads an .aseprite/.ase. Raises AsepriteError if it is not a valid file."""
     if isinstance(src, (str, Path)):
         data = Path(src).read_bytes()
     elif isinstance(src, bytes):
@@ -282,14 +284,14 @@ def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
     else:
         data = src.read()
     if len(data) < 128:
-        raise AsepriteError("arquivo curto demais para ser um .aseprite")
+        raise AsepriteError(tr("file too short to be an .aseprite"))
     r = _R(data)
-    r.u32()  # tamanho do arquivo
+    r.u32()  # file size
     if r.u16() != MAGIC_FILE:
-        raise AsepriteError("não é um arquivo Aseprite (assinatura 0xA5E0 ausente)")
+        raise AsepriteError(tr("not an Aseprite file (signature 0xA5E0 missing)"))
     n_frames, w, h, depth = r.u16(), r.u16(), r.u16(), r.u16()
     flags = r.u32()
-    r.u16()          # velocidade (obsoleta)
+    r.u16()          # speed (obsolete)
     r.skip(8)
     transparent = r.u8()
     r.skip(3)
@@ -298,7 +300,7 @@ def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
     gx, gy, gw, gh = r.i16(), r.i16(), r.u16(), r.u16()
     r.skip(84)
     if depth not in (8, 16, 32):
-        raise AsepriteError(f"profundidade de cor inválida: {depth}")
+        raise AsepriteError(tr("invalid color depth: {depth}", depth=depth))
     ase = AseFile(w, h, depth, pixel_ratio=(pw or 1, ph or 1))
     if gw and gh:
         ase.grid = (gx, gy, gw, gh)
@@ -312,7 +314,7 @@ def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
         fstart = r.p
         fsize = r.u32()
         if r.u16() != MAGIC_FRAME:
-            raise AsepriteError(f"frame {fi}: assinatura 0xF1FA ausente")
+            raise AsepriteError(tr("frame {fi}: 0xF1FA signature missing", fi=fi))
         old_chunks = r.u16()
         duration = r.u16()
         r.skip(2)
@@ -345,7 +347,7 @@ def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
                     raw = zlib.decompress(body) if ctp == 2 else body
                     bpp = {32: 4, 16: 2, 8: 1}[depth]
                     if len(raw) < cw * ch * bpp:
-                        raise AsepriteError(f"frame {fi}: cel truncado")
+                        raise AsepriteError(tr("frame {fi}: truncated cel", fi=fi))
                     img = _pixels_to_rgba(raw, cw, ch, depth, ase.palette, transparent) if cw and ch else None
                     ase.frames[fi].append(AseCel(li, x, y, op, z, img))
                 elif ctp == 3:
@@ -353,13 +355,13 @@ def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
                     id_mask = r.u32()
                     r.skip(12 + 10)
                     if bits != 32:
-                        ase.skipped.append(f"tilemap com {bits} bits por tile (frame {fi})")
+                        ase.skipped.append(tr("tilemap with {bits} bits per tile (frame {fi})", bits=bits, fi=fi))
                     else:
                         raw = zlib.decompress(r.bytes(cend - r.p))
                         ids = [v & id_mask for v in struct.unpack_from(f"<{tw_ * th_}I", raw)]
                         ase.frames[fi].append(AseCel(li, x, y, op, z, None, tilemap=(tw_, th_, ids)))
                 else:
-                    ase.skipped.append(f"cel de tipo {ctp} (camada {li}, frame {fi})")
+                    ase.skipped.append(tr("cel of type {ctp} (layer {li}, frame {fi})", ctp=ctp, li=li, fi=fi))
             elif ctype == 0x2023:  # tileset
                 ts_id, ts_flags, count = r.u32(), r.u32(), r.u32()
                 tw_, th_ = r.u16(), r.u16()
@@ -374,7 +376,7 @@ def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
                     tiles = [sheet.crop((0, i * th_, tw_, (i + 1) * th_)) for i in range(count)] if sheet else []
                     ase.tilesets[ts_id] = (tw_, th_, tiles)
                 else:
-                    ase.skipped.append(f"tileset externo \"{ts_name}\"")
+                    ase.skipped.append(tr("external tileset \"{ts_name}\"", ts_name=ts_name))
             elif ctype == 0x2018:  # tags
                 n = r.u16()
                 r.skip(8)
@@ -382,7 +384,7 @@ def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
                     a, b, d, rep = r.u16(), r.u16(), r.u8(), r.u16()
                     r.skip(6 + 3 + 1)
                     ase.tags.append(AseTag(r.string(), a, b, DIRECTIONS[d] if d < 4 else "forward", rep))
-            elif ctype == 0x2019:  # paleta
+            elif ctype == 0x2019:  # palette
                 total = r.u32()
                 first, last = r.u32(), r.u32()
                 r.skip(8)
@@ -409,7 +411,7 @@ def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
                             ase.palette.append((0, 0, 0, 255))
                         ase.palette[pos + i] = (rr, gg, bb, 255)
                     pos += n
-            elif ctype == 0x2022:  # fatias
+            elif ctype == 0x2022:  # slices
                 n = r.u32()
                 flags_s = r.u32()
                 r.skip(4)
@@ -429,7 +431,7 @@ def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
                         r.skip(8)
                         sl["pivot"] = {"x": px_, "y": py_}
                     ase.slices.append(sl)
-            elif ctype == 0x2020 and prev_chunk == 0x2004 and ase.layers:  # dados do Asset Forge na camada
+            elif ctype == 0x2020 and prev_chunk == 0x2004 and ase.layers:  # Asset Forge data on the layer
                 uflags = r.u32()
                 if uflags & 1:
                     txt = r.string()
@@ -440,8 +442,8 @@ def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
                             ase.layers[-1].effects = list(meta.get("effects") or [])
                             ase.layers[-1].clip = bool(meta.get("clip"))
                         except ValueError:
-                            ase.skipped.append(f"dados da camada \"{ase.layers[-1].name}\" ilegíveis")
-            elif ctype == 0x2020 and prev_chunk == 0x2022 and ase.slices:  # cor da fatia
+                            ase.skipped.append(tr("data of layer \"{name}\" unreadable", name=ase.layers[-1].name))
+            elif ctype == 0x2020 and prev_chunk == 0x2022 and ase.slices:  # slice color
                 uflags = r.u32()
                 if uflags & 1:
                     r.string()
@@ -456,7 +458,7 @@ def read_aseprite(src: str | Path | bytes | BinaryIO) -> AseFile:
 
 
 def _render_tilemaps(ase: AseFile) -> None:
-    """Cels de tilemap viram imagem (tiles do tileset colados na grade, a partir da posição do cel)."""
+    """Tilemap cels become an image (tileset tiles pasted on the grid, from the cel position)."""
     for fi, cels in enumerate(ase.frames):
         for c in cels:
             if c.tilemap is None:
@@ -464,7 +466,7 @@ def _render_tilemaps(ase: AseFile) -> None:
             lay = ase.layers[c.layer] if c.layer < len(ase.layers) else None
             ts = ase.tilesets.get(lay.tileset) if lay and lay.tileset is not None else None
             if ts is None:
-                ase.skipped.append(f"tilemap sem tileset (frame {fi})")
+                ase.skipped.append(tr("tilemap without tileset (frame {fi})", fi=fi))
                 continue
             tw, th, tiles = ts
             cols, rows, ids = c.tilemap
@@ -475,7 +477,7 @@ def _render_tilemaps(ase: AseFile) -> None:
             c.image = img
 
 
-# ---------------------------------------------------------------- escrita
+# ---------------------------------------------------------------- writing
 
 def _chunk(ctype: int, body: bytes) -> bytes:
     return struct.pack("<IH", len(body) + 6, ctype) + body
@@ -489,14 +491,14 @@ def _string(s: str) -> bytes:
 def write_aseprite(path: str | Path, frames: list[Image.Image] | list[list[tuple[str, Image.Image]]],
                    durations: list[int] | None = None, tags: list[dict[str, Any]] | None = None,
                    slices: list[dict[str, Any]] | None = None) -> Path:
-    """Grava um .aseprite RGBA.
+    """Writes an RGBA .aseprite.
 
-    `frames`: lista de imagens (uma camada "Layer 1") ou, por frame, lista de (nome da camada, imagem) — as camadas
-    são as mesmas em todos os frames, na ordem de baixo para cima. Todas as imagens têm o mesmo tamanho.
+    `frames`: list of images (one layer "Layer 1") or, per frame, list of (layer name, image) — the layers
+    are the same in all frames, ordered bottom to top. All images are the same size.
     `tags`: [{"name", "from", "to", "direction": forward|reverse|pingpong|pingpong_reverse, "repeat"}].
     """
     if not frames:
-        raise AsepriteError("sem frames para gravar")
+        raise AsepriteError(tr("no frames to write"))
     per_frame: list[list[tuple[str, Image.Image]]] = [
         [("Layer 1", f)] if isinstance(f, Image.Image) else list(f) for f in frames]  # type: ignore[arg-type]
     names = [n for n, _ in per_frame[0]]
@@ -507,10 +509,10 @@ def write_aseprite(path: str | Path, frames: list[Image.Image] | list[list[tuple
     out = bytearray()
     for fi, layers in enumerate(per_frame):
         if [n for n, _ in layers] != names:
-            raise AsepriteError("as camadas devem ser as mesmas em todos os frames")
+            raise AsepriteError(tr("layers must be the same in all frames"))
         chunks = []
         if fi == 0:
-            chunks.append(_chunk(0x2007, struct.pack("<HHI", 1, 0, 0) + b"\0" * 8))   # perfil de cor: sRGB
+            chunks.append(_chunk(0x2007, struct.pack("<HHI", 1, 0, 0) + b"\0" * 8))   # color profile: sRGB
             for name in names:
                 chunks.append(_chunk(0x2004, struct.pack("<HHHHHHB3x", 3, 0, 0, 0, 0, 0, 255) + _string(name)))
             if tags:
@@ -522,7 +524,7 @@ def write_aseprite(path: str | Path, frames: list[Image.Image] | list[list[tuple
         for li, (_n, img) in enumerate(layers):
             img = img.convert("RGBA")
             if img.size != (w, h):
-                raise AsepriteError("todas as imagens devem ter o mesmo tamanho")
+                raise AsepriteError(tr("all images must be the same size"))
             body = struct.pack("<HhhBHh5x", li, 0, 0, 255, 2, 0) + struct.pack("<HH", w, h) + zlib.compress(img.tobytes(), 6)
             chunks.append(_chunk(0x2005, body))
         if fi == 0 and slices:

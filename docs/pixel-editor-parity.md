@@ -1,101 +1,101 @@
-# Paridade com Aseprite e Pixelorama — pesquisa e plano
+# Parity with Aseprite and Pixelorama: research and plan
 
-Pesquisa feita em 15/10/2026. Versões de referência:
-- **Aseprite v1.3.x**: a v1.3 saiu em nov/2023 e trouxe camadas de tilemap, skew e estabilizador; o ramo atual é o 1.3.18.
-- **Pixelorama v1.2.3** (set/2026). A v1.1 trouxe tilemap, camadas de áudio, modo indexado e texto; a 1.1.1 trouxe tiles isométricos/hexagonais; a 1.2.x trouxe ferramenta de gradiente, exportação .aseprite, SVG e efeito Corner Pin.
+Research done on 15/10/2026. Reference versions:
+- **Aseprite v1.3.x**: v1.3 came out in Nov/2023 and brought tilemap layers, skew and the stabilizer; the current branch is 1.3.18.
+- **Pixelorama v1.2.3** (Sep/2026). v1.1 brought tilemap, audio layers, indexed mode and text; 1.1.1 brought isometric/hexagonal tiles; 1.2.x brought a gradient tool, .aseprite export, SVG and the Corner Pin effect.
 
-Fontes: [docs do Aseprite](https://www.aseprite.org/docs/), [ink](https://www.aseprite.org/docs/ink/),
+Sources: [Aseprite docs](https://www.aseprite.org/docs/), [ink](https://www.aseprite.org/docs/ink/),
 [dynamics](https://www.aseprite.org/docs/dynamics/), [sprite sheet](https://www.aseprite.org/docs/sprite-sheet/),
-[blog v1.3](https://blog.aseprite.org/2023/11/27/aseprite-v13/), [site do Pixelorama](https://pixelorama.org/),
-[ferramentas do Pixelorama](https://pixelorama.org/user_manual/tools/),
-[releases do Pixelorama](https://github.com/Orama-Interactive/Pixelorama/releases),
-[devlog Pixelorama v1.1](https://orama-interactive.itch.io/pixelorama/devlog/913933/pixelorama-v11-is-out).
+[v1.3 blog](https://blog.aseprite.org/2023/11/27/aseprite-v13/), [Pixelorama site](https://pixelorama.org/),
+[Pixelorama tools](https://pixelorama.org/user_manual/tools/),
+[Pixelorama releases](https://github.com/Orama-Interactive/Pixelorama/releases),
+[Pixelorama v1.1 devlog](https://orama-interactive.itch.io/pixelorama/devlog/913933/pixelorama-v11-is-out).
 
-## O que o Asset Forge já tem
+## What Asset Forge already has
 
-- **Pixel Studio** (`web/src/modalities/pixel`): um editor de 1 camada e 1 quadro com a paleta travada pela spec. Ferramentas: lápis, borracha, balde 4-conexo, conta-gotas, linha, retângulo, selecionar/mover, espelho X, desfazer/refazer e contorno automático. Também tem a prévia do lado L, a área segura e o pivô, os validadores de aceite, e a edição como texto (pixel map).
-- **Editor 2D** (`web/src/modalities/2d/ImageEditor.tsx`): lápis, borracha, conta-gotas, espelhar/girar e máscara para edição com IA.
-- **Animação**: o asset `animation` guarda os quadros com duração e as tags. Há visualizador, edição sem IA pelo pipeline `2d.anim_edit` (apagar, duplicar, mover, fps, ping-pong, espelhar) e exportação para GIF, sprite sheet + JSON Aseprite/TexturePacker, quadros e `.aseprite`.
-- **Formatos**: importa e exporta `.aseprite`, importa GIF/APNG, folha de sprites e ZIP, e tem o editor de recorte de sprites.
-- **Diferenciais que os dois não têm**: geração e edição com IA, Souls, validadores de spec, pipeline e MCP.
+- **Pixel Studio** (`web/src/modalities/pixel`): a 1-layer, 1-frame editor with the palette locked by the spec. Tools: pencil, eraser, 4-connected bucket, eyedropper, line, rectangle, select/move, X mirror, undo/redo and automatic outline. It also has the L-side preview, the safe area and the pivot, the acceptance validators, and editing as text (pixel map).
+- **2D editor** (`web/src/modalities/2d/ImageEditor.tsx`): pencil, eraser, eyedropper, flip/rotate and a mask for AI editing.
+- **Animation**: the `animation` asset stores frames with duration and tags. There is a viewer, non-AI editing through the `2d.anim_edit` pipeline (delete, duplicate, move, fps, ping-pong, mirror) and export to GIF, sprite sheet + Aseprite/TexturePacker JSON, frames and `.aseprite`.
+- **Formats**: imports and exports `.aseprite`, imports GIF/APNG, sprite sheets and ZIP, and has the sprite slice editor.
+- **Differentiators neither of them has**: AI generation and editing, Souls, spec validators, pipelines and MCP.
 
-## Comparativo (✅ tem · 🟡 parcial · ❌ falta)
+## Comparison (✅ has · 🟡 partial · ❌ missing)
 
-| Área | Aseprite | Pixelorama | Asset Forge hoje |
+| Area | Aseprite | Pixelorama | Asset Forge today |
 |---|---|---|---|
-| Camadas (visibilidade, bloqueio, opacidade, renomear, ordem) | ✅ | ✅ | ❌ (1 camada) |
-| Grupos de camadas, modos de mistura | ✅ | ✅ (+ group blending) | 🟡 só lê do .aseprite |
-| Máscara de recorte (clipping mask) | ❌ | ✅ | ❌ |
-| Linha do tempo: quadros × camadas (cels), cels ligados | ✅ | ✅ | 🟡 quadros só no visualizador |
-| Duração por quadro, tags com direção/repetição | ✅ | ✅ | 🟡 dados sim, editor não |
-| Onion skin (antes/depois, cores, opacidade) | ✅ | ✅ | ❌ |
-| Desenhar com a animação tocando | ❌ | ✅ | ❌ |
-| Lápis pixel-perfect, tamanhos/formas de pincel, pincel personalizado | ✅ | ✅ | 🟡 só 1 px quadrado |
-| Inks: simples, alpha, copiar alpha+cor, travar alpha, shading | ✅ | 🟡 (shading tool) | ❌ |
-| Dinâmica (pressão/velocidade), estabilizador | ✅ | 🟡 | ❌ |
-| Simetria horizontal/vertical/diagonal, eixo móvel | ✅ | ✅ | 🟡 só X no centro |
-| Linha, curva Bézier, retângulo, elipse, polígono, contorno | ✅ | ✅ (sem contorno) | 🟡 linha e retângulo |
-| Balde contíguo/global, tolerância, gradiente (dithering) | ✅ | ✅ (gradiente na 1.2.2) | 🟡 balde contíguo |
-| Texto (fontes pixel) | 🟡 (via script/ext.) | ✅ | ❌ |
-| Seleção: retângulo, elipse, laço, polígono, varinha, por cor, por desenho; somar/subtrair/intersectar | ✅ | ✅ | 🟡 só retângulo |
-| Transformar: mover, girar, escalar, skew com algoritmos pixel art (RotSprite, cleanEdge, OmniScale) | ✅ (RotSprite) | ✅ | ❌ |
-| Modo de cor RGB / Indexado / Tons de cinza | ✅ | ✅ (indexado na 1.1) | 🟡 paleta travada |
-| Paletas: editar, ordenar, rampas, carregar/salvar (.gpl, .pal, .ase, .png, .hex) | ✅ | ✅ | 🟡 só a paleta do projeto |
-| Ajustes: HSV, brilho/contraste, curvas, substituir cor, inverter, contorno, sombra, gradient map, pixelizar, posterizar | ✅ | ✅ (efeitos não destrutivos) | 🟡 contorno auto |
-| Efeitos de camada não destrutivos | ❌ | ✅ | ❌ |
-| Modo tiled (prévia em mosaico) | ✅ | ✅ | ❌ |
-| Camadas de tilemap e tilesets (retangular; Pixelorama: iso/hex) | ✅ | ✅ | 🟡 autotile (pipeline) |
-| Slices (9-slice, pivô) | ✅ | ❌ | 🟡 pivô/área segura da spec |
-| Grade de pixels, grade customizada, guias, réguas | ✅ | ✅ | 🟡 grade de pixel |
-| Imagem de referência | ✅ | ✅ | ❌ |
-| Prévia em janela separada / mini-mapa | ✅ | ✅ | 🟡 prévias fixas |
-| Canvas: redimensionar sprite/canvas, cortar, girar/espelhar tudo | ✅ | ✅ | 🟡 2D: girar/espelhar |
-| Importar folha de sprites | ✅ | ✅ | ✅ (Recortar) |
-| Exportar sheet (+JSON), GIF, PNG seq., vídeo | ✅ | ✅ (+ vídeo, SVG) | ✅ (vídeo pelo forge_video) |
-| Formatos nativos (.aseprite/.pxo), PSD/Krita | .aseprite | .pxo, lê .aseprite/.psd/.kra | ✅ .aseprite; ❌ .pxo/.psd em camadas |
-| Dados de usuário em elementos | ✅ | ✅ | 🟡 `extra` do asset |
-| Camadas de áudio / camadas 3D | ❌ | ✅ | ❌ (áudio é outra modalidade) |
-| Scripting (Lua), extensões | ✅ | ✅ (extensões) | 🟡 pipelines Python + MCP |
-| CLI de exportação em lote | ✅ | ✅ | ✅ (`forge export`) |
-| Atalhos configuráveis, layout de painéis | ✅ | ✅ | ❌ |
+| Layers (visibility, lock, opacity, rename, order) | ✅ | ✅ | ❌ (1 layer) |
+| Layer groups, blend modes | ✅ | ✅ (+ group blending) | 🟡 read-only from .aseprite |
+| Clipping mask | ❌ | ✅ | ❌ |
+| Timeline: frames × layers (cels), linked cels | ✅ | ✅ | 🟡 frames in the viewer only |
+| Duration per frame, tags with direction/repeats | ✅ | ✅ | 🟡 data yes, editor no |
+| Onion skin (before/after, colors, opacity) | ✅ | ✅ | ❌ |
+| Drawing while the animation plays | ❌ | ✅ | ❌ |
+| Pixel-perfect pencil, brush sizes/shapes, custom brush | ✅ | ✅ | 🟡 only 1 px square |
+| Inks: simple, alpha, copy alpha+color, lock alpha, shading | ✅ | 🟡 (shading tool) | ❌ |
+| Dynamics (pressure/speed), stabilizer | ✅ | 🟡 | ❌ |
+| Horizontal/vertical/diagonal symmetry, movable axis | ✅ | ✅ | 🟡 only X at the center |
+| Line, Bézier curve, rectangle, ellipse, polygon, contour | ✅ | ✅ (no contour) | 🟡 line and rectangle |
+| Contiguous/global bucket, tolerance, gradient (dithering) | ✅ | ✅ (gradient in 1.2.2) | 🟡 contiguous bucket |
+| Text (pixel fonts) | 🟡 (via script/ext.) | ✅ | ❌ |
+| Selection: rectangle, ellipse, lasso, polygon, magic wand, by color, by drawing; add/subtract/intersect | ✅ | ✅ | 🟡 rectangle only |
+| Transform: move, rotate, scale, skew with pixel art algorithms (RotSprite, cleanEdge, OmniScale) | ✅ (RotSprite) | ✅ | ❌ |
+| Color mode RGB / Indexed / Grayscale | ✅ | ✅ (indexed in 1.1) | 🟡 locked palette |
+| Palettes: edit, sort, ramps, load/save (.gpl, .pal, .ase, .png, .hex) | ✅ | ✅ | 🟡 project palette only |
+| Adjustments: HSV, brightness/contrast, curves, replace color, invert, outline, shadow, gradient map, pixelize, posterize | ✅ | ✅ (non-destructive effects) | 🟡 auto outline |
+| Non-destructive layer effects | ❌ | ✅ | ❌ |
+| Tiled mode (mosaic preview) | ✅ | ✅ | ❌ |
+| Tilemap layers and tilesets (rectangular; Pixelorama: iso/hex) | ✅ | ✅ | 🟡 autotile (pipeline) |
+| Slices (9-slice, pivot) | ✅ | ❌ | 🟡 spec pivot/safe area |
+| Pixel grid, custom grid, guides, rulers | ✅ | ✅ | 🟡 pixel grid |
+| Reference image | ✅ | ✅ | ❌ |
+| Preview in a separate window / minimap | ✅ | ✅ | 🟡 fixed previews |
+| Canvas: resize sprite/canvas, crop, rotate/flip everything | ✅ | ✅ | 🟡 2D: rotate/flip |
+| Import sprite sheet | ✅ | ✅ | ✅ (Slice) |
+| Export sheet (+JSON), GIF, PNG seq., video | ✅ | ✅ (+ video, SVG) | ✅ (video through forge_video) |
+| Native formats (.aseprite/.pxo), PSD/Krita | .aseprite | .pxo, reads .aseprite/.psd/.kra | ✅ .aseprite; ❌ layered .pxo/.psd |
+| User data on elements | ✅ | ✅ | 🟡 asset `extra` |
+| Audio layers / 3D layers | ❌ | ✅ | ❌ (audio is another modality) |
+| Scripting (Lua), extensions | ✅ | ✅ (extensions) | 🟡 Python pipelines + MCP |
+| Batch export CLI | ✅ | ✅ | ✅ (`forge export`) |
+| Configurable shortcuts, panel layout | ✅ | ✅ | ❌ |
 
-## Arquitetura proposta
+## Proposed architecture
 
-Hoje há **dois** editores (Pixel Studio com paleta travada e o ImageEditor 2D). A proposta é um **único documento de sprite** no front: o formato `asset-forge-sprite/1`, com camadas, quadros, cels, tags, slices, paleta e modo de cor. Ele seria salvo como `sprite.json` + PNGs dos cels (ou direto como `.aseprite`, que já sabemos ler e gravar).
+Today there are **two** editors (Pixel Studio with a locked palette and the 2D ImageEditor). The proposal is a **single sprite document** in the front end: the `asset-forge-sprite/1` format, with layers, frames, cels, tags, slices, palette and color mode. It would be saved as `sprite.json` + cel PNGs (or directly as `.aseprite`, which we already know how to read and write).
 
-Sobre esse documento ficaria um **editor completo**, usado pelos assets 2D, de animação e de pixel art. O Pixel Studio continuaria sendo um "modo spec" desse editor, com paleta travada, validadores e pivô.
+On top of that document there would be a **full editor**, used by 2D, animation and pixel art assets. Pixel Studio would remain a "spec mode" of this editor, with a locked palette, validators and pivot.
 
-Ao salvar, o servidor gera uma nova versão (composição, `animation.json`, sheet, GIF), e assim a IA, os exportadores e o MCP continuam funcionando.
+On save, the server generates a new version (composition, `animation.json`, sheet, GIF), so the AI, the exporters and MCP keep working.
 
-## Plano em fases
+## Plan in phases
 
-Cada fase é entregável e testável sozinha.
+Each phase is deliverable and testable on its own.
 
-1. ✅ **Núcleo do documento + camadas e quadros** (feito em 15/10/2026; aba **Sprite** e botão **Novo sprite**).
-   - Modelo de sprite (camadas, grupos, opacidade, visibilidade, bloqueio, modos de mistura, cels ligados), com undo/redo por comando.
-   - Linha do tempo (quadros × camadas, arrastar, duração, tags), onion skin e play/loop.
-   - Salvar e abrir como versão do asset e como `.aseprite` com camadas, reaproveitando o leitor/gravador atual.
-2. ✅ **Ferramentas de desenho completas** (feito em 15/10/2026; ficou de fora: pincel personalizado a partir da seleção, que depende da Fase 3, e dinâmica por pressão de caneta).
-   - Pixel-perfect, pincéis (tamanho, quadrado/redondo, pincel da seleção) e inks (simples, alpha, travar alpha, shading).
-   - Simetria X/Y com eixo móvel, curva, elipse, polígono e contorno.
-   - Balde global com tolerância, gradiente com dithering, estabilizador e conta-gotas com camada/composição.
-3. ✅ **Seleção e transformação** (feito em 15/10/2026; ficou de fora: skew/inclinar e o algoritmo cleanEdge — o RotSprite cobre girar e escalar).
-   - Seleções (laço, polígono, varinha, por cor, por desenho) com somar/subtrair/intersectar.
-   - Copiar/colar entre quadros, mover/escalar/girar/skew com RotSprite ou cleanEdge, espelhar e girar a seleção.
-   - Redimensionar o sprite e o canvas, e cortar.
-4. ✅ **Cor e paletas** (feito em 15/10/2026; ficou de fora: curvas de cor e paleta por quadro).
-   - Modos RGB/indexado/cinza, editor de paleta (ordenar, rampas, substituir cor em todo o sprite).
-   - Importar e exportar `.gpl`, `.pal`, `.hex`, `.ase` e PNG.
-   - Ajustes: HSV, brilho/contraste, inverter, posterizar, contorno, sombra e gradient map.
-5. ✅ **Recursos de jogo** (feito em 15/10/2026; ficou de fora: tiles isométricos/hexagonais, espelhar/girar tiles e fatias com chaves diferentes por quadro).
-   - Modo tiled, camadas de tilemap e tilesets (retangular primeiro; iso/hex depois), integrando com o autotile do Pixel Studio.
-   - Slices com 9-slice e pivô, exportados no JSON.
-   - Grade customizada, guias, imagem de referência, prévia flutuante e texto com fontes pixel.
-6. ✅ **Extras do Pixelorama** (feito em 15/10/2026; ficou de fora: PSD de 16 bits/CMYK e KRA fora de RGBA 8 bits em camadas — esses entram achatados — e layout de painéis configurável).
-   - Efeitos de camada não destrutivos (contorno com espessura, sombra, HSV, brilho/contraste, inverter, cinza, posterizar, gradient map, substituir cor, ajustar à paleta), em ordem e liga/desliga; máscara de recorte. Os dois vão no `.aseprite` (user data da camada) e o servidor compõe igual ao editor (`forge_2d/effects.py`).
-   - Desenhar com a animação tocando: o traço fica no quadro onde começou ou, com **✎ cada quadro**, continua em cada quadro que passa.
-   - Importar `.pxo` (camadas, grupos, máscara, quadros, tags), PSD (camadas, grupos, nomes unicode, RLE) e KRA (árvore de camadas, deslocamento, modos, keyframes). Pela galeria o navegador converte para `.aseprite` com as camadas; pelo CLI/MCP o servidor importa `.pxo` achatado (animação) e KRA pela `mergedimage.png`.
-   - Atalhos configuráveis (ícone de teclado no editor): várias combinações por ação, conflitos destacados, restaurar padrão; salvos no navegador.
-   - Camadas 3D e de áudio ficam fora: no Asset Forge, 3D e áudio já são modalidades próprias.
+1. ✅ **Document core + layers and frames** (done on 15/10/2026; **Sprite** tab and **New sprite** button).
+   - Sprite model (layers, groups, opacity, visibility, lock, blend modes, linked cels), with command-based undo/redo.
+   - Timeline (frames × layers, drag, duration, tags), onion skin and play/loop.
+   - Save and open as an asset version and as a layered `.aseprite`, reusing the current reader/writer.
+2. ✅ **Complete drawing tools** (done on 15/10/2026; left out: custom brush from the selection, which depends on Phase 3, and pen-pressure dynamics).
+   - Pixel-perfect, brushes (size, square/round, brush from selection) and inks (simple, alpha, lock alpha, shading).
+   - X/Y symmetry with a movable axis, curve, ellipse, polygon and contour.
+   - Global bucket with tolerance, gradient with dithering, stabilizer and eyedropper with layer/composite.
+3. ✅ **Selection and transformation** (done on 15/10/2026; left out: skew and the cleanEdge algorithm; RotSprite covers rotating and scaling).
+   - Selections (lasso, polygon, magic wand, by color, by drawing) with add/subtract/intersect.
+   - Copy/paste between frames, move/scale/rotate/skew with RotSprite or cleanEdge, flip and rotate the selection.
+   - Resize the sprite and the canvas, and crop.
+4. ✅ **Color and palettes** (done on 15/10/2026; left out: color curves and per-frame palette).
+   - RGB/indexed/gray modes, palette editor (sort, ramps, replace color across the whole sprite).
+   - Import and export `.gpl`, `.pal`, `.hex`, `.ase` and PNG.
+   - Adjustments: HSV, brightness/contrast, invert, posterize, outline, shadow and gradient map.
+5. ✅ **Game features** (done on 15/10/2026; left out: isometric/hexagonal tiles, flipping/rotating tiles and slices with different keys per frame).
+   - Tiled mode, tilemap layers and tilesets (rectangular first; iso/hex later), integrating with Pixel Studio's autotile.
+   - Slices with 9-slice and pivot, exported in the JSON.
+   - Custom grid, guides, reference image, floating preview and text with pixel fonts.
+6. ✅ **Pixelorama extras** (done on 15/10/2026; left out: 16-bit/CMYK PSD and non-RGBA-8-bit layered KRA, which come in flattened, and a configurable panel layout).
+   - Non-destructive layer effects (outline with thickness, shadow, HSV, brightness/contrast, invert, gray, posterize, gradient map, replace color, fit to palette), ordered and toggleable; clipping mask. Both go into the `.aseprite` (layer user data) and the server composes the same as the editor (`forge_2d/effects.py`).
+   - Drawing while the animation plays: the stroke stays on the frame where it started or, with **✎ every frame**, continues on every frame that passes.
+   - Import `.pxo` (layers, groups, mask, frames, tags), PSD (layers, groups, unicode names, RLE) and KRA (layer tree, offset, modes, keyframes). Through the gallery the browser converts to `.aseprite` with layers; through the CLI/MCP the server imports `.pxo` flattened (animation) and KRA through `mergedimage.png`.
+   - Configurable shortcuts (keyboard icon in the editor): several combinations per action, highlighted conflicts, restore defaults; saved in the browser.
+   - 3D and audio layers are out: in Asset Forge, 3D and audio are already their own modalities.
 
-A Fase 1 é a base de todas as outras e a maior mudança de arquitetura. As fases 2 a 4 entregam a maior parte do que se usa no dia a dia.
+Phase 1 is the base of all the others and the biggest architecture change. Phases 2 to 4 deliver most of what is used day to day.

@@ -1,13 +1,14 @@
-// Importar/exportar paletas: GIMP (.gpl), JASC/Microsoft RIFF (.pal), Lospec (.hex), Paint.NET (.txt),
-// Adobe Swatch Exchange (.ase), Aseprite (.aseprite/.ase, paleta do arquivo) e imagem (PNG etc.: cores na ordem).
+// Import/export palettes: GIMP (.gpl), JASC/Microsoft RIFF (.pal), Lospec (.hex), Paint.NET (.txt),
+// Adobe Swatch Exchange (.ase), Aseprite (.aseprite/.ase, the file's palette) and image (PNG etc.: colors in order).
 import type { RGBA } from './raster'
+import { tr } from '@/core/i18n'
 
 export class PaletteError extends Error {}
 
 const text = (b: ArrayBuffer) => new TextDecoder().decode(b).replace(/^﻿/, '')
 
 export function parseGpl(s: string): RGBA[] {
-  if (!/^GIMP Palette/i.test(s.trim())) throw new PaletteError('não é uma paleta GIMP (.gpl)')
+  if (!/^GIMP Palette/i.test(s.trim())) throw new PaletteError(tr('not a GIMP palette (.gpl)'))
   const out: RGBA[] = []
   for (const line of s.split(/\r?\n/).slice(1)) {
     const t = line.trim()
@@ -20,7 +21,7 @@ export function parseGpl(s: string): RGBA[] {
 
 export function parseJascPal(s: string): RGBA[] {
   const lines = s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-  if (lines[0] !== 'JASC-PAL') throw new PaletteError('não é uma paleta JASC (.pal)')
+  if (lines[0] !== 'JASC-PAL') throw new PaletteError(tr('not a JASC palette (.pal)'))
   const n = parseInt(lines[2], 10)
   return lines.slice(3, 3 + n).map((l) => {
     const [r, g, b, a] = l.split(/\s+/).map(Number)
@@ -28,11 +29,11 @@ export function parseJascPal(s: string): RGBA[] {
   })
 }
 
-/** Microsoft RIFF PAL (binário). */
+/** Microsoft RIFF PAL (binary). */
 export function parseRiffPal(b: ArrayBuffer): RGBA[] {
   const dv = new DataView(b)
   const tag = (o: number) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3))
-  if (tag(0) !== 'RIFF' || tag(8) !== 'PAL ') throw new PaletteError('não é um RIFF PAL')
+  if (tag(0) !== 'RIFF' || tag(8) !== 'PAL ') throw new PaletteError(tr('not a RIFF PAL'))
   let o = 12
   while (o + 8 <= b.byteLength) {
     const id = tag(o)
@@ -43,7 +44,7 @@ export function parseRiffPal(b: ArrayBuffer): RGBA[] {
     }
     o += 8 + size + (size & 1)
   }
-  throw new PaletteError('RIFF PAL sem bloco de dados')
+  throw new PaletteError(tr('RIFF PAL without a data chunk'))
 }
 
 export function parseHexList(s: string): RGBA[] {
@@ -52,19 +53,19 @@ export function parseHexList(s: string): RGBA[] {
     const t = line.trim()
     if (!t || t.startsWith(';')) continue
     const m = t.match(/^#?([0-9a-f]{6}|[0-9a-f]{8})$/i)
-    if (!m) throw new PaletteError(`linha inválida: ${t.slice(0, 20)}`)
+    if (!m) throw new PaletteError(tr('invalid line: {t}', { t: t.slice(0, 20) }))
     const h = m[1]
-    // Paint.NET (.txt) usa AARRGGBB; Lospec (.hex) usa RRGGBB
+    // Paint.NET (.txt) uses AARRGGBB; Lospec (.hex) uses RRGGBB
     if (h.length === 8) out.push([parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), parseInt(h.slice(6, 8), 16), parseInt(h.slice(0, 2), 16)])
     else out.push([parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 255])
   }
   return out
 }
 
-/** Adobe Swatch Exchange (ASEF). Lê cores RGB, CMYK (aproximado), cinza e LAB (aproximado). */
+/** Adobe Swatch Exchange (ASEF). Reads RGB, CMYK (approximate), gray and LAB (approximate) colors. */
 export function parseAdobeAse(b: ArrayBuffer): RGBA[] {
   const dv = new DataView(b)
-  if (dv.getUint32(0) !== 0x41534546) throw new PaletteError('não é um Adobe Swatch Exchange')
+  if (dv.getUint32(0) !== 0x41534546) throw new PaletteError(tr('not an Adobe Swatch Exchange'))
   const n = dv.getUint32(8)
   let o = 12
   const out: RGBA[] = []
@@ -85,7 +86,7 @@ export function parseAdobeAse(b: ArrayBuffer): RGBA[] {
         const [c, m, y, kk] = [v(0), v(1), v(2), v(3)]
         out.push([f((1 - c) * (1 - kk)), f((1 - m) * (1 - kk)), f((1 - y) * (1 - kk)), 255])
       } else if (model === 'LAB') {
-        // aproximação simples (D50 → sRGB sem adaptação cromática)
+        // simple approximation (D50 → sRGB without chromatic adaptation)
         const L = v(0) * 100, A = v(1), B = v(2)
         const fy = (L + 16) / 116, fx = fy + A / 500, fz = fy - B / 200
         const inv = (t: number) => (t ** 3 > 0.008856 ? t ** 3 : (t - 16 / 116) / 7.787)
@@ -100,10 +101,10 @@ export function parseAdobeAse(b: ArrayBuffer): RGBA[] {
   return out
 }
 
-/** Paleta embutida num .aseprite (chunk 0x2019; se não houver, cores distintas dos cels — feito pelo chamador). */
+/** Palette embedded in an .aseprite (chunk 0x2019; if there is none, distinct cel colors — done by the caller). */
 export function parseAsepritePalette(b: ArrayBuffer): RGBA[] {
   const dv = new DataView(b)
-  if (b.byteLength < 128 || dv.getUint16(4, true) !== 0xa5e0) throw new PaletteError('não é um arquivo Aseprite')
+  if (b.byteLength < 128 || dv.getUint16(4, true) !== 0xa5e0) throw new PaletteError(tr('not an Aseprite file'))
   const frames = dv.getUint16(6, true)
   let p = 128
   const out: RGBA[] = []
@@ -134,7 +135,7 @@ export function parseAsepritePalette(b: ArrayBuffer): RGBA[] {
   return out
 }
 
-/** Cores distintas de uma imagem, na ordem de leitura (paletas do Lospec em PNG 1×N, ou um sprite qualquer). */
+/** Distinct colors of an image, in reading order (Lospec palettes as 1×N PNG, or any sprite). */
 export async function parseImagePalette(file: Blob, max = 256): Promise<RGBA[]> {
   const bmp = await createImageBitmap(file)
   const c = document.createElement('canvas')
@@ -155,7 +156,7 @@ export async function parseImagePalette(file: Blob, max = 256): Promise<RGBA[]> 
   return out
 }
 
-/** Lê qualquer formato suportado pelo nome/conteúdo do arquivo. */
+/** Reads any supported format by the file's name/content. */
 export async function readPalette(file: File): Promise<RGBA[]> {
   const name = file.name.toLowerCase()
   const buf = await file.arrayBuffer()
@@ -175,11 +176,11 @@ export async function readPalette(file: File): Promise<RGBA[]> {
     else if (t.startsWith('JASC-PAL')) pal = parseJascPal(t)
     else pal = parseHexList(t)
   }
-  if (!pal.length) throw new PaletteError('nenhuma cor encontrada no arquivo')
+  if (!pal.length) throw new PaletteError(tr('no colors found in the file'))
   return pal.slice(0, 256)
 }
 
-// ---------------------------------------------------------------- exportar
+// ---------------------------------------------------------------- export
 
 export type PaletteFormat = 'gpl' | 'pal' | 'hex' | 'txt' | 'ase' | 'png'
 
@@ -230,7 +231,7 @@ export function writeAdobeAse(p: RGBA[]): Uint8Array {
   return out
 }
 
-/** PNG com 1 px por cor (formato de troca do Lospec); `cell` > 1 gera quadradinhos para visualizar. */
+/** PNG with 1 px per color (Lospec's exchange format); `cell` > 1 generates small squares for viewing. */
 export async function writePalettePng(p: RGBA[], cell = 1): Promise<Blob> {
   const c = document.createElement('canvas')
   c.width = p.length * cell
@@ -240,10 +241,10 @@ export async function writePalettePng(p: RGBA[], cell = 1): Promise<Blob> {
     g.fillStyle = `rgba(${r},${gg},${b},${a / 255})`
     g.fillRect(i * cell, 0, cell, cell)
   })
-  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('falha ao gerar PNG'))), 'image/png'))
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error(tr('failed to generate PNG')))), 'image/png'))
 }
 
-export async function exportPalette(p: RGBA[], fmt: PaletteFormat, name = 'paleta'): Promise<{ blob: Blob; filename: string }> {
+export async function exportPalette(p: RGBA[], fmt: PaletteFormat, name = tr('palette')): Promise<{ blob: Blob; filename: string }> {
   const txt = (s: string, ext: string) => ({ blob: new Blob([s], { type: 'text/plain' }), filename: `${name}.${ext}` })
   switch (fmt) {
     case 'gpl': return txt(writeGpl(p, name), 'gpl')
@@ -255,7 +256,7 @@ export async function exportPalette(p: RGBA[], fmt: PaletteFormat, name = 'palet
   }
 }
 
-// ---------------------------------------------------------------- paletas prontas
+// ---------------------------------------------------------------- preset palettes
 
 const H = (s: string) => s.split(' ').map((h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 255] as RGBA)
 

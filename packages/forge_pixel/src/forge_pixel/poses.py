@@ -1,11 +1,11 @@
-"""Conjuntos de poses (aceite §C, inimigos em N poses): folha exportável, silhueta de dano e folhas de revisão.
+"""Pose sets (acceptance §C, enemies in N poses): exportable sheet, damage silhouette and review sheets.
 
-- pose_sheet: as poses lado a lado (strip) ou em grade, 1:1 (16 PPU), + metadados JSON com o retângulo
-  de cada quadro, o pivô (px a partir do canto INFERIOR esquerdo, como o `.meta`, e normalizado) e a
-  classe de pose — pronto para um importador fatiar no Unity.
-- hit_silhouette: cópia chapada (#ffffff) dos pixels opacos, para o flash de dano.
-- onion_skin: sobreposição das poses de uma classe (só para revisão; tem semitransparência).
-- animation_strip: prévia ampliada com rótulos (nome, classe) e a linha do chão/pivô marcados.
+- pose_sheet: the poses side by side (strip) or in a grid, 1:1 (16 PPU), + JSON metadata with each frame's
+  rectangle, the pivot (px from the BOTTOM left corner, like the `.meta`, and normalized) and the
+  pose class — ready for an importer to slice in Unity.
+- hit_silhouette: flat (#ffffff) copy of the opaque pixels, for the damage flash.
+- onion_skin: overlay of the poses of a class (for review only; it has semitransparency).
+- animation_strip: enlarged preview with labels (name, class) and the ground/pivot line marked.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from typing import Any, Sequence
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from forge_core.i18n import tr
 from .palette import hex_to_rgb
 from .raster import to_image, to_rgba
 from .validators import PoseClasses, pose_class_groups
@@ -26,12 +27,12 @@ SHEET_FORMAT = "asset-forge-posesheet/1"
 def _same_size(arrs: Sequence[np.ndarray]) -> tuple[int, int]:
     sizes = {(a.shape[1], a.shape[0]) for a in arrs}
     if len(sizes) != 1:
-        raise ValueError("as poses precisam do mesmo canvas: " + ", ".join(f"{w}x{h}" for w, h in sorted(sizes)))
+        raise ValueError(tr("the poses need the same canvas: ") + ", ".join(f"{w}x{h}" for w, h in sorted(sizes)))
     return sizes.pop()
 
 
 def class_labels(n: int, classes: PoseClasses | None) -> list[str | None]:
-    """Rótulo de classe de cada pose (lista paralela), a partir de lista ou dict (ver pose_class_groups)."""
+    """Class label of each pose (parallel list), from a list or dict (see pose_class_groups)."""
     if classes is None:
         return [None] * n
     out: list[str | None] = [None] * n
@@ -45,15 +46,15 @@ def pose_sheet(images: Sequence[Image.Image | np.ndarray], columns: int | None =
                names: Sequence[str] | None = None, labels: Sequence[str] | None = None,
                classes: PoseClasses | None = None, pivot: tuple[float, float] | None = None,
                padding: int = 0, ppu: int = 16) -> tuple[Image.Image, dict[str, Any]]:
-    """Folha 1:1 com as poses em ordem (columns=None = uma linha só, o strip).
+    """1:1 sheet with the poses in order (columns=None = a single row, the strip).
 
-    Metadados (`format` asset-forge-posesheet/1): frame_size, columns, rows, width, height, padding, ppu,
-    origin "top-left" (dos retângulos), pivot {px: [x, y] a partir do canto inferior esquerdo do quadro,
-    norm: [x/l, y/a] como o spritePivot do .meta}, classes {rótulo: [índices]} e frames [{index, name,
-    label, class, rect: [x, y, l, a], pivot_sheet: [x, y] (topo-esquerda, na folha)}]."""
+    Metadata (`format` asset-forge-posesheet/1): frame_size, columns, rows, width, height, padding, ppu,
+    origin "top-left" (of the rectangles), pivot {px: [x, y] from the bottom left corner of the frame,
+    norm: [x/w, y/h] like the .meta's spritePivot}, classes {label: [indices]} and frames [{index, name,
+    label, class, rect: [x, y, w, h], pivot_sheet: [x, y] (top-left, on the sheet)}]."""
     arrs = [to_rgba(i) for i in images]
     if not arrs:
-        raise ValueError("folha de poses vazia")
+        raise ValueError(tr("empty pose sheet"))
     w, h = _same_size(arrs)
     n = len(arrs)
     cols = max(1, min(int(columns or n), n))
@@ -84,7 +85,7 @@ def write_sheet_json(meta: dict[str, Any], path: str | Path) -> Path:
 
 
 def hit_silhouette(img: Image.Image | np.ndarray, color: str = "#ffffff") -> Image.Image:
-    """Silhueta chapada para o flash de dano: todo pixel opaco (contorno incluso) vira `color`, alfa binário."""
+    """Flat silhouette for the damage flash: every opaque pixel (outline included) becomes `color`, binary alpha."""
     a = to_rgba(img)
     op = a[..., 3] > 0
     out = np.zeros_like(a)
@@ -95,11 +96,11 @@ def hit_silhouette(img: Image.Image | np.ndarray, color: str = "#ffffff") -> Ima
 
 def onion_skin(images: Sequence[Image.Image | np.ndarray], scale: int = 6, bg: str = "#1a1830",
                min_alpha: float = 0.35) -> Image.Image:
-    """Sobreposição das poses (a última opaca, as anteriores cada vez mais transparentes), ampliada.
-    Só para revisão de coerência (contorno "tremendo", cabeça mudando de tamanho, chão estável)."""
+    """Overlay of the poses (the last opaque, the previous ones increasingly transparent), enlarged.
+    For coherence review only ("shaking" outline, head changing size, stable ground)."""
     arrs = [to_rgba(i) for i in images]
     if not arrs:
-        raise ValueError("onion skin vazio")
+        raise ValueError(tr("empty onion skin"))
     w, h = _same_size(arrs)
     acc = np.empty((h, w, 3), np.float64)
     acc[:] = hex_to_rgb(bg)
@@ -115,7 +116,7 @@ def onion_skin(images: Sequence[Image.Image | np.ndarray], scale: int = 6, bg: s
 def animation_strip(images: Sequence[Image.Image | np.ndarray], scale: int = 6, *,
                     labels: Sequence[str] | None = None, pivot: tuple[float, float] | None = None,
                     bg: str = "#1a1830", pad: int = 8, label_h: int = 14, ground: bool = True) -> Image.Image:
-    """Poses ampliadas lado a lado com rótulo, a linha do chão (y do pivô) e o pivô marcados."""
+    """Poses enlarged side by side with label, the ground line (pivot's y) and the pivot marked."""
     arrs = [to_rgba(i) for i in images]
     w, h = _same_size(arrs)
     cw, ch = w * scale, h * scale

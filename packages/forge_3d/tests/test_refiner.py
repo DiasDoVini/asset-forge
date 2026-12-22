@@ -32,6 +32,6 @@ def test_mesh_refiner_catalog_and_previews(project, tmp_path):
     out.mkdir(parents=True)
     previews = refiner.previews(PreviewContext(project=project, session=session, asset=av, out_dir=out))
     labels = [p.label for p in previews]
-    assert len(previews) == 4 and labels[0].startswith("vistas") and "wireframe" in labels[3]
+    assert len(previews) == 4 and labels[0].startswith("views") and "wireframe" in labels[3]
     for p in previews:
         assert (session_dir(project, "s1") / p.path).stat().st_size > 1000

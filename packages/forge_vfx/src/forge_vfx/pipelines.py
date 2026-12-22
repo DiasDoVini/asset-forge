@@ -1,7 +1,7 @@
-"""Pipelines de VFX: shaders portáveis, sistemas de partículas e texturas de efeito.
+"""VFX pipelines: portable shaders, particle systems and effect textures.
 
-Arquivos por versão:
-  shader    → shader.json (primary), effect.glsl (source), preview.png, sheet.png (report), texture.png (texture, opcional)
+Files per version:
+  shader    → shader.json (primary), effect.glsl (source), preview.png, sheet.png (report), texture.png (texture, optional)
   particles → particles.json (primary), preview.png, sheet.png (report)
   texture   → texture.png (primary)
 """
@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image
 from pydantic import Field, ValidationError
 
+from forge_core.i18n import tr
 from forge_core import ComfyError, OutputFile, Pipeline, PipelineParams
 from forge_core.pipeline import Context
 from forge_core.runner import resolve_input
@@ -44,7 +45,7 @@ def _image_of(ctx: Context, ref: str | None = None) -> Image.Image | None:
 
 
 def _fit_square(img: Image.Image, size: int = 256) -> Image.Image:
-    """Centraliza a imagem num quadrado transparente com margem (efeitos como contorno precisam de espaço)."""
+    """Centers the image in a transparent square with a margin (effects like outline need room)."""
     bb = img.getbbox() or (0, 0, img.width, img.height)
     img = img.crop(bb)
     s = int(max(img.size) * 1.25)
@@ -60,7 +61,7 @@ def _use_claude(gen: Generator, has_prompt: bool) -> bool:
 
     ok, why = api_available()
     if gen == "claude" and not ok:
-        raise ValueError(f"generator=claude indisponível: {why}")
+        raise ValueError(tr("generator=claude unavailable: {why}", why=why))
     return ok
 
 
@@ -94,7 +95,7 @@ def _shader_with_retries(ctx: Context, prompt: str, *, base: ShaderDef | None, s
 
     err = None
     for attempt in range(3):
-        ctx.progress(0.1 + attempt * 0.2, "Claude escrevendo o shader" if not err else "corrigindo erro de compilação")
+        ctx.progress(0.1 + attempt * 0.2, tr("Claude writing the shader") if not err else tr("fixing compile error"))
         data = llm.generate_shader(prompt, base=base.model_dump() if base else None, error=err, sprite=sprite)
         try:
             sd = ShaderDef(**data, template=base.template if base else None)
@@ -102,25 +103,25 @@ def _shader_with_retries(ctx: Context, prompt: str, *, base: ShaderDef | None, s
             return sd
         except (ValidationError, render.ShaderCompileError) as e:
             err = str(e)
-            ctx.log(f"tentativa {attempt + 1} falhou: {err[:300]}")
-    raise ValueError(f"o shader gerado não compilou após 3 tentativas: {err}")
+            ctx.log(tr("attempt {attempt} failed: {err}", attempt=attempt + 1, err=err[:300]))
+    raise ValueError(tr("the generated shader did not compile after 3 attempts: {err}", err=err))
 
 
 # ---------------------------------------------------------------- Shader
 
 class ShaderParams(PipelineParams):
-    prompt: str = Field("", description='o efeito: "blue magic portal swirling", "sprite dissolving into embers"')
+    prompt: str = Field("", description="the effect: \"blue magic portal swirling\", \"sprite dissolving into embers\"")
     template: Literal["auto", *library.TEMPLATES.keys()] = Field(  # type: ignore[valid-type]
-        "auto", description="ponto de partida da biblioteca (auto = escolhe pelo prompt)")
-    generator: Generator = Field("auto", description="auto: Claude se houver chave da API, senão template; template: só biblioteca")
-    code: str | None = Field(None, description="código GLSL pronto (vec4 effect(vec2 uv)); agentes podem escrever direto")
-    uniforms: dict[str, Any] = Field(default_factory=dict, description='valores, ex.: {"uColor": [1,0.2,0.1,1], "uSpeed": 2}')
-    uniform_defs: list[dict[str, Any]] | None = Field(None, description="com `code`: declarações [{name,type,default,min,max,label}]")
+        "auto", description="library starting point (auto = chosen from the prompt)")
+    generator: Generator = Field("auto", description="auto: Claude if there is an API key, otherwise template; template: library only")
+    code: str | None = Field(None, description="ready-made GLSL code (vec4 effect(vec2 uv)); agents can write it directly")
+    uniforms: dict[str, Any] = Field(default_factory=dict, description="values, e.g.: {\"uColor\": [1,0.2,0.1,1], \"uSpeed\": 2}")
+    uniform_defs: list[dict[str, Any]] | None = Field(None, description="with `code`: declarations [{name,type,default,min,max,label}]")
     blend: Literal["auto", "alpha", "add"] = "auto"
     one_shot: bool | None = None
     duration: float | None = Field(None, gt=0, le=60)
-    colors: list[str] = Field(default_factory=list, description="cores hex para os slots de cor do template")
-    frames: int = Field(16, ge=4, le=64, description="quadros da prévia")
+    colors: list[str] = Field(default_factory=list, description="hex colors for the template's color slots")
+    frames: int = Field(16, ge=4, le=64, description="preview frames")
 
 
 def _hex_rgb(h: str) -> list[float]:
@@ -131,9 +132,9 @@ def _hex_rgb(h: str) -> list[float]:
 class TextToShader(Pipeline):
     id = "vfx.shader"
     title = "Text → Shader"
-    description = ("Shader de efeito 2D (fogo, portal, escudo, raio, dissolve, contorno...) com prévia renderizada e "
-                   "exportação para Godot, Unity, XNA/tModLoader, GLSL e Shadertoy. Entrada opcional: sprite para "
-                   "efeitos aplicados sobre ele.")
+    description = ("2D effect shader (fire, portal, shield, lightning, dissolve, outline...) with a rendered preview "
+                   "and export to Godot, Unity, XNA/tModLoader, GLSL and Shadertoy. Optional input: a sprite for "
+                   "effects applied over it.")
     resources = {"gpu"}
     kind = "shader"
     accepts_input = True
@@ -161,7 +162,7 @@ class TextToShader(Pipeline):
             sd = _shader_with_retries(ctx, p.prompt, base=base, sprite=tex is not None)
             gen = "claude"
         else:
-            # com sprite de entrada, escolhe entre os efeitos aplicados sobre sprite
+            # with an input sprite, choose among the effects applied over a sprite
             name = p.template if p.template != "auto" else library.pick_template(p.prompt, sprite=tex is not None)
             sd = library.from_template(name, p.prompt, colors)
             gen = "template"
@@ -176,7 +177,7 @@ class TextToShader(Pipeline):
         if p.prompt and not sd.description:
             upd["description"] = p.prompt
         sd = sd.model_copy(update=upd).with_values(p.uniforms)
-        ctx.progress(0.75, "renderizando prévia")
+        ctx.progress(0.75, tr("rendering preview"))
         ctx.meta.update(prompt=p.prompt or None)
         files = write_shader(ctx, sd, tex, frames=p.frames)
         ctx.meta["extra"]["generator"] = gen
@@ -184,21 +185,21 @@ class TextToShader(Pipeline):
 
 
 class ShaderEditParams(PipelineParams):
-    instruction: str = Field("", description="o que mudar (usa o Claude): 'make it slower and more purple'")
-    code: str | None = Field(None, description="novo código GLSL completo (substitui)")
-    uniforms: dict[str, Any] = Field(default_factory=dict, description="novos valores de uniforms")
-    uniform_defs: list[dict[str, Any]] | None = Field(None, description="redefine a lista de uniforms (com code)")
+    instruction: str = Field("", description="what to change (uses Claude): 'make it slower and more purple'")
+    code: str | None = Field(None, description="new complete GLSL code (replaces)")
+    uniforms: dict[str, Any] = Field(default_factory=dict, description="new uniform values")
+    uniform_defs: list[dict[str, Any]] | None = Field(None, description="redefines the uniform list (with code)")
     blend: Literal["keep", "alpha", "add"] = "keep"
     one_shot: bool | None = None
     duration: float | None = Field(None, gt=0, le=60)
-    texture: str | None = Field(None, description="troca o sprite de prévia (asset ou arquivo)")
+    texture: str | None = Field(None, description="replaces the preview sprite (asset or file)")
     frames: int = Field(16, ge=4, le=64)
 
 
 class ShaderEdit(Pipeline):
     id = "vfx.shader_edit"
-    title = "Editar shader"
-    description = "Edita um shader: código, valores, blend, duração ou instrução em linguagem natural (Claude). Nova versão."
+    title = "Edit shader"
+    description = "Edits a shader: code, values, blend, duration or a natural-language instruction (Claude). New version."
     resources = {"gpu"}
     requires_input = True
     same_asset = True
@@ -207,7 +208,7 @@ class ShaderEdit(Pipeline):
     def run(self, ctx: Context, p: ShaderEditParams) -> list[OutputFile]:
         src = ctx.input_files("primary")
         if not src or src[0].name != "shader.json":
-            raise ValueError("a entrada não é um asset de shader")
+            raise ValueError(tr("the input is not a shader asset"))
         sd = ShaderDef.model_validate_json(src[0].read_text(encoding="utf-8"))
         tex = _image_of(ctx, p.texture) if p.texture else None
         if tex is not None:
@@ -233,13 +234,13 @@ class ShaderEdit(Pipeline):
             sd = ShaderDef(**{**sd.model_dump(), **upd})
         sd = sd.with_values(p.uniforms)
         if not (p.instruction or upd or p.uniforms or p.texture):
-            raise ValueError("nenhuma alteração pedida")
+            raise ValueError(tr("no change requested"))
         render.compile_check(sd)
         ctx.meta.update(prompt=p.instruction or (ctx.input.prompt if ctx.input else None))
         return write_shader(ctx, sd, tex, frames=p.frames)
 
 
-# ---------------------------------------------------------------- Partículas
+# ---------------------------------------------------------------- Particles
 
 def particle_textures(ctx: Context, ps: ParticleSystem) -> dict[str, np.ndarray]:
     out = {}
@@ -247,7 +248,7 @@ def particle_textures(ctx: Context, ps: ParticleSystem) -> dict[str, np.ndarray]
         if em.texture.startswith("asset:") and em.texture not in out:
             img = _image_of(ctx, em.texture[6:])
             if img is None:
-                raise ValueError(f"textura não encontrada: {em.texture}")
+                raise ValueError(tr("texture not found: {texture}", texture=em.texture))
             out[em.texture] = np.asarray(img.resize((64, 64), Image.Resampling.LANCZOS), np.float32) / 255
     return out
 
@@ -273,25 +274,25 @@ def _particles_from_llm(ctx: Context, prompt: str, base: ParticleSystem | None) 
     err = None
     schema = ParticleSystem.model_json_schema()
     for attempt in range(3):
-        ctx.progress(0.1 + attempt * 0.2, "Claude desenhando o sistema" if not err else "corrigindo o JSON")
+        ctx.progress(0.1 + attempt * 0.2, tr("Claude designing the system") if not err else tr("fixing the JSON"))
         data = llm.generate_particles(prompt, schema, base=base.model_dump() if base else None, error=err)
         try:
             return ParticleSystem(**data)
         except ValidationError as e:
             err = str(e)
-            ctx.log(f"tentativa {attempt + 1} inválida: {err[:300]}")
-    raise ValueError(f"o sistema gerado é inválido após 3 tentativas: {err}")
+            ctx.log(tr("attempt {attempt} invalid: {err}", attempt=attempt + 1, err=err[:300]))
+    raise ValueError(tr("the generated system is invalid after 3 attempts: {err}", err=err))
 
 
 class ParticlesParams(PipelineParams):
-    prompt: str = Field("", description='o efeito: "campfire with embers", "green poison bubbles", "coin burst"')
+    prompt: str = Field("", description="the effect: \"campfire with embers\", \"green poison bubbles\", \"coin burst\"")
     preset: Literal["auto", *particle_presets.PRESETS.keys()] = "auto"  # type: ignore[valid-type]
     generator: Generator = "auto"
-    definition: dict[str, Any] | None = Field(None, description="particles.json completo (agentes podem mandar pronto)")
-    colors: list[str] = Field(default_factory=list, description="cores hex aplicadas aos emissores aditivos")
-    scale: float = Field(1.0, ge=0.2, le=4.0, description="tamanho geral")
+    definition: dict[str, Any] | None = Field(None, description="complete particles.json (agents can send it ready-made)")
+    colors: list[str] = Field(default_factory=list, description="hex colors applied to the additive emitters")
+    scale: float = Field(1.0, ge=0.2, le=4.0, description="overall size")
     speed: float = Field(1.0, ge=0.2, le=4.0)
-    amount: float = Field(1.0, ge=0.1, le=5.0, description="multiplica a quantidade de partículas")
+    amount: float = Field(1.0, ge=0.1, le=5.0, description="multiplies the number of particles")
     loop: bool | None = None
     duration: float | None = Field(None, gt=0, le=60)
     frames: int = Field(16, ge=4, le=64)
@@ -299,9 +300,9 @@ class ParticlesParams(PipelineParams):
 
 class TextToParticles(Pipeline):
     id = "vfx.particles"
-    title = "Text → Partículas"
-    description = ("Sistema de partículas 2D (fogo, fumaça, faíscas, explosão, magia, chuva, neve, moedas...) com "
-                   "prévia, flipbook e exportação para Godot (CPUParticles2D) e Unity (ParticleSystem).")
+    title = "Text → particles"
+    description = ("2D particle system (fire, smoke, sparks, explosion, magic, rain, snow, coins...) with preview, "
+                   "flipbook and export to Godot (CPUParticles2D) and Unity (ParticleSystem).")
     resources = {"cpu"}
     kind = "particles"
     Params = ParticlesParams
@@ -333,7 +334,7 @@ class TextToParticles(Pipeline):
         if p.prompt:
             upd["description"] = p.prompt
         ps = ps.model_copy(update=upd)
-        ctx.progress(0.6, "simulando")
+        ctx.progress(0.6, tr("simulating"))
         ctx.meta.update(prompt=p.prompt or None)
         files = write_particles(ctx, ps, frames=p.frames)
         ctx.meta["extra"]["generator"] = gen
@@ -341,8 +342,8 @@ class TextToParticles(Pipeline):
 
 
 class ParticlesEditParams(PipelineParams):
-    instruction: str = Field("", description="o que mudar (usa o Claude): 'more sparks, slower smoke'")
-    definition: dict[str, Any] | None = Field(None, description="particles.json completo (substitui)")
+    instruction: str = Field("", description="what to change (uses Claude): 'more sparks, slower smoke'")
+    definition: dict[str, Any] | None = Field(None, description="complete particles.json (replaces)")
     colors: list[str] = Field(default_factory=list)
     scale: float = Field(1.0, ge=0.2, le=4.0)
     speed: float = Field(1.0, ge=0.2, le=4.0)
@@ -371,8 +372,8 @@ def _scale_system(ps: ParticleSystem, scale: float, speed: float, amount: float,
 
 class ParticlesEdit(Pipeline):
     id = "vfx.particles_edit"
-    title = "Editar partículas"
-    description = "Edita um sistema de partículas: JSON, escala, velocidade, quantidade, cores ou instrução (Claude). Nova versão."
+    title = "Edit particles"
+    description = "Edits a particle system: JSON, scale, speed, amount, colors or an instruction (Claude). New version."
     resources = {"cpu"}
     requires_input = True
     same_asset = True
@@ -381,7 +382,7 @@ class ParticlesEdit(Pipeline):
     def run(self, ctx: Context, p: ParticlesEditParams) -> list[OutputFile]:
         src = ctx.input_files("primary")
         if not src or src[0].name != "particles.json":
-            raise ValueError("a entrada não é um asset de partículas")
+            raise ValueError(tr("the input is not a particles asset"))
         ps = ParticleSystem.model_validate_json(src[0].read_text(encoding="utf-8"))
         if p.definition:
             ps = ParticleSystem(**p.definition)
@@ -400,22 +401,22 @@ class ParticlesEdit(Pipeline):
         return write_particles(ctx, ps, frames=p.frames)
 
 
-# ---------------------------------------------------------------- Textura de efeito (Z-Image)
+# ---------------------------------------------------------------- Effect texture (Z-Image)
 
 class TextureParams(PipelineParams):
     prompt: str = Field(..., description='"wispy smoke puff", "bright magic spark", "fire flame tongue", "slash arc"')
     alpha_from: Literal["luminance", "background_removal"] = Field(
-        "luminance", description="luminance: fundo preto vira transparente (efeitos aditivos); background_removal: objetos sólidos")
-    size: int = Field(256, ge=32, le=1024, description="lado do PNG final")
-    soft_edges: bool = Field(True, description="esmaece as bordas do quadrado (evita cortes em partículas)")
+        "luminance", description="luminance: black background becomes transparent (additive effects); background_removal: solid objects")
+    size: int = Field(256, ge=32, le=1024, description="side of the final PNG")
+    soft_edges: bool = Field(True, description="fades the square's edges (avoids cuts on particles)")
     seed: int | None = None
 
 
 class EffectTexture(Pipeline):
     id = "vfx.texture"
-    title = "Textura de efeito"
-    description = ("Gera textura para partículas/flipbooks (fumaça, faísca, chama, brilho, corte) com Z-Image em fundo "
-                   "preto e alpha pela luminância. Use em partículas com texture='asset:<slug>'.")
+    title = "Effect texture"
+    description = ("Generates a texture for particles/flipbooks (smoke, spark, flame, glow, slash) with Z-Image on a "
+                   "black background and alpha from luminance. Use it in particles with texture='asset:<slug>'.")
     resources = {"gpu"}
     kind = "texture"
     Params = TextureParams
@@ -428,7 +429,7 @@ class EffectTexture(Pipeline):
         seed = p.seed if p.seed is not None and p.seed >= 0 else random.randint(0, 2**31 - 1)
         from forge_core.comfy_select import use_instance
 
-        use_instance(ctx, what="a textura de VFX")
+        use_instance(ctx, what=tr("the VFX texture"))
         if p.alpha_from == "luminance":
             full = (f"{p.prompt}, single isolated game VFX element, centered, glowing, on pure black background, "
                     "high contrast, no text, no frame, fully contained in the image")
@@ -436,7 +437,7 @@ class EffectTexture(Pipeline):
             full = f"{p.prompt}, single isolated game VFX element, centered, plain background, no text"
         g, img_id, mask_id = g2.text2img_zimage(full, 1024, 1024, seed, 8, models=_models(style),
                                                 remove_bg=p.alpha_from == "background_removal")
-        out = _run(ctx, g, [img_id, mask_id], label="gerando textura")
+        out = _run(ctx, g, [img_id, mask_id], label=tr("generating texture"))
         img = out[img_id].convert("RGB")
         a = np.asarray(img, np.float32) / 255
         if p.alpha_from == "luminance":

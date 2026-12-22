@@ -1,7 +1,7 @@
-"""Assets versionados: assets/<slug>/vNNN/asset.json + arquivos.
+"""Versioned assets: assets/<slug>/vNNN/asset.json + files.
 
-Uma versão é imutável depois de escrita (exceto metadados leves: name, tags, notes).
-Referência textual: "slug" (última versão) ou "slug@v003" / "slug@3".
+A version is immutable once written (except light metadata: name, tags, notes).
+Text reference: "slug" (latest version) or "slug@v003" / "slug@3".
 """
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any, Iterable
 
 from pydantic import BaseModel, Field
 
+from .files import replace_file
+from .i18n import tr
 from .project import slugify
 
 if TYPE_CHECKING:
@@ -62,25 +64,25 @@ _GENERIC_STEM = re.compile(
 
 
 def import_slug_base(src: str | Path) -> str:
-    """Nome base para um asset importado: o nome do arquivo, ou a pasta de origem quando o
-    nome do arquivo é genérico ("image.png", "ComfyUI_00012_.png", "1696.png"...)."""
+    """Base name for an imported asset: the file name, or the source folder when the
+    file name is generic ("image.png", "ComfyUI_00012_.png", "1696.png"...)."""
     p = Path(src)
     if not _GENERIC_STEM.match(p.stem.strip()):
         return p.stem
     for parent in (p.parent, p.parent.parent):
         name = parent.name
         if not name or _IGNORED_DIR.match(name):
-            # versão de asset (…/knight/v003/image.png) aponta para o slug; outras pastas de sistema param
+            # asset version (…/knight/v003/image.png) points to the slug; other system folders stop
             if re.fullmatch(r"v\d+", name or "") and parent.parent.name:
                 return parent.parent.name
             break
-        if _GENERIC_STEM.match(name):  # id/uuid/número: sobe mais um nível
+        if _GENERIC_STEM.match(name):  # id/uuid/number: go up one more level
             continue
         return name
     return "import"
 
 
-# pastas que não dizem nada sobre o conteúdo (temporárias, de sistema, de versão)
+# folders that say nothing about the content (temporary, system, version)
 _IGNORED_DIR = re.compile(
     r"^(tmp.*|temp|te?mp_.*|uploads?|downloads?|desktop|documents?|documentos|pictures|imagens|images|"
     r"área de trabalho|area de trabalho|scratchpad|assets?|input|output|exports?|refs?|v\d+|\.forge|forge-.*)$",
@@ -89,7 +91,7 @@ _IGNORED_DIR = re.compile(
 
 
 def infer_modality_kind(path: str | Path) -> tuple[str, str]:
-    """(modality, kind) padrão para um arquivo importado, pela extensão."""
+    """Default (modality, kind) for an imported file, by extension."""
     ext = Path(path).suffix.lower()
     if ext in MESH_EXTS:
         return "3d", "mesh"
@@ -106,14 +108,14 @@ ASSET_META_FILE = "_meta.json"
 
 
 class AssetMeta(BaseModel):
-    """Organização do asset (todas as versões): pasta e categoria."""
+    """Asset organization (all versions): folder and category."""
 
-    folder: str = ""          # "Personagens/Cavaleiro"; "" = raiz
+    folder: str = ""          # "Characters/Knight"; "" = root
     category: str | None = None
 
 
 class AssetFile(BaseModel):
-    path: str  # relativo à pasta da versão
+    path: str  # relative to the version folder
     role: str = "primary"
     mime: str = "application/octet-stream"
 
@@ -157,7 +159,7 @@ class AssetVersion(BaseModel):
 def parse_ref(ref: str) -> tuple[str, int | None]:
     m = _REF_RE.match(ref.strip())
     if not m:
-        raise ValueError(f"referência de asset inválida: {ref!r} (use slug ou slug@v003)")
+        raise ValueError(tr("invalid asset reference: {ref!r} (use slug or slug@v003)", ref=ref))
     ver = m.group("ver")
     return m.group("slug"), int(ver) if ver else None
 
@@ -176,7 +178,7 @@ class AssetStore:
             self._index = AssetIndex(self.project.forge_dir / "index.db")
         return self._index
 
-    # ---- leitura -------------------------------------------------------
+    # ---- reading -------------------------------------------------------
     def slugs(self) -> list[str]:
         if not self.root.is_dir():
             return []
@@ -200,11 +202,11 @@ class AssetStore:
         if ver is None:
             nums = self.version_numbers(slug)
             if not nums:
-                raise FileNotFoundError(f"asset não encontrado: {slug}")
+                raise FileNotFoundError(tr("asset not found: {slug}", slug=slug))
             ver = nums[-1]
         meta = self.version_dir(slug, ver) / META_FILE
         if not meta.exists():
-            raise FileNotFoundError(f"versão não encontrada: {slug}@v{ver:03d}")
+            raise FileNotFoundError(tr("version not found: {slug}@v{ver:03d}", slug=slug, ver=ver))
         return AssetVersion.model_validate_json(meta.read_text(encoding="utf-8"))
 
     def versions(self, slug: str) -> list[AssetVersion]:
@@ -229,11 +231,11 @@ class AssetStore:
     def search(self, q: str = "", modality: str | None = None, kind: str | None = None, tag: str | None = None,
                base: str | None = None, folder: str | None = None, recursive: bool = False,
                category: str | None = None) -> list[dict]:
-        """folder: "" = raiz (só assets sem pasta); None = qualquer pasta. recursive inclui subpastas."""
+        """folder: "" = root (only assets without a folder); None = any folder. recursive includes subfolders."""
         return self.index.search(q=q, modality=modality, kind=kind, tag=tag, base=base, folder=folder,
                                  recursive=recursive, category=category)
 
-    # ---- escrita -------------------------------------------------------
+    # ---- writing -------------------------------------------------------
     def unique_slug(self, base: str) -> str:
         base = slugify(base)
         slug, i = base, 2
@@ -243,7 +245,7 @@ class AssetStore:
         return slug
 
     def reserve_version(self, slug: str) -> tuple[int, Path]:
-        """Cria a pasta da próxima versão de forma atômica (mkdir exclusivo)."""
+        """Creates the next version's folder atomically (exclusive mkdir)."""
         slug = slugify(slug)
         (self.root / slug).mkdir(parents=True, exist_ok=True)
         existing = [int(p.name[1:]) for p in (self.root / slug).iterdir() if p.is_dir() and p.name[1:].isdigit()]
@@ -268,18 +270,18 @@ class AssetStore:
         d = self.version_dir(av.slug, av.version)
         tmp = d / (META_FILE + ".tmp")
         tmp.write_text(av.model_dump_json(indent=2), encoding="utf-8")
-        tmp.replace(d / META_FILE)
+        replace_file(tmp, d / META_FILE)
         self.index.upsert(av)
         return av
 
     def finalize(self, slug: str, version: int, files: Iterable[tuple[Path, str, str | None]], **meta: Any) -> AssetVersion:
-        """Registra arquivos (caminho, role, mime) já presentes ou copiados para a pasta da versão."""
+        """Registers files (path, role, mime) already present or copied into the version folder."""
         d = self.version_dir(slug, version)
         entries: list[AssetFile] = []
         for path, role, mime in files:
             path = Path(path)
             if role not in ROLES:
-                raise ValueError(f"role inválido: {role} (use {ROLES})")
+                raise ValueError(tr("invalid role: {role} (use {ROLES})", role=role, ROLES=ROLES))
             try:
                 rel = path.resolve().relative_to(d.resolve())
             except ValueError:
@@ -288,7 +290,7 @@ class AssetStore:
                 rel = dest.relative_to(d)
             entries.append(AssetFile(path=rel.as_posix(), role=role, mime=mime or guess_mime(path)))
         if not entries:
-            raise ValueError("pipeline não produziu arquivos")
+            raise ValueError(tr("pipeline produced no files"))
         av = AssetVersion(slug=slug, version=version, files=entries, **meta)
         return self.write_meta(av)
 
@@ -296,10 +298,10 @@ class AssetStore:
                     parent: str | None = None, name: str = "", tags: list[str] | None = None,
                     extra_files: list[tuple[Path, str]] | None = None, folder: str | None = None,
                     category: str | None = None, options: dict[str, Any] | None = None) -> AssetVersion:
-        """Importa um arquivo externo como nova versão (nova ou do slug dado). Usado por upload/edição manual.
-        Sem modality/kind, um Importer registrado para a extensão converte o arquivo (aseprite, gif
-        animado, áudio com waveform, vídeo com poster...), com `options` do formato; senão, copia como veio.
-        modality/kind vazios são inferidos pela extensão (malhas -> 3d/mesh, resto -> 2d/image)."""
+        """Imports an external file as a new version (new asset or of the given slug). Used by upload/manual edit.
+        Without modality/kind, an Importer registered for the extension converts the file (aseprite, animated
+        gif, audio with waveform, video with poster...), with the format's `options`; otherwise, copies it as is.
+        Empty modality/kind are inferred from the extension (meshes -> 3d/mesh, the rest -> 2d/image)."""
         src = Path(src)
         if modality is None and kind is None:
             av = self._import_with_importer(src, slug, name, tags, folder, category, options or {}, parent)
@@ -328,7 +330,7 @@ class AssetStore:
     def _import_with_importer(self, src: Path, slug: str | None, name: str, tags: list[str] | None,
                               folder: str | None, category: str | None, options: dict[str, Any],
                               parent: str | None = None) -> AssetVersion | None:
-        """Tenta os importers da extensão; None se nenhum serve (cai na cópia crua)."""
+        """Tries the extension's importers; None if none fits (falls back to a raw copy)."""
         from .pipeline import ImportContext, NotApplicable, get_registry
 
         for imp in get_registry().importers_for(src):
@@ -364,13 +366,13 @@ class AssetStore:
         allowed = {"name", "tags", "notes"}
         bad = set(changes) - allowed
         if bad:
-            raise ValueError(f"campos não editáveis: {bad}")
+            raise ValueError(tr("fields that cannot be edited: {bad}", bad=bad))
         av = self.get(ref)
         av = av.model_copy(update={k: v for k, v in changes.items() if v is not None})
         return self.write_meta(av)
 
     def delete(self, ref: str) -> None:
-        """Move a versão (ou o asset inteiro, se sem @vN) para .trash/ — nunca apaga de vez."""
+        """Moves the version (or the whole asset, if without @vN) to .trash/ — never deletes permanently."""
         slug, ver = parse_ref(ref)
         trash = self.project.forge_dir / "trash"
         trash.mkdir(exist_ok=True)
@@ -386,7 +388,7 @@ class AssetStore:
             if not self.version_numbers(slug) and (self.root / slug).exists():
                 shutil.rmtree(self.root / slug, ignore_errors=True)
 
-    # ---- organização (nível do asset, vale para todas as versões) -----
+    # ---- organization (asset level, applies to all versions) -----
     def get_meta(self, slug: str) -> AssetMeta:
         f = self.root / slug / ASSET_META_FILE
         if f.exists():
@@ -398,12 +400,12 @@ class AssetStore:
 
     def set_meta(self, slug: str, folder: str | None = None, category: str | None = None,
                  clear_category: bool = False) -> AssetMeta:
-        """Altera pasta e/ou categoria. folder="" move para a raiz; None mantém."""
+        """Changes folder and/or category. folder="" moves to the root; None keeps it."""
         from .project import normalize_folder
 
         d = self.root / slug
         if not d.is_dir():
-            raise FileNotFoundError(f"asset não encontrado: {slug}")
+            raise FileNotFoundError(tr("asset not found: {slug}", slug=slug))
         meta = self.get_meta(slug)
         if folder is not None:
             meta.folder = normalize_folder(folder)
@@ -413,7 +415,7 @@ class AssetStore:
             meta.category = category or None
         tmp = d / (ASSET_META_FILE + ".tmp")
         tmp.write_text(meta.model_dump_json(indent=2), encoding="utf-8")
-        tmp.replace(d / ASSET_META_FILE)
+        replace_file(tmp, d / ASSET_META_FILE)
         self.index.set_meta(slug, meta.folder, meta.category)
         return meta
 
@@ -421,14 +423,14 @@ class AssetStore:
         return self.index.folder_counts()
 
     def move_folder(self, old: str, new: str) -> int:
-        """Renomeia/move uma pasta (e subpastas) — atualiza todos os assets dentro. Retorna nº movidos."""
+        """Renames/moves a folder (and subfolders) — updates all assets inside. Returns the number moved."""
         from .project import normalize_folder
 
         old, new = normalize_folder(old), normalize_folder(new)
         if not old:
-            raise ValueError("a raiz não pode ser renomeada")
+            raise ValueError(tr("the root cannot be renamed"))
         if new == old or new.startswith(old + "/"):
-            raise ValueError("não dá para mover uma pasta para dentro dela mesma")
+            raise ValueError(tr("a folder cannot be moved into itself"))
         n = 0
         for slug in self.slugs():
             f = self.get_meta(slug).folder
@@ -438,8 +440,8 @@ class AssetStore:
         return n
 
     def incomplete(self, min_age: float = 0.0) -> list[Path]:
-        """Pastas de versão sem asset.json (job que morreu no meio). `min_age` em segundos
-        evita pegar versões de jobs ainda em andamento em outro processo (CLI/MCP)."""
+        """Version folders without asset.json (job that died midway). `min_age` in seconds
+        avoids picking up versions of jobs still running in another process (CLI/MCP)."""
         now = datetime.now().timestamp()
         out = []
         for slug in self.slugs():
@@ -450,7 +452,7 @@ class AssetStore:
         return out
 
     def sweep_incomplete(self, min_age: float = 3600.0, only: tuple[str, int] | None = None) -> list[str]:
-        """Move versões incompletas para .forge/trash/incomplete (recuperável). Retorna as movidas."""
+        """Moves incomplete versions to .forge/trash/incomplete (recoverable). Returns the ones moved."""
         targets = [self.version_dir(*only)] if only else self.incomplete(min_age)
         trash = self.project.forge_dir / "trash" / "incomplete"
         moved = []

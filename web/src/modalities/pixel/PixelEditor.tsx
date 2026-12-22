@@ -1,4 +1,4 @@
-// Pixel Studio: editor de pixel art preso à paleta do projeto e à spec do asset, com validação ao vivo.
+// Pixel Studio: pixel art editor tied to the project palette and the asset spec, with live validation.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Brush, Crosshair, Eraser, FlipHorizontal2, Grid3x3, Map as MapIcon, Minus, PaintBucket, Pipette, Plus, Redo2, Save, Scan,
@@ -23,6 +23,7 @@ import {
   clearRegion, clipRect, floodFill, inRect, inside, linePoints, moveRegion, normRect, plot, rectPoints, shiftGrid, withMirror, type Pt, type Rect, type Tool,
 } from './tools'
 import { ValidationPanel } from './ValidationPanel'
+import { tr } from '@/core/i18n'
 
 export type PixelSide = 'R' | 'L' | 'both'
 export type PixelSaveArgs = { map: PixelMap; side: PixelSide; paletteGroup: string | null }
@@ -31,18 +32,18 @@ export type PixelEditorProps = {
   project: Project
   config: PixelConfig
   spec: PixelSpec
-  /** Enviado ao validador/pipeline: nome da spec no config ou o dict completo. */
+  /** Sent to the validator/pipeline: spec name in the config or the full dict. */
   specRef: string | PixelSpec
   initial: PixelMap
   initialGroup: string | null
   initialSide?: PixelSide
   saving?: boolean
-  /** Permite salvar sem alterações (asset novo). */
+  /** Allows saving without changes (new asset). */
   allowClean?: boolean
   saveLabel?: string
   onSave: (a: PixelSaveArgs) => void
   onGroupChange?: (g: string | null) => void
-  /** Conteúdo extra no topo da coluna lateral (ex.: nome/pasta do asset novo). */
+  /** Extra content at the top of the side column (e.g. name/folder of the new asset). */
   sideExtra?: ReactNode
 }
 
@@ -58,13 +59,13 @@ type Drag =
   | { kind: 'move'; start: Pt; before: Grid; sel: Rect }
 
 const TOOLS: { id: Tool; icon: ReactNode; label: string; key: string }[] = [
-  { id: 'pencil', icon: <Brush />, label: 'Lápis', key: 'B' },
-  { id: 'eraser', icon: <Eraser />, label: 'Borracha', key: 'E' },
-  { id: 'fill', icon: <PaintBucket />, label: 'Balde (4-conexo)', key: 'G' },
-  { id: 'picker', icon: <Pipette />, label: 'Conta-gotas', key: 'I' },
-  { id: 'line', icon: <Slash />, label: 'Linha', key: 'L' },
-  { id: 'rect', icon: <Square />, label: 'Retângulo', key: 'R' },
-  { id: 'select', icon: <SquareDashedMousePointer />, label: 'Selecionar e mover', key: 'S' },
+  { id: 'pencil', icon: <Brush />, label: tr('Pencil'), key: 'B' },
+  { id: 'eraser', icon: <Eraser />, label: tr('Eraser'), key: 'E' },
+  { id: 'fill', icon: <PaintBucket />, label: tr('Paint bucket (4-connected)'), key: 'G' },
+  { id: 'picker', icon: <Pipette />, label: tr('Eyedropper'), key: 'I' },
+  { id: 'line', icon: <Slash />, label: tr('Line'), key: 'L' },
+  { id: 'rect', icon: <Square />, label: tr('Rectangle'), key: 'R' },
+  { id: 'select', icon: <SquareDashedMousePointer />, label: tr('Select and move'), key: 'S' },
 ]
 const KEY_TOOL: Record<string, Tool> = { b: 'pencil', e: 'eraser', g: 'fill', i: 'picker', l: 'line', r: 'rect', s: 'select' }
 
@@ -116,13 +117,13 @@ export function PixelEditor(props: PixelEditorProps) {
   }
   const [view, setView] = useState<View>({ z: 16, ox: 0, oy: 0 })
   const [box, setBox] = useState({ w: 0, h: 0 })
-  const userView = useRef(false) // usuário mexeu no zoom/pan: para de reajustar ao redimensionar
+  const userView = useRef(false) // user touched zoom/pan: stop auto-fitting on resize
   const drag = useRef<Drag | null>(null)
   const space = useRef(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
 
-  // ---------- mapa + validação ----------
+  // ---------- map + validation ----------
   const map = useMemo(
     () => gridToMap(grid, legend, { outline: { auto: outlineAuto, color: intToHex(outlineColor) }, side: initial.side, shade_L: initial.shade_L }),
     [grid, legend, outlineAuto, outlineColor, initial.side, initial.shade_L],
@@ -174,7 +175,7 @@ export function PixelEditor(props: PixelEditorProps) {
   const offPalette = useMemo(() => usedColors(grid).filter((c) => !allowed.includes(c)), [grid, allowed])
   const tolerated = useMemo(() => new Set(usedColors(initialGrid.grid)), [initialGrid])
 
-  // tamanho do viewport
+  // viewport size
   useLayoutEffect(() => {
     const el = wrapRef.current
     if (!el) return
@@ -219,7 +220,7 @@ export function PixelEditor(props: PixelEditorProps) {
     if (hover && inside(grid, hover[0], hover[1]) && tool !== 'select') drawCursor(ctx, withMirror([hover], W, mirror && tool !== 'picker'), view)
   }, [box, view, displayGrid, showGrid, showOverlay, spec, mirror, highlight, sel, hover, tool, grid, W, H, mode])
 
-  // zoom pela roda (listener não-passivo)
+  // wheel zoom (non-passive listener)
   useEffect(() => {
     const c = canvasRef.current
     if (!c) return
@@ -237,7 +238,7 @@ export function PixelEditor(props: PixelEditorProps) {
     return () => c.removeEventListener('wheel', onWheel)
   }, [mode])
 
-  // ---------- ponteiro ----------
+  // ---------- pointer ----------
   const locate = (e: React.PointerEvent) => {
     const r = canvasRef.current!.getBoundingClientRect()
     const mx = e.clientX - r.left, my = e.clientY - r.top
@@ -250,7 +251,7 @@ export function PixelEditor(props: PixelEditorProps) {
     if (allowed.includes(v)) {
       setColor(v)
       setTool('pencil')
-    } else toast.warning(`${intToHex(v)} não está na paleta permitida`)
+    } else toast.warning(tr('{intToHex} is not in the allowed palette', { intToHex: intToHex(v) }))
   }
 
   const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -342,7 +343,7 @@ export function PixelEditor(props: PixelEditorProps) {
     }
   }
 
-  // ---------- teclado ----------
+  // ---------- keyboard ----------
   const shift = (dx: number, dy: number) => {
     const g = hist.ref.current
     if (sel) {
@@ -409,7 +410,7 @@ export function PixelEditor(props: PixelEditorProps) {
     setCheckId(c?.id ?? null)
     if (c) {
       const h = extractHighlight(c.data)
-      if (!h.pixels.length && !h.rects.length) toast.message('Esta checagem não indica pixels')
+      if (!h.pixels.length && !h.rects.length) toast.message(tr('This check doesn\'t point to any pixels'))
     }
   }
 
@@ -426,29 +427,29 @@ export function PixelEditor(props: PixelEditorProps) {
           </Button>
         ))}
         {tool === 'rect' && (
-          <Button size="xs" variant="ghost" onClick={() => setRectFilled(!rectFilled)} title="Alternar contorno/preenchido (R de novo)">
-            {rectFilled ? 'preenchido' : 'contorno'}
+          <Button size="xs" variant="ghost" onClick={() => setRectFilled(!rectFilled)} title={tr('Toggle outline/filled (R again)')}>
+            {rectFilled ? tr('filled') : tr('outline')}
           </Button>
         )}
-        {toggle(mirror, setMirror, <FlipHorizontal2 />, 'Espelho X ao desenhar (M)')}
+        {toggle(mirror, setMirror, <FlipHorizontal2 />, tr('Mirror X while drawing (M)'))}
         <span className="mx-1 h-5 w-px bg-border" />
-        <Button size="icon-sm" variant="ghost" title="Desfazer (Ctrl+Z)" disabled={!hist.canUndo} onClick={hist.undo}><Undo2 /></Button>
-        <Button size="icon-sm" variant="ghost" title="Refazer (Ctrl+Y)" disabled={!hist.canRedo} onClick={hist.redo}><Redo2 /></Button>
-        <Button size="icon-sm" variant="ghost" title="Limpar tudo" onClick={() => hist.commit(emptyGrid(W, H))}><Trash2 /></Button>
-        {sel && <Button size="xs" variant="ghost" onClick={() => setSel(null)} title="Esc">limpar seleção</Button>}
+        <Button size="icon-sm" variant="ghost" title={tr('Undo (Ctrl+Z)')} disabled={!hist.canUndo} onClick={hist.undo}><Undo2 /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Redo (Ctrl+Y)')} disabled={!hist.canRedo} onClick={hist.redo}><Redo2 /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Clear all')} onClick={() => hist.commit(emptyGrid(W, H))}><Trash2 /></Button>
+        {sel && <Button size="xs" variant="ghost" onClick={() => setSel(null)} title={tr('Esc')}>{tr('clear selection')}</Button>}
         <span className="mx-1 h-5 w-px bg-border" />
-        {toggle(showGrid, setShowGrid, <Grid3x3 />, 'Grade')}
-        {toggle(showOverlay, setShowOverlay, <Crosshair />, 'Overlay da spec (área segura e pivô)')}
-        {toggle(showOutline, setShowOutline, <SquareDashed />, outlineAuto ? 'Prévia do contorno automático' : 'Contorno automático desligado no mapa', !outlineAuto)}
-        <Button size="xs" variant={showL ? 'secondary' : 'ghost'} title="Prévia do lado L (escurecido, exceto contorno)" onClick={() => setShowL(!showL)}>_L</Button>
+        {toggle(showGrid, setShowGrid, <Grid3x3 />, tr('Grid'))}
+        {toggle(showOverlay, setShowOverlay, <Crosshair />, tr('Spec overlay (safe area and pivot)'))}
+        {toggle(showOutline, setShowOutline, <SquareDashed />, outlineAuto ? tr('Automatic outline preview') : tr('Automatic outline is off in the map'), !outlineAuto)}
+        <Button size="xs" variant={showL ? 'secondary' : 'ghost'} title={tr('L side preview (darkened, except outline)')} onClick={() => setShowL(!showL)}>_L</Button>
         <div className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
-          <Button size="xs" variant={mode === 'canvas' ? 'secondary' : 'ghost'} onClick={() => setMode('canvas')}><Brush /> Canvas</Button>
-          <Button size="xs" variant={mode === 'text' ? 'secondary' : 'ghost'} onClick={() => setMode('text')}><MapIcon /> Mapa</Button>
+          <Button size="xs" variant={mode === 'canvas' ? 'secondary' : 'ghost'} onClick={() => setMode('canvas')}><Brush />{' '}{tr('Canvas')}</Button>
+          <Button size="xs" variant={mode === 'text' ? 'secondary' : 'ghost'} onClick={() => setMode('text')}><MapIcon />{' '}{tr('Map')}</Button>
           <span className="mx-1 h-5 w-px bg-border" />
-          <Button size="icon-xs" variant="ghost" title="Diminuir zoom ([)" onClick={() => zoomCenter(-1)}><Minus /></Button>
+          <Button size="icon-xs" variant="ghost" title={tr('Zoom out ([)')} onClick={() => zoomCenter(-1)}><Minus /></Button>
           <span className="w-9 text-center tabular-nums">{view.z}x</span>
-          <Button size="icon-xs" variant="ghost" title="Aumentar zoom (])" onClick={() => zoomCenter(1)}><Plus /></Button>
-          <Button size="icon-xs" variant="ghost" title="Ajustar" onClick={() => {
+          <Button size="icon-xs" variant="ghost" title={tr('Zoom in (])')} onClick={() => zoomCenter(1)}><Plus /></Button>
+          <Button size="icon-xs" variant="ghost" title={tr('Fit')} onClick={() => {
             userView.current = false
             fit()
           }}><Scan /></Button>
@@ -457,7 +458,7 @@ export function PixelEditor(props: PixelEditorProps) {
 
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-auto @3xl:grid-cols-[minmax(0,1fr)_280px] @3xl:overflow-hidden">
         <div className="flex min-h-[360px] min-w-0 flex-col">
-          {initialGrid.error && <p className="bg-red-950/70 px-2 py-1 text-xs text-red-200">pixelmap inválido ({initialGrid.error}); começando em branco.</p>}
+          {initialGrid.error && <p className="bg-red-950/70 px-2 py-1 text-xs text-red-200">{tr('invalid pixelmap ({error}); starting blank.', { error: initialGrid.error })}</p>}
           {mode === 'canvas' ? (
             <div ref={wrapRef} className="relative min-h-0 flex-1 overflow-hidden bg-[#141418]">
               <canvas
@@ -480,25 +481,25 @@ export function PixelEditor(props: PixelEditorProps) {
             <span>{W}×{H}</span>
             {hv ? (
               <span>
-                x{hv[0]} y{hv[1]} <span className="opacity-60">(Unity {hv[0]},{H - 1 - hv[1]})</span>{' '}
-                {hvColor === TRANSPARENT ? 'transparente' : `${intToHex(hvColor)} '${legend.charOf.get(hvColor) ?? '?'}'`}
+                x{hv[0]} y{hv[1]} <span className="opacity-60">{tr('(Unity {hv},{H})', { hv: hv[0], H: H - 1 - hv[1] })}</span>{' '}
+                {hvColor === TRANSPARENT ? tr('transparent') : `${intToHex(hvColor)} '${legend.charOf.get(hvColor) ?? '?'}'`}
               </span>
-            ) : <span className="opacity-60">roda: zoom · botão do meio/Espaço/Alt+arrastar: mover · botão direito: apagar</span>}
+            ) : <span className="opacity-60">{tr('wheel: zoom · middle button/Space/Alt+drag: pan · right button: erase')}</span>}
             <span className={cn('ml-auto', spec.max_colors && used.length > spec.max_colors && 'text-red-400')}>
-              {used.length}{spec.max_colors ? `/${spec.max_colors}` : ''} cores
+              {tr('{count}{value} colors', { count: used.length, value: spec.max_colors ? `/${spec.max_colors}` : '' })}
             </span>
-            {dirty && <span className="text-amber-400">● alterado</span>}
+            {dirty && <span className="text-amber-400">{tr('● modified')}</span>}
           </div>
         </div>
 
         <aside className="min-h-0 space-y-4 border-t p-3 @3xl:overflow-auto @3xl:border-t-0 @3xl:border-l">
           {sideExtra}
           <section className="space-y-1.5">
-            <h4 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Tamanho real (1x / 2x){showL && ' · _L'}</h4>
+            <h4 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{tr('Actual size (1x / 2x)')}{showL && ' · _L'}</h4>
             <PreviewStrip grid={finalGrid} />
           </section>
           <section className="space-y-1.5">
-            <h4 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Paleta</h4>
+            <h4 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{tr('Palette')}</h4>
             <PaletteBar palette={config.palette} group={group} onGroup={(g) => {
               setGroup(g)
               props.onGroupChange?.(g)
@@ -508,25 +509,25 @@ export function PixelEditor(props: PixelEditorProps) {
             }} offPalette={offPalette} coreCount={coreCount} />
             <label className="flex items-center gap-2 pt-1 text-xs">
               <input type="checkbox" checked={outlineAuto} onChange={(e) => setOutlineAuto(e.target.checked)} />
-              Contorno automático <span className="inline-block size-3 rounded-sm border" style={{ background: intToHex(outlineColor) }} />
-              <span className="text-muted-foreground">(spec: {spec.outline})</span>
+              {tr('Automatic outline')}{' '}<span className="inline-block size-3 rounded-sm border" style={{ background: intToHex(outlineColor) }} />
+              <span className="text-muted-foreground">{tr('(spec: {outline})', { outline: spec.outline })}</span>
             </label>
           </section>
           <section className="space-y-1.5">
-            <h4 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Validadores</h4>
+            <h4 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{tr('Validators')}</h4>
             <ValidationPanel report={report} error={vErr} loading={vLoading} selected={checkId} onSelect={onSelectCheck} />
           </section>
           <section className="space-y-2 border-t pt-3">
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-muted-foreground">Lado</span>
+              <span className="text-muted-foreground">{tr('Side')}</span>
               {(['R', 'L', 'both'] as const).map((s) => (
                 <Button key={s} size="xs" variant={side === s ? 'secondary' : 'ghost'} onClick={() => setSide(s)}>{s === 'both' ? 'R + L' : s}</Button>
               ))}
             </div>
             <Button className="w-full" disabled={saving || (!dirty && !allowClean)} onClick={() => onSave({ map, side, paletteGroup: group })}>
-              <Save /> {props.saveLabel ?? 'Salvar versão'}
+              <Save /> {props.saveLabel ?? tr('Save version')}
             </Button>
-            {report && !report.ok && <p className="text-[11px] text-amber-400">O desenho ainda reprova em validadores; dá para salvar mesmo assim.</p>}
+            {report && !report.ok && <p className="text-[11px] text-amber-400">{tr('The drawing still fails validators; you can save anyway.')}</p>}
           </section>
         </aside>
       </div>

@@ -7,12 +7,13 @@ import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageBody, PageHeader } from '../components/PageHeader'
+import { tr } from '@/core/i18n'
 
 const FILTERS: { id: JobFilter; title: string }[] = [
-  { id: 'all', title: 'Todos' },
-  { id: 'failed', title: 'Falhas' },
-  { id: 'done', title: 'Concluídos' },
-  { id: 'active', title: 'Em andamento' },
+  { id: 'all', title: tr('All') },
+  { id: 'failed', title: tr('Failures') },
+  { id: 'done', title: tr('Done') },
+  { id: 'active', title: tr('In progress') },
 ]
 
 export default function JobsPage() {
@@ -26,15 +27,14 @@ export default function JobsPage() {
   const clear = async (status: string) => {
     const r = await api.clearJobs({ status, project: project || undefined })
     qc.invalidateQueries({ queryKey: ['jobs'] })
-    toast.success(`${r.deleted} jobs removidos do histórico`)
+    toast.success(tr('{deleted} jobs removed from history', { deleted: r.deleted }))
   }
 
   return (
     <PageBody>
         <PageHeader
-          title="Histórico de jobs"
-          description={<>Jobs da UI, da CLI e de agentes (MCP), guardados mesmo após reiniciar o servidor. Falhou? “Tentar de novo” repete com os
-            mesmos parâmetros; “Editar e repetir” abre o formulário preenchido.</>}
+          title={tr('Job history')}
+          description={<>{tr('Jobs from the UI, the CLI and agents (MCP), kept even after the server restarts. Failed? “Try again” repeats with the same parameters; “Edit and retry” opens the filled-in form.')}</>}
         />
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Tabs value={filter} onValueChange={(v) => setFilter(v as JobFilter)}>
@@ -46,13 +46,13 @@ export default function JobsPage() {
               ))}
             </TabsList>
           </Tabs>
-          <NativeSelect aria-label="Projeto" value={project} onChange={(e) => setProject(e.target.value)}>
-            <option value="">Todos os projetos</option>
+          <NativeSelect aria-label={tr('Project')} value={project} onChange={(e) => setProject(e.target.value)}>
+            <option value="">{tr('All projects')}</option>
             {(projects.data ?? []).map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
           </NativeSelect>
           <div className="ml-auto flex gap-1">
-            <Button size="sm" variant="ghost" onClick={() => clear('done')}>Limpar concluídos</Button>
-            <Button size="sm" variant="ghost" onClick={() => clear('error,cancelled')}>Limpar falhas</Button>
+            <Button size="sm" variant="ghost" onClick={() => clear('done')}>{tr('Clear done')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => clear('error,cancelled')}>{tr('Clear failures')}</Button>
           </div>
         </div>
         <JobList filter={filter} project={project || undefined} />

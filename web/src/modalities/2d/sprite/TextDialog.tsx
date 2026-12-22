@@ -1,4 +1,4 @@
-// Ferramenta de texto: escreve, escolhe a fonte pixel e insere como seleção flutuante (dá para mover antes de aplicar).
+// Text tool: types, chooses the pixel font and inserts as a floating selection (can be moved before applying).
 import { useEffect, useMemo, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import type { RGBA } from './raster'
 import type { Img } from './selection'
 import { loadFontFile, loadWebFont, renderText, WEB_PIXEL_FONTS, type FontChoice } from './text'
+import { tr } from '@/core/i18n'
 
 const STORE = 'asset-forge.sprite-text'
 
@@ -53,7 +54,7 @@ export function TextDialog({ color, onInsert, onClose }: { color: RGBA; onInsert
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, fontKey, size, scale, spacing, lineGap, color])
 
-  // prévia como <img> (o diálogo monta num portal, então um canvas com ref pode ainda não existir no efeito)
+  // preview as <img> (the dialog mounts in a portal, so a canvas with a ref may not exist yet in the effect)
   const previewUrl = useMemo(() => {
     if (!img) return null
     const t = document.createElement('canvas')
@@ -69,7 +70,7 @@ export function TextDialog({ color, onInsert, onClose }: { color: RGBA; onInsert
     try {
       localStorage.setItem(STORE, JSON.stringify({ text, fontKey: fontKey.startsWith('file:') ? 'bitmap' : fontKey, size, scale, spacing, lineGap }))
     } catch {
-      /* sem storage */
+      /* no storage */
     }
     onInsert(img)
   }
@@ -85,7 +86,7 @@ export function TextDialog({ color, onInsert, onClose }: { color: RGBA; onInsert
         setFiles((x) => [...x, fam])
         setFontKey(`file:${fam}`)
       } catch (e) {
-        toast.error(`Fonte inválida: ${e}`)
+        toast.error(tr('Invalid font: {e}', { e }))
       }
     }
     inp.click()
@@ -95,8 +96,8 @@ export function TextDialog({ color, onInsert, onClose }: { color: RGBA; onInsert
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Texto</DialogTitle>
-          <DialogDescription>Sem antialiasing: só a cor principal. Depois de inserir, arraste para posicionar e Enter aplica.</DialogDescription>
+          <DialogTitle>{tr('Text')}</DialogTitle>
+          <DialogDescription>{tr('No antialiasing: only the foreground color. After inserting, drag to position and Enter applies.')}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-2 text-sm">
           <Textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} />
@@ -107,31 +108,31 @@ export function TextDialog({ color, onInsert, onClose }: { color: RGBA; onInsert
               const wf = WEB_PIXEL_FONTS.find((f) => `web:${f.family}` === v)
               if (wf) setSize(wf.size)
             }}>
-              <option value="bitmap">Pixel 3×5 (embutida)</option>
-              <optgroup label="Google Fonts (pixel)">
+              <option value="bitmap">{tr('Pixel 3×5 (built-in)')}</option>
+              <optgroup label={tr('Google Fonts (pixel)')}>
                 {WEB_PIXEL_FONTS.map((f) => <option key={f.family} value={`web:${f.family}`}>{f.family} — {f.note}</option>)}
               </optgroup>
-              {files.length > 0 && <optgroup label="Arquivos">{files.map((f) => <option key={f} value={`file:${f}`}>{f.replace(/^AF /, '')}</option>)}</optgroup>}
-              <optgroup label="Sistema"><option value="sys:monospace">Monospace do sistema</option></optgroup>
+              {files.length > 0 && <optgroup label={tr('Files')}>{files.map((f) => <option key={f} value={`file:${f}`}>{f.replace(/^AF /, '')}</option>)}</optgroup>}
+              <optgroup label={tr('System')}><option value="sys:monospace">{tr('System monospace')}</option></optgroup>
             </select>
-            <Button variant="outline" size="sm" onClick={addFile}>Carregar .ttf…</Button>
+            <Button variant="outline" size="sm" onClick={addFile}>{tr('Load .ttf…')}</Button>
           </div>
           <div className="grid grid-cols-4 gap-2 text-xs">
-            {fontKey !== 'bitmap' && <label className="grid gap-0.5 text-muted-foreground">Tamanho (px)<Input type="number" min={4} max={128} value={size} onChange={(e) => setSize(Math.max(4, Math.min(128, Number(e.target.value) || 8)))} /></label>}
-            <label className="grid gap-0.5 text-muted-foreground">Escala<Input type="number" min={1} max={16} value={scale} onChange={(e) => setScale(Math.max(1, Math.min(16, Number(e.target.value) || 1)))} /></label>
-            <label className="grid gap-0.5 text-muted-foreground">Espaço entre letras<Input type="number" min={0} max={16} value={spacing} onChange={(e) => setSpacing(Math.max(0, Number(e.target.value) || 0))} /></label>
-            <label className="grid gap-0.5 text-muted-foreground">Espaço entre linhas<Input type="number" min={0} max={32} value={lineGap} onChange={(e) => setLineGap(Math.max(0, Number(e.target.value) || 0))} /></label>
+            {fontKey !== 'bitmap' && <label className="grid gap-0.5 text-muted-foreground">{tr('Size (px)')}<Input type="number" min={4} max={128} value={size} onChange={(e) => setSize(Math.max(4, Math.min(128, Number(e.target.value) || 8)))} /></label>}
+            <label className="grid gap-0.5 text-muted-foreground">{tr('Scale')}<Input type="number" min={1} max={16} value={scale} onChange={(e) => setScale(Math.max(1, Math.min(16, Number(e.target.value) || 1)))} /></label>
+            <label className="grid gap-0.5 text-muted-foreground">{tr('Letter spacing')}<Input type="number" min={0} max={16} value={spacing} onChange={(e) => setSpacing(Math.max(0, Number(e.target.value) || 0))} /></label>
+            <label className="grid gap-0.5 text-muted-foreground">{tr('Line spacing')}<Input type="number" min={0} max={32} value={lineGap} onChange={(e) => setLineGap(Math.max(0, Number(e.target.value) || 0))} /></label>
           </div>
           <div className="flex min-h-16 items-center justify-center overflow-auto rounded-md border bg-[repeating-conic-gradient(#2b2b2b_0_25%,#383838_0_50%)] bg-[length:16px_16px] p-2">
             {loading ? <Loader2 className="size-4 animate-spin" /> : img && previewUrl ? (
               <img src={previewUrl} alt="" width={img.w * previewScale} height={img.h * previewScale} style={{ imageRendering: 'pixelated' }} />
-            ) : <span className="text-xs text-muted-foreground">(vazio)</span>}
+            ) : <span className="text-xs text-muted-foreground">{tr('(empty)')}</span>}
           </div>
-          {img && <p className="text-[11px] text-muted-foreground">{img.w}×{img.h} px</p>}
+          {img && <p className="text-[11px] text-muted-foreground">{tr('{w}×{h} px', { w: img.w, h: img.h })}</p>}
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-          <Button onClick={insert} disabled={!img}>Inserir</Button>
+          <Button variant="ghost" onClick={onClose}>{tr('Cancel')}</Button>
+          <Button onClick={insert} disabled={!img}>{tr('Insert')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

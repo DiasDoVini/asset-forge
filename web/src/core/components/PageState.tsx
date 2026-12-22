@@ -1,11 +1,12 @@
-// Estados padrão de página/seção: carregando, erro (com voltar/tentar de novo) e vazio.
+// Standard page/section states: loading, error (with back/retry) and empty.
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { AlertTriangle, ArrowLeft, Loader2, RotateCcw } from 'lucide-react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { tr } from '@/core/i18n'
 
-export function LoadingState({ label = 'Carregando…', className }: { label?: string; className?: string }) {
+export function LoadingState({ label = tr('Loading…'), className }: { label?: string; className?: string }) {
   return (
     <div role="status" className={cn('flex h-full min-h-32 items-center justify-center gap-2 p-6 text-sm text-muted-foreground', className)}>
       <Loader2 className="size-4 animate-spin" /> {label}
@@ -33,7 +34,7 @@ export function ErrorState({ error, back, retry, className }: {
         )}
         {retry && (
           <Button variant="outline" size="sm" onClick={retry}>
-            <RotateCcw /> Tentar de novo
+            <RotateCcw />{' '}{tr('Try again')}
           </Button>
         )}
       </div>

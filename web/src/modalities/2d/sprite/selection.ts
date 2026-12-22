@@ -1,4 +1,4 @@
-// Seleção do editor de sprite: máscara de 1 byte por pixel (1 = selecionado). Pura, sem React.
+// Sprite editor selection: 1-byte-per-pixel mask (1 = selected). Pure, no React.
 import type { Pt } from '@/modalities/pixel/tools'
 import { ellipsePoints, fillRegion, polygonPoints, rectPoints } from './paint'
 
@@ -18,7 +18,7 @@ export const rectMask = (w: number, h: number, a: Pt, b: Pt) => fromPoints(w, h,
 export const ellipseMask = (w: number, h: number, a: Pt, b: Pt) => fromPoints(w, h, ellipsePoints(a, b, true))
 export const polygonMask = (w: number, h: number, verts: Pt[]) => fromPoints(w, h, polygonPoints(verts))
 
-/** Varinha (contígua) ou por cor (global), comparando em `sample` (RGBA). */
+/** Magic wand (contiguous) or by color (global), comparing in `sample` (RGBA). */
 export function colorMask(sample: Uint8ClampedArray, w: number, h: number, at: Pt, contiguous: boolean, tolerance: number): Mask {
   const m = emptyMask(w, h)
   for (const p of fillRegion(sample, w, h, at[0], at[1], { contiguous, tolerance })) m[p] = 1
@@ -58,7 +58,7 @@ export function bounds(m: Mask, w: number): Box | null {
 
 export const isEmptyMask = (m: Mask | null) => !m || !m.some((v) => v)
 
-/** Restringe uma pintura à seleção: fora dela volta a imagem de antes. */
+/** Restricts a painting to the selection: outside it the previous image comes back. */
 export function clipToMask(out: Uint8ClampedArray, base: Uint8ClampedArray, m: Mask | null) {
   if (!m) return out
   for (let i = 0; i < m.length; i++)
@@ -74,7 +74,7 @@ export function clipToMask(out: Uint8ClampedArray, base: Uint8ClampedArray, m: M
 
 export type Img = { w: number; h: number; data: Uint8ClampedArray }
 
-/** Copia os pixels selecionados (recortados ao retângulo da seleção; fora da máscara fica transparente). */
+/** Copies the selected pixels (cropped to the selection's rectangle; outside the mask it is transparent). */
 export function extract(data: Uint8ClampedArray, W: number, m: Mask): (Img & { x: number; y: number }) | null {
   const b = bounds(m, W)
   if (!b) return null
@@ -88,14 +88,14 @@ export function extract(data: Uint8ClampedArray, W: number, m: Mask): (Img & { x
   return { x: b.x, y: b.y, w: b.w, h: b.h, data: out }
 }
 
-/** Apaga os pixels selecionados (cópia nova). */
+/** Erases the selected pixels (new copy). */
 export function cleared(data: Uint8ClampedArray, m: Mask): Uint8ClampedArray {
   const out = data.slice()
   for (let i = 0; i < m.length; i++) if (m[i]) out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = out[i * 4 + 3] = 0
   return out
 }
 
-/** Máscara a partir do alfa de uma imagem posicionada (seleção depois de aplicar uma transformação). */
+/** Mask from the alpha of a positioned image (selection after applying a transformation). */
 export function maskFromImage(W: number, H: number, img: Img, x: number, y: number): Mask {
   const m = emptyMask(W, H)
   for (let yy = 0; yy < img.h; yy++)
@@ -108,7 +108,7 @@ export function maskFromImage(W: number, H: number, img: Img, x: number, y: numb
   return m
 }
 
-/** Segmentos da borda da seleção (para as "formigas marchando"), em coordenadas de pixel. */
+/** Selection border segments (for the "marching ants"), in pixel coordinates. */
 export function outline(m: Mask, W: number, H: number): [number, number, number, number][] {
   const segs: [number, number, number, number][] = []
   const on = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && m[y * W + x] === 1

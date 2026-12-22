@@ -1,13 +1,13 @@
-"""Baixa os modelos do ComfyUI usados por um grupo de recursos do Asset Forge.
+"""Downloads the ComfyUI models used by a group of Asset Forge features.
 
-    python scripts/download_models.py audio            # lista o que falta e baixa
-    python scripts/download_models.py audio --list     # só lista (tamanho, destino)
-    python scripts/download_models.py audio-hq         # Stable Audio 3 medium (SFX em alta qualidade)
-    python scripts/download_models.py video            # Wan 2.2 TI2V 5B (text/image → vídeo 720p)
+    python scripts/download_models.py audio            # lists what is missing and downloads it
+    python scripts/download_models.py audio --list     # only lists (size, destination)
+    python scripts/download_models.py audio-hq         # Stable Audio 3 medium (high quality SFX)
+    python scripts/download_models.py video            # Wan 2.2 TI2V 5B (text/image → 720p video)
 
-Destino padrão: a pasta compartilhada de modelos do Comfy Desktop
-(%LOCALAPPDATA%/Comfy-Desktop/ComfyUI-Shared/models) ou --models-dir / FORGE_MODELS_DIR.
-Downloads usam <arquivo>.part e são retomáveis; o pipeline recusa arquivos ainda incompletos.
+Default destination: the shared models folder of Comfy Desktop
+(%LOCALAPPDATA%/Comfy-Desktop/ComfyUI-Shared/models) or --models-dir / FORGE_MODELS_DIR.
+Downloads use <file>.part and can be resumed; the pipelines refuse files that are still incomplete.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import httpx
 
 HF = "https://huggingface.co"
 GROUPS: dict[str, list[tuple[str, str]]] = {
-    # (pasta do comfy, url)
+    # (comfy folder, url)
     "audio": [
         ("checkpoints", f"{HF}/Comfy-Org/stable-audio-3/resolve/main/checkpoints/stable_audio_3_small_sfx.safetensors"),
         ("text_encoders", f"{HF}/Comfy-Org/stable-audio-3/resolve/main/text_encoders/t5gemma_b_b_ul2.safetensors"),
@@ -60,7 +60,7 @@ def remote_size(client: httpx.Client, url: str) -> int:
 
 
 def download(client: httpx.Client, url: str, dest: Path, retries: int = 30) -> None:
-    """Baixa com retomada: se a conexão cair, continua de onde parou (até `retries` vezes)."""
+    """Resumable download: if the connection drops, continues from where it stopped (up to `retries` times)."""
     import time
 
     for attempt in range(retries):
@@ -68,9 +68,9 @@ def download(client: httpx.Client, url: str, dest: Path, retries: int = 30) -> N
             return _download_once(client, url, dest)
         except (httpx.TransportError, httpx.RemoteProtocolError) as e:
             wait = min(60, 3 * (attempt + 1))
-            print(f"\n  conexão caiu ({e.__class__.__name__}); retomando em {wait}s (tentativa {attempt + 2}/{retries})")
+            print(f"\n  connection dropped ({e.__class__.__name__}); resuming in {wait}s (attempt {attempt + 2}/{retries})")
             time.sleep(wait)
-    raise SystemExit(f"falhou após {retries} tentativas: {dest.name}")
+    raise SystemExit(f"failed after {retries} attempts: {dest.name}")
 
 
 def _download_once(client: httpx.Client, url: str, dest: Path) -> None:
@@ -79,7 +79,7 @@ def _download_once(client: httpx.Client, url: str, dest: Path) -> None:
     done = part.stat().st_size if part.exists() else 0
     headers = {"Range": f"bytes={done}-"} if done else {}
     with client.stream("GET", url, headers=headers, follow_redirects=True, timeout=None) as r:
-        if r.status_code == 416:  # já completo
+        if r.status_code == 416:  # already complete
             part.replace(dest)
             return
         r.raise_for_status()
@@ -100,7 +100,7 @@ def _download_once(client: httpx.Client, url: str, dest: Path) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("group", choices=sorted(GROUPS))
-    ap.add_argument("--list", action="store_true", help="só listar")
+    ap.add_argument("--list", action="store_true", help="only list")
     ap.add_argument("--models-dir", type=Path, default=None)
     a = ap.parse_args()
     root = a.models_dir or default_models_dir()
@@ -110,17 +110,17 @@ def main() -> int:
     for folder, url in GROUPS[a.group]:
         dest = root / folder / url.rsplit("/", 1)[-1]
         size = remote_size(client, url)
-        state = "ok" if dest.exists() else ("parcial" if Path(str(dest) + ".part").exists() else "falta")
+        state = "ok" if dest.exists() else ("partial" if Path(str(dest) + ".part").exists() else "missing")
         print(f"[{state:7}] {size / 1e9:5.2f} GB  {folder}/{dest.name}")
         if state != "ok":
             todo.append((url, dest, size))
-    print(f"total a baixar: {sum(s for *_, s in todo) / 1e9:.2f} GB -> {root}")
+    print(f"total to download: {sum(s for *_, s in todo) / 1e9:.2f} GB -> {root}")
     if a.list or not todo:
         return 0
     for url, dest, _ in todo:
-        print(f"baixando {dest.name}")
+        print(f"downloading {dest.name}")
         download(client, url, dest)
-    print("pronto")
+    print("done")
     return 0
 
 

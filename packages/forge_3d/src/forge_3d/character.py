@@ -54,9 +54,9 @@ class RigOptions(BaseModel):
     fingers: bool = Field(False, description="finger bones (3 per finger, shaped after the library's hand); leave off "
                           "for mitten-like hands, where separate finger bones would smear the mesh")
     mesh_fix: Literal["none", "clean", "rebuild"] = Field("clean", description=(
-        "clean: remove loose fragments, duplicate and broken faces (keeps the texture); rebuild: one closed "
-        "surface remeshed from a voxel volume (fixes self-intersections and gaps that tear when posed; colors "
-        "become vertex colors); none: use the mesh as is"))
+        "clean: remove loose fragments, duplicate and broken faces (keeps the texture); rebuild: one closed surface "
+        "remeshed from a voxel volume (fixes self-intersections and gaps that tear when posed; colors become vertex "
+        "colors); none: use the mesh as is"))
     binding: Literal["surface", "volume"] = Field("surface", description=(
         "how skin weights find their bone: surface = nearest bone in straight line, then blended over the surface "
         "(best for bodies); volume = distance through the model's volume (long hair, skirts or sleeves hanging "
@@ -307,8 +307,8 @@ class CharacterParams(PipelineParams):
     remove: str = Field(DEFAULT_REMOVE, description="what to take off the character before rigging (things that "
                         "would get in the way of animation); everything else is kept")
     loose_clothing: Literal["keep", "fit", "remove"] = Field("fit", description=(
-        "long robes, coats and skirts: fit = opened below the belt so each leg is free (animates cleanly), "
-        "keep = as designed (walking stretches them between the legs), remove = show what is worn under them"))
+        "long robes, coats and skirts: fit = opened below the belt so each leg is free (animates cleanly), keep = as "
+        "designed (walking stretches them between the legs), remove = show what is worn under them"))
     extract: list[str] = Field(default_factory=list, description=(
         'items to generate on their own as separate 3D prop assets, e.g. ["sword", "round shield"]'))
     notes: str | None = Field(None, description="extra instructions for the T-pose redraw (e.g. 'keep the helmet')")

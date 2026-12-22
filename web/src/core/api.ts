@@ -1,4 +1,4 @@
-// Cliente da API do Forge (forge_core/server.py).
+// Forge API client (forge_core/server.py).
 
 export type JsonSchema = {
   type?: string | string[]
@@ -156,7 +156,7 @@ export type Job = {
 
 export type Health = { ok: boolean; comfy: { url: string; online: boolean }; projects_dir: string; modality_errors: Record<string, string>; boot_id?: string; started?: string; supervised?: boolean; pipelines?: number }
 
-// ---- opções: sistema e instâncias do ComfyUI ----
+// ---- options: system and ComfyUI instances ----
 export type ComfyInstance = {
   name: string; port: number; title: string; url: string; script: string; installed: boolean; install_hint: string
   listening: boolean; ready: boolean; autostart: boolean; starting: boolean; log: string; pid?: number | null
@@ -215,7 +215,7 @@ export type ChatMessage = {
 export type ChatSummary = { id: string; title: string; created: number; updated: number; provider: string; model: string; messages: number; assets: number; running: boolean; error: string | null }
 export type Chat = { id: string; title: string; created: number; updated: number; provider: 'local' | 'claude'; model: string; effort?: string; model_used?: string; messages: ChatMessage[]; running: boolean; error: string | null }
 
-// ---- geração avançada (refine) ----
+// ---- advanced generation (refine) ----
 export type RefineActionSpec = { pipeline: string; when: string; hints: string; title: string; available: boolean; params_schema: JsonSchema | null }
 export type RefinerInfo = { id: string; title: string; description: string; modality: string; default_criteria: string[]; actions: RefineActionSpec[] }
 export type RefineAction = { pipeline: string; params: Record<string, unknown>; note: string }
@@ -270,7 +270,7 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
       const j = await r.json()
       msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail ?? j)
     } catch {
-      /* corpo não-JSON */
+      /* non-JSON body */
     }
     throw new ApiError(r.status, msg)
   }
@@ -360,7 +360,7 @@ export const api = {
   },
   deleteRef: (slug: string, name: string) => req('DELETE', `/api/projects/${enc(slug)}/refs/${enc(name)}`),
 
-  /** folder: undefined = todas as pastas; '' = raiz; 'A/B' = pasta (recursive inclui subpastas). */
+  /** folder: undefined = all folders; '' = root; 'A/B' = folder (recursive includes subfolders). */
   assets: (slug: string, q: { q?: string; modality?: string; kind?: string; tag?: string; base?: string; folder?: string; recursive?: boolean; category?: string } = {}) => {
     const qs = new URLSearchParams(
       Object.entries(q).filter(([k, v]) => (k === 'folder' ? v !== undefined : Boolean(v))).map(([k, v]) => [k, String(v)]),
@@ -388,7 +388,7 @@ export const api = {
 
   exporters: (slug: string, asset: string, version: number) =>
     req<ExporterInfo[]>('GET', `/api/projects/${enc(slug)}/assets/${enc(asset)}/${version}/exporters`),
-  /** Roda um exportador e devolve o arquivo (ou zip) como Blob + nome sugerido. */
+  /** Runs an exporter and returns the file (or zip) as a Blob + suggested name. */
   exportAsset: async (slug: string, asset: string, version: number, exporter: string, params: Record<string, unknown>) => {
     const r = await fetch(`/api/projects/${enc(slug)}/assets/${enc(asset)}/${version}/export/${enc(exporter)}`, {
       method: 'POST',
@@ -400,7 +400,7 @@ export const api = {
       try {
         msg = (await r.json()).detail ?? msg
       } catch {
-        /* corpo não-JSON */
+        /* non-JSON body */
       }
       throw new ApiError(r.status, String(msg))
     }
@@ -461,9 +461,9 @@ export function downloadBlob(blob: Blob, filename: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
-// ---- pixel art (modalidade "pixel", forge_pixel) ----
+// ---- pixel art ("pixel" modality, forge_pixel) ----
 
-/** Mapa de pixels editável (pixelmap.json). rows: de cima para baixo, H strings de W chars; "." = transparente. */
+/** Editable pixel map (pixelmap.json). rows: top to bottom, H strings of W chars; "." = transparent. */
 export type PixelMap = {
   format: 'asset-forge-pixelmap/1'
   width: number
@@ -475,7 +475,7 @@ export type PixelMap = {
   shade_L: number
 }
 
-/** Especificação do asset. pivot e safe_area têm origem no canto INFERIOR esquerdo (convenção Unity). */
+/** Asset spec. pivot and safe_area originate at the BOTTOM-left corner (Unity convention). */
 export type PixelSpec = {
   name: string
   kind: 'part' | 'tile' | 'icon' | 'enemy' | 'ui' | 'fx' | 'weapon'
@@ -500,7 +500,7 @@ export type PixelConfig = { palette: PixelPalette; specs: Record<string, PixelSp
 
 export const pixelApi = {
   config: (slug: string) => req<PixelConfig>('GET', `/api/projects/${enc(slug)}/pixel/config`),
-  /** Valida o mapa renderizado sem salvar. */
+  /** Validates the rendered map without saving. */
   validate: (slug: string, body: { map: PixelMap; spec: string | PixelSpec; palette_group?: string | null }) =>
     req<PixelReport>('POST', `/api/projects/${enc(slug)}/pixel/validate`, body),
 }

@@ -13,7 +13,7 @@ from forge_2d.animation import Animation, align_frames, build_sheet, sample_indi
 
 
 def _figure(x: int, y: int, h: int = 20, size=(64, 64), color=(200, 40, 40, 255)) -> Image.Image:
-    """Retângulo 'personagem' com pés em y, centro em x."""
+    """'Character' rectangle with feet at y, center at x."""
     im = Image.new("RGBA", size)
     for yy in range(y - h, y):
         for xx in range(x - 4, x + 4):
@@ -51,12 +51,12 @@ def test_align_bottom_in_place():
     for f in out:
         a = np.asarray(f)[..., 3]
         ys, xs = np.nonzero(a)
-        assert ys.max() == f.height - 1                       # pés na base
-        assert abs((xs.min() + xs.max()) / 2 - f.width / 2) <= 1  # centrado
+        assert ys.max() == f.height - 1                       # feet at the base
+        assert abs((xs.min() + xs.max()) / 2 - f.width / 2) <= 1  # centered
 
 
 def test_align_union_keeps_motion():
-    frames = [_figure(30, 60), _figure(30, 40)]  # pulo: sobe 20px
+    frames = [_figure(30, 60), _figure(30, 40)]  # jump: rises 20px
     out = align_frames(frames, "union", pad=0)
     bottoms = [np.nonzero(np.asarray(f)[..., 3])[0].max() for f in out]
     assert bottoms[0] - bottoms[1] == 20
@@ -98,7 +98,7 @@ def test_anim_edit_ops(project, tmp_path):
     av = run_pipeline(project, "2d.anim_edit", {"input_asset": "hero-walk", "ops": ops})
     assert av.ref == "hero-walk@v002" and av.parent == "hero-walk@v001" and av.extra["base"] == "hero@v001"
     a = Animation.load(project.store.version_dir("hero-walk", 2))
-    assert len(a.frames) == 5 + 3  # 5 frames + ping-pong (sem repetir as pontas)
+    assert len(a.frames) == 5 + 3  # 5 frames + ping-pong (without repeating the ends)
     assert a.durations[1] == 300
     assert {f.size for f in a.frames} == {a.size}
     with pytest.raises(ValueError):
@@ -127,7 +127,7 @@ def test_exporters(project, tmp_path):
     tags = [t["name"] for t in json.loads(ss[1].read_text())["meta"]["frameTags"]]
     assert tags == ["base", "hero-idle", "hero-walk"]
 
-    with pytest.raises(PipelineError):  # gif não se aplica a imagem
+    with pytest.raises(PipelineError):  # gif does not apply to an image
         run_export(project, "hero", "2d.gif", {}, tmp_path / "o5")
 
 
@@ -142,7 +142,7 @@ def test_video_status_detects_partial_download(tmp_path, monkeypatch):
     marker = tmp_path / "diffusion_models" / (DEFAULT_MODELS["wan_low"] + ".dl")
     marker.touch()
     ok, why = ap.video_status(None, dict(DEFAULT_MODELS))
-    assert not ok and "baixando" in why
+    assert not ok and "downloading" in why
     marker.unlink()
     assert ap.video_status(None, dict(DEFAULT_MODELS)) == (True, "")
     monkeypatch.setattr(ap, "_comfy_has", lambda ctx, folder, name: folder != "loras")

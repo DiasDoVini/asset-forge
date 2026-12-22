@@ -1,5 +1,5 @@
-// Opções da plataforma: instâncias do ComfyUI (status, iniciar/parar/reiniciar, VRAM, fila, logs, manter no ar),
-// servidor do Asset Forge (endereço, caminhos, recarregar) e preferências do editor guardadas no navegador.
+// Platform options: ComfyUI instances (status, start/stop/restart, VRAM, queue, logs, keep alive),
+// Asset Forge server (address, paths, reload) and editor preferences stored in the browser.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -19,22 +19,24 @@ import { useConfirm } from '../components/ConfirmDialog'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageBody, PageHeader } from '../components/PageHeader'
 import { ErrorState, LoadingState } from '../components/PageState'
+import { LanguageSelect } from '@/core/components/LanguageSelect'
+import { tr } from '@/core/i18n'
 
 const TABS = [
-  { id: 'comfy', title: 'ComfyUI', icon: <Cpu className="size-4" /> },
-  { id: 'ai', title: 'Assistente de IA', icon: <Bot className="size-4" /> },
-  { id: 'models', title: 'Modelos e LLMs', icon: <Brain className="size-4" /> },
-  { id: 'anim', title: 'Animações 3D', icon: <Bone className="size-4" /> },
-  { id: 'server', title: 'Servidor', icon: <Server className="size-4" /> },
-  { id: 'editor', title: 'Editor', icon: <Keyboard className="size-4" /> },
+  { id: 'comfy', title: tr('ComfyUI'), icon: <Cpu className="size-4" /> },
+  { id: 'ai', title: tr('AI assistant'), icon: <Bot className="size-4" /> },
+  { id: 'models', title: tr('Models & LLMs'), icon: <Brain className="size-4" /> },
+  { id: 'anim', title: tr('3D animations'), icon: <Bone className="size-4" /> },
+  { id: 'server', title: tr('Server'), icon: <Server className="size-4" /> },
+  { id: 'editor', title: tr('Editor'), icon: <Keyboard className="size-4" /> },
 ] as const
 type TabId = (typeof TABS)[number]['id']
 
-/** O que roda em cada instância (para saber o que para junto). */
+/** What runs in each instance (to know what stops along with it). */
 const USED_BY: Record<string, string> = {
-  desktop: 'Imagens 2D (Z-Image), edição (Qwen Edit), vídeo (Wan 2.2), upscale (SeedVR2), remoção de fundo',
-  '3d': 'Malhas 3D com Hunyuan3D 2.1 (forma + textura)',
-  trellis: 'Malhas 3D com TRELLIS.2 (bordas nítidas, peças pequenas)',
+  desktop: tr('2D images (Z-Image), editing (Qwen Edit), video (Wan 2.2), upscale (SeedVR2), background removal'),
+  '3d': tr('3D meshes with Hunyuan3D 2.1 (shape + texture)'),
+  trellis: tr('3D meshes with TRELLIS.2 (sharp edges, small parts)'),
 }
 
 const gb = (b?: number) => (b ? `${(b / 1024 ** 3).toFixed(1)} GB` : '?')
@@ -44,7 +46,7 @@ export default function OptionsPage() {
   const tab = (TABS.find((t) => t.id === params.get('tab'))?.id ?? 'comfy') as TabId
   return (
     <PageBody>
-      <PageHeader title="Opções" description="Servidores de geração, modelos, o servidor do Asset Forge e preferências deste navegador." />
+      <PageHeader title={tr('Options')} description={tr('Generation servers, models, the Asset Forge server and preferences of this browser.')} />
       <Tabs value={tab} onValueChange={(v) => setParams({ tab: String(v) }, { replace: true })} className="gap-0">
         <TabsList variant="line" className="mb-5 w-full justify-start border-b">
           {TABS.map((t) => (
@@ -65,11 +67,11 @@ export default function OptionsPage() {
 // ---------------------------------------------------------------- ComfyUI
 
 function stateOf(i: ComfyInstance): { label: string; tone: string } {
-  if (!i.installed) return { label: 'Não instalada', tone: 'bg-zinc-500/20 text-zinc-300' }
-  if (i.ready) return { label: 'Online', tone: 'bg-emerald-500/20 text-emerald-300' }
-  if (i.listening) return { label: 'Carregando…', tone: 'bg-amber-500/20 text-amber-300' }
-  if (i.starting) return { label: 'Iniciando…', tone: 'bg-amber-500/20 text-amber-300' }
-  return { label: 'Parada', tone: 'bg-red-500/20 text-red-300' }
+  if (!i.installed) return { label: tr('Not installed'), tone: 'bg-zinc-500/20 text-zinc-300' }
+  if (i.ready) return { label: tr('Online'), tone: 'bg-emerald-500/20 text-emerald-300' }
+  if (i.listening) return { label: tr('Loading…'), tone: 'bg-amber-500/20 text-amber-300' }
+  if (i.starting) return { label: tr('Starting…'), tone: 'bg-amber-500/20 text-amber-300' }
+  return { label: tr('Stopped'), tone: 'bg-red-500/20 text-red-300' }
 }
 
 function ComfyTab() {
@@ -87,9 +89,9 @@ function ComfyTab() {
   const installed = list.filter((i) => i.installed)
 
   const act = async (i: ComfyInstance, action: 'start' | 'stop' | 'restart' | 'free' | 'interrupt') => {
-    const verbs = { start: 'Iniciando', stop: 'Parando', restart: 'Reiniciando', free: 'Liberando VRAM de', interrupt: 'Cancelando a fila de' }
-    if (action === 'stop' && !(await ask({ title: `Parar ${i.title}?`, description: <>O supervisor não sobe de novo até você iniciar.<br />Usado por: {USED_BY[i.name] ?? '—'}</>, confirmLabel: 'Parar', destructive: true }))) return
-    if (action === 'restart' && !(await ask({ title: `Reiniciar ${i.title}?`, description: 'Leva de 30 s a alguns minutos para voltar.', confirmLabel: 'Reiniciar' }))) return
+    const verbs = { start: tr('Starting'), stop: tr('Stopping'), restart: tr('Restarting'), free: tr('Freeing VRAM of'), interrupt: tr('Cancelling the queue of') }
+    if (action === 'stop' && !(await ask({ title: tr('Stop {title}?', { title: i.title }), description: <>{tr('The supervisor will not bring it back up until you start it.')}<br />{tr('Used by: {USED_BY}', { USED_BY: USED_BY[i.name] ?? '—' })}</>, confirmLabel: tr('Stop'), destructive: true }))) return
+    if (action === 'restart' && !(await ask({ title: tr('Restart {title}?', { title: i.title }), description: tr('Takes from 30 s to a few minutes to come back.'), confirmLabel: tr('Restart') }))) return
     setBusy(`${i.name}:${action}`)
     const t = toast.loading(`${verbs[action]} ${i.title}…`)
     try {
@@ -97,13 +99,13 @@ function ComfyTab() {
         await api.comfyAction(i.name, action)
       } catch (e) {
         if (!(e instanceof ApiError && e.status === 409 && (action === 'stop' || action === 'restart'))) throw e
-        if (!(await ask({ title: 'Há uma geração em andamento', description: `${e.message}. Interromper e continuar?`, confirmLabel: 'Interromper e continuar', destructive: true }))) {
+        if (!(await ask({ title: tr('A generation is in progress'), description: tr('{message}. Interrupt and continue?', { message: e.message }), confirmLabel: tr('Interrupt and continue'), destructive: true }))) {
           toast.dismiss(t)
           return
         }
         await api.comfyAction(i.name, action, true)
       }
-      const done = { start: 'iniciando (acompanhe o status e o log)', stop: 'parada', restart: 'reiniciando', free: 'VRAM liberada', interrupt: 'fila cancelada' }
+      const done = { start: tr('starting (follow the status and the log)'), stop: tr('stopped'), restart: tr('restarting'), free: tr('VRAM freed'), interrupt: tr('queue cancelled') }
       toast.success(`${i.title}: ${done[action]}`, { id: t })
     } catch (e) {
       toast.error(String(e instanceof Error ? e.message : e), { id: t })
@@ -121,22 +123,21 @@ function ComfyTab() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3 text-sm">
-        <span className="font-medium">{inst.isLoading ? '…' : `${online} de ${installed.length} instaladas online${list.length > installed.length ? ` · ${list.length - installed.length} não instalada(s)` : ''}`}</span>
+        <span className="font-medium">{inst.isLoading ? '…' : tr('{online} of {count} installed online{tr}', { online, count: installed.length, tr: list.length > installed.length ? tr(' · {count} not installed', { count: list.length - installed.length }) : '' })}</span>
         <SupervisorNote sys={sys.data} />
         <div className="ml-auto flex gap-1.5">
-          <Button size="sm" variant="ghost" onClick={() => qc.invalidateQueries({ queryKey: ['comfy-instances'] })} title="Atualizar agora">
-            <RefreshCw className={cn(inst.isFetching && 'animate-spin')} /> Atualizar
+          <Button size="sm" variant="ghost" onClick={() => qc.invalidateQueries({ queryKey: ['comfy-instances'] })} title={tr('Refresh now')}>
+            <RefreshCw className={cn(inst.isFetching && 'animate-spin')} />{' '}{tr('Refresh')}
           </Button>
           <Button size="sm" onClick={startAll} disabled={!!busy || !installed.some((x) => !x.listening && !x.starting)}>
-            <Play /> Iniciar todas
+            <Play />{' '}{tr('Start all')}
           </Button>
         </div>
       </div>
       {inst.error && <p className="text-sm text-destructive">{String(inst.error)}</p>}
       {list.map((i) => <InstanceCard key={i.name} i={i} busy={busy} act={act} />)}
       <p className="text-xs text-muted-foreground">
-        As instâncias rodam em processos separados (dependências incompatíveis entre si) e continuam no ar se o servidor do Asset Forge recarregar.
-        Os pipelines usam <code>{sys.data?.comfy_url ?? 'http://127.0.0.1:8188'}</code> para 2D e as portas 8189/8190 para 3D.
+        {tr('Instances run in separate processes (their dependencies are incompatible with each other) and stay up if the Asset Forge server reloads. Pipelines use')}{' '}<code>{sys.data?.comfy_url ?? 'http://127.0.0.1:8188'}</code>{' '}{tr('for 2D and ports 8189/8190 for 3D.')}
       </p>
     </div>
   )
@@ -147,13 +148,12 @@ function SupervisorNote({ sys }: { sys?: SystemInfo }) {
   if (sys.comfy_supervisor)
     return (
       <span className="text-muted-foreground" title={`PID ${sys.comfy_supervisor.pid}`}>
-        · Supervisor ativo: reinicia as instâncias com <b>Manter no ar</b> se elas caírem.
+        {tr('· Supervisor active: restarts the instances with')}{' '}<b>{tr('Keep alive')}</b>{' '}{tr('if they go down.')}
       </span>
     )
   return (
     <span className="text-amber-300/90">
-      · Sem supervisor{sys.supervised ? ' atualizado (reinicie o Asset Forge pelo atalho para ativar)' : ' (servidor iniciado sem `forge up`)'}:
-      as instâncias só sobem pelos botões aqui.
+      {tr('· No supervisor{supervised}: instances only start through the buttons here.', { supervised: sys.supervised ? tr(' (updated — restart Asset Forge from the shortcut to enable it)') : tr(' (server started without `forge up`)') })}
     </span>
   )
 }
@@ -187,13 +187,13 @@ function InstanceCard({ i, busy, act }: {
           <p className="mt-0.5 text-xs text-muted-foreground">{USED_BY[i.name]}</p>
           {!i.installed && i.install_hint && (
             <p className="mt-2 text-xs">
-              Para instalar:{' '}
+              {tr('To install:')}{' '}
               {/^powershell /.test(i.install_hint) ? <code className="rounded bg-muted px-1">{i.install_hint}</code> : i.install_hint}
             </p>
           )}
         </div>
         {i.installed && (
-          <label className="flex items-center gap-2 text-xs" title="Com o supervisor do `forge up`: se a instância cair, ela sobe de novo sozinha. Parar desliga isto.">
+          <label className="flex items-center gap-2 text-xs" title={tr('With the `forge up` supervisor: if the instance goes down, it comes back up on its own. Stopping turns this off.')}>
             <Switch
               size="sm"
               checked={i.autostart}
@@ -202,24 +202,24 @@ function InstanceCard({ i, busy, act }: {
                 qc.invalidateQueries({ queryKey: ['comfy-instances'] })
               }}
             />
-            Manter no ar
+            {tr('Keep alive')}
           </label>
         )}
       </div>
 
       {i.ready && (
         <div className="grid gap-x-6 gap-y-2 border-t px-4 py-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
-          <Info label="ComfyUI">{i.system?.comfyui_version ?? '?'}</Info>
-          <Info label="PyTorch">{i.system?.pytorch_version ?? '?'}</Info>
-          <Info label="Fila">
-            {i.queue ? `${i.queue.running} rodando · ${i.queue.pending} esperando` : '?'}
+          <Info label={tr('ComfyUI')}>{i.system?.comfyui_version ?? '?'}</Info>
+          <Info label={tr('PyTorch')}>{i.system?.pytorch_version ?? '?'}</Info>
+          <Info label={tr('Queue')}>
+            {i.queue ? tr('{running} running · {pending} waiting', { running: i.queue.running, pending: i.queue.pending }) : '?'}
           </Info>
-          <Info label="Processo">{i.pid ? `PID ${i.pid}` : '?'}</Info>
+          <Info label={tr('Process')}>{i.pid ? `PID ${i.pid}` : '?'}</Info>
           {dev && (
             <div className="sm:col-span-2">
               <div className="mb-1 flex justify-between text-muted-foreground">
                 <span className="truncate" title={dev.name}>{dev.name.replace(/ : .*$/, '').replace(/^cuda:\d+ /, '')}</span>
-                <span className="tabular-nums">VRAM {gb(used)} / {gb(dev.vram_total)}</span>
+                <span className="tabular-nums">{tr('VRAM {gb} / {gb2}', { gb: gb(used), gb2: gb(dev.vram_total) })}</span>
               </div>
               <div className="h-1.5 overflow-hidden rounded bg-muted">
                 <div className={cn('h-full', used / dev.vram_total > 0.85 ? 'bg-red-500' : 'bg-primary')} style={{ width: `${Math.round((used / dev.vram_total) * 100)}%` }} />
@@ -227,25 +227,25 @@ function InstanceCard({ i, busy, act }: {
             </div>
           )}
           {i.system?.ram_total && (
-            <Info label="RAM do sistema">{gb(i.system.ram_total - (i.system.ram_free ?? 0))} / {gb(i.system.ram_total)}</Info>
+            <Info label={tr('System RAM')}>{gb(i.system.ram_total - (i.system.ram_free ?? 0))} / {gb(i.system.ram_total)}</Info>
           )}
         </div>
       )}
 
       <div className="flex flex-wrap items-center gap-1.5 border-t px-4 py-2.5">
-        {i.installed && !i.listening && btn('start', <Play />, 'Iniciar', i.starting, 'Sobe a instância (o log mostra o progresso)')}
-        {i.listening && btn('stop', <Square />, 'Parar', false, 'Encerra o processo; o supervisor não sobe de novo até você iniciar')}
-        {i.installed && btn('restart', <RotateCcw />, 'Reiniciar', !i.listening && !i.starting, 'Para e sobe de novo (ex.: depois de instalar nós ou modelos)')}
-        {i.ready && btn('free', <Zap />, 'Liberar VRAM', false, 'Descarrega os modelos da GPU (o próximo job carrega de novo)')}
-        {i.ready && btn('interrupt', <Trash2 />, 'Cancelar fila', !i.queue?.running && !i.queue?.pending, 'Interrompe a geração atual e limpa a fila desta instância')}
+        {i.installed && !i.listening && btn('start', <Play />, tr('Start'), i.starting, tr('Starts the instance (the log shows the progress)'))}
+        {i.listening && btn('stop', <Square />, tr('Stop'), false, tr('Ends the process; the supervisor will not bring it back up until you start it'))}
+        {i.installed && btn('restart', <RotateCcw />, tr('Restart'), !i.listening && !i.starting, tr('Stops and starts again (e.g. after installing nodes or models)'))}
+        {i.ready && btn('free', <Zap />, tr('Free VRAM'), false, tr('Unloads the models from the GPU (the next job loads them again)'))}
+        {i.ready && btn('interrupt', <Trash2 />, tr('Cancel queue'), !i.queue?.running && !i.queue?.pending, tr('Interrupts the current generation and clears this instance\'s queue'))}
         <div className="ml-auto flex gap-1.5">
           {i.ready && (
-            <a href={i.url} target="_blank" rel="noreferrer" className={buttonVariants({ size: 'sm', variant: 'ghost' })} title="Abre a interface do ComfyUI desta instância">
-              <ExternalLink /> Abrir ComfyUI
+            <a href={i.url} target="_blank" rel="noreferrer" className={buttonVariants({ size: 'sm', variant: 'ghost' })} title={tr('Opens this instance\'s ComfyUI interface')}>
+              <ExternalLink />{' '}{tr('Open ComfyUI')}
             </a>
           )}
           <Button size="sm" variant={showLog ? 'secondary' : 'ghost'} onClick={() => setShowLog(!showLog)}>
-            <FileText /> Log
+            <FileText />{' '}{tr('Log')}
           </Button>
         </div>
       </div>
@@ -277,7 +277,7 @@ function LogView({ name, live }: { name: string; live: boolean }) {
         {log.data?.path && <CopyButton text={log.data.path} />}
       </div>
       <pre ref={pre} className="max-h-80 overflow-auto bg-black/40 px-4 py-2 font-mono text-[11px] leading-snug whitespace-pre-wrap">
-        {log.isLoading ? 'Carregando…' : log.data?.text || '(log vazio — a instância não foi iniciada por aqui ou pelo supervisor)'}
+        {log.isLoading ? tr('Loading…') : log.data?.text || tr('(empty log — the instance was not started from here or by the supervisor)')}
       </pre>
     </div>
   )
@@ -287,15 +287,15 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       className="shrink-0 rounded p-0.5 hover:bg-muted hover:text-foreground"
-      title="Copiar"
-      onClick={() => navigator.clipboard.writeText(text).then(() => toast.success('Copiado'), () => toast.error('Não deu para copiar'))}
+      title={tr('Copy')}
+      onClick={() => navigator.clipboard.writeText(text).then(() => toast.success(tr('Copied')), () => toast.error(tr('Could not copy')))}
     >
       <Copy className="size-3" />
     </button>
   )
 }
 
-// ---------------------------------------------------------------- servidor
+// ---------------------------------------------------------------- server
 
 function ServerTab() {
   const { confirm: ask } = useConfirm()
@@ -307,10 +307,10 @@ function ServerTab() {
   if (!s) return <LoadingState />
 
   const reload = async () => {
-    const busy = s.active_jobs.length ? `\n\nHá ${s.active_jobs.length} job(s) em andamento; o servidor espera eles terminarem.` : ''
-    if (!(await ask({ title: 'Recarregar o servidor do Asset Forge?', description: `Reinicia com o código atual; os ComfyUI continuam no ar.${busy}`, confirmLabel: 'Recarregar' }))) return
+    const busy = s.active_jobs.length ? tr('\n\n{count} job(s) in progress; the server waits for them to finish.', { count: s.active_jobs.length }) : ''
+    if (!(await ask({ title: tr('Reload the Asset Forge server?'), description: tr('Restarts with the current code; the ComfyUI instances stay up.{busy}', { busy }), confirmLabel: tr('Reload') }))) return
     setReloading(true)
-    const t = toast.loading('Recarregando o servidor…')
+    const t = toast.loading(tr('Reloading the server…'))
     try {
       const before = s.boot_id
       await api.reloadServer()
@@ -319,10 +319,10 @@ function ServerTab() {
         try {
           if ((await api.system()).boot_id !== before) break
         } catch {
-          /* ainda voltando */
+          /* still coming back */
         }
       }
-      toast.success('Servidor recarregado', { id: t })
+      toast.success(tr('Server reloaded'), { id: t })
       qc.invalidateQueries()
     } catch (e) {
       toast.error(String(e instanceof Error ? e.message : e), { id: t })
@@ -334,34 +334,36 @@ function ServerTab() {
   const errors = Object.entries(s.modality_errors)
   return (
     <div className="space-y-4">
-      <Section title="Servidor do Asset Forge">
+      <Section title={tr('Asset Forge server')}>
         <div className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
-          <Info label="Endereço">http://{s.host}:{s.port}</Info>
-          <Info label="No ar desde">{s.started.replace('T', ' ')}</Info>
-          <Info label="Pipelines">{s.pipelines}</Info>
-          <Info label="Python">{s.python}</Info>
-          <Info label="Sistema">{s.platform}</Info>
-          <Info label="Jobs em andamento">{s.active_jobs.length ? s.active_jobs.join(', ') : 'nenhum'}</Info>
+          <Info label={tr('Address')}>{tr('http://{host}:{port}', { host: s.host, port: s.port })}</Info>
+          <Info label={tr('Up since')}>{s.started.replace('T', ' ')}</Info>
+          <Info label={tr('Pipelines')}>{s.pipelines}</Info>
+          <Info label={tr('Python')}>{s.python}</Info>
+          <Info label={tr('System')}>{s.platform}</Info>
+          <Info label={tr('Jobs in progress')}>{s.active_jobs.length ? s.active_jobs.join(', ') : tr('none')}</Info>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={reload} disabled={reloading || !s.supervised} title={s.supervised ? 'Reinicia o processo do servidor (os ComfyUI continuam no ar)' : 'Servidor sem supervisor: reinicie manualmente'}>
-            {reloading ? <Loader2 className="animate-spin" /> : <Power />} Recarregar servidor
+          <Button size="sm" onClick={reload} disabled={reloading || !s.supervised} title={s.supervised ? tr('Restarts the server process (the ComfyUI instances stay up)') : tr('Server without a supervisor: restart it manually')}>
+            {reloading ? <Loader2 className="animate-spin" /> : <Power />}{' '}{tr('Reload server')}
           </Button>
-          {!s.supervised && <span className="text-xs text-muted-foreground">Rodando sem supervisor (<code>--no-supervise</code>): reinicie pelo terminal.</span>}
+          {!s.supervised && <span className="text-xs text-muted-foreground">{tr('Running without a supervisor (')}<code>--no-supervise</code>{tr('): restart it from the terminal.')}</span>}
         </div>
       </Section>
 
+      <Section title={tr('Language')}><LanguageSelect /></Section>
+
       {errors.length > 0 && (
-        <Section title="Modalidades com erro">
+        <Section title={tr('Modalities with errors')}>
           <ul className="space-y-1 text-sm text-destructive">
             {errors.map(([k, v]) => <li key={k}><b>{k}</b>: {v}</li>)}
           </ul>
         </Section>
       )}
 
-      <Section title="Pastas">
+      <Section title={tr('Folders')}>
         <div className="space-y-1.5 text-sm">
-          {Object.entries({ Projetos: s.paths.projects, 'Creator Souls': s.paths.souls, 'Logs (servidor e ComfyUI)': s.paths.logs, 'Instalação': s.paths.root, 'Interface web': s.paths.web }).map(([k, v]) => (
+          {Object.entries({ [tr('Projects')]: s.paths.projects, 'Creator Souls': s.paths.souls, [tr('Logs (server and ComfyUI)')]: s.paths.logs, [tr('Installation')]: s.paths.root, [tr('Web interface')]: s.paths.web }).map(([k, v]) => (
             <div key={k} className="flex items-center gap-2">
               <span className="w-48 shrink-0 text-muted-foreground">{k}</span>
               <code className="min-w-0 truncate text-xs" title={v ?? ''}>{v ?? '—'}</code>
@@ -371,16 +373,16 @@ function ServerTab() {
         </div>
       </Section>
 
-      <Section title="Configuração por variáveis de ambiente">
+      <Section title={tr('Configuration via environment variables')}>
         <p className="mb-2 text-xs text-muted-foreground">
-          Definidas antes de iniciar o Asset Forge (ex.: no atalho). <code>FORGE_PROJECTS_DIR</code>, <code>FORGE_COMFY_URL</code>, <code>FORGE_COMFY_URL_TRELLIS</code>,
-          <code> FORGE_SOULS_DIR</code>, <code>FORGE_HOST</code>, <code>FORGE_PORT</code>.
+          {tr('Set before starting Asset Forge (e.g. in the shortcut).')}{' '}<code>{tr('FORGE_PROJECTS_DIR')}</code>, <code>{tr('FORGE_COMFY_URL')}</code>, <code>{tr('FORGE_COMFY_URL_TRELLIS')}</code>,
+          <code>{' '}{tr('FORGE_SOULS_DIR')}</code>, <code>{tr('FORGE_HOST')}</code>, <code>{tr('FORGE_PORT')}</code>.
         </p>
         <div className="space-y-1 font-mono text-xs">
           {Object.entries(s.env).map(([k, v]) => (
             <div key={k}><span className="text-muted-foreground">{k}=</span>{v}</div>
           ))}
-          <div><span className="text-muted-foreground">URL do ComfyUI 2D:</span> {s.comfy_url}</div>
+          <div><span className="text-muted-foreground">{tr('2D ComfyUI URL:')}</span> {s.comfy_url}</div>
         </div>
       </Section>
     </div>
@@ -396,7 +398,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-// ---------------------------------------------------------------- editor / navegador
+// ---------------------------------------------------------------- editor / browser
 
 type ShortcutsMod = typeof import('@/modalities/2d/sprite/shortcuts')
 type DialogMod = typeof import('@/modalities/2d/sprite/ShortcutsDialog')
@@ -420,14 +422,14 @@ function EditorTab() {
 
   return (
     <div className="space-y-4">
-      <Section title="Editor de sprite: atalhos de teclado">
+      <Section title={tr('Sprite editor: keyboard shortcuts')}>
         <p className="mb-3 text-sm text-muted-foreground">
-          {changed ? `${changed} ação(ões) com atalho diferente do padrão.` : 'Usando os atalhos padrão (como no Aseprite).'}
+          {changed ? tr('{changed} action(s) with a non-default shortcut.', { changed }) : tr('Using the default shortcuts (as in Aseprite).')}
         </p>
         <div className="flex gap-2">
-          <Button size="sm" onClick={() => setOpen(true)} disabled={!mods}><Keyboard /> Configurar atalhos</Button>
-          <Button size="sm" variant="ghost" disabled={!mods || !changed} onClick={() => { mods!.s.saveBindings(mods!.s.defaults()); bump((n) => n + 1); toast.success('Atalhos restaurados') }}>
-            <RotateCcw /> Restaurar padrões
+          <Button size="sm" onClick={() => setOpen(true)} disabled={!mods}><Keyboard />{' '}{tr('Configure shortcuts')}</Button>
+          <Button size="sm" variant="ghost" disabled={!mods || !changed} onClick={() => { mods!.s.saveBindings(mods!.s.defaults()); bump((n) => n + 1); toast.success(tr('Shortcuts restored')) }}>
+            <RotateCcw />{' '}{tr('Restore defaults')}
           </Button>
         </div>
         {open && mods && (
@@ -438,9 +440,9 @@ function EditorTab() {
           />
         )}
       </Section>
-      <Section title="Preferências guardadas neste navegador">
+      <Section title={tr('Preferences stored in this browser')}>
         <p className="mb-2 text-sm text-muted-foreground">
-          Atalhos, vista do editor e outras preferências locais ({local.length} {local.length === 1 ? 'item' : 'itens'}). Não afeta projetos nem assets.
+          {tr('Shortcuts, editor view and other local preferences ({count} {count2}). Does not affect projects or assets.', { count: local.length, count2: local.length === 1 ? 'item' : tr('items') })}
         </p>
         {local.length > 0 && (
           <div className="mb-3 flex flex-wrap gap-1">{local.map((k) => <Badge key={k} variant="secondary" className="font-mono text-xs">{k}</Badge>)}</div>
@@ -450,17 +452,17 @@ function EditorTab() {
           variant="outline"
           disabled={!local.length}
           onClick={async () => {
-            if (!(await ask({ title: 'Apagar as preferências locais?', description: 'Atalhos, vista do editor e outras preferências deste navegador. Projetos e assets não são afetados.', confirmLabel: 'Apagar', destructive: true }))) return
+            if (!(await ask({ title: tr('Delete local preferences?'), description: tr('Shortcuts, editor view and other preferences of this browser. Projects and assets are not affected.'), confirmLabel: tr('Delete'), destructive: true }))) return
             try {
               local.forEach((k) => localStorage.removeItem(k))
             } catch {
-              /* sem armazenamento */
+              /* no storage */
             }
             bump((n) => n + 1)
-            toast.success('Preferências locais apagadas')
+            toast.success(tr('Local preferences deleted'))
           }}
         >
-          <Trash2 /> Apagar preferências locais
+          <Trash2 />{' '}{tr('Delete local preferences')}
         </Button>
       </Section>
     </div>

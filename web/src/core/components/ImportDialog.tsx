@@ -1,6 +1,6 @@
-// Importação de arquivos externos com opções por formato. Cada arquivo mostra o importador que o servidor vai usar
-// (pela extensão, de /api/import/formats) e, se ele tiver opções, o formulário delas. Imagens podem ser importadas
-// como estão ou como folha de sprites (vira animação; recortes avulsos ficam na aba Recortar).
+// Import of external files with per-format options. Each file shows the importer the server will use
+// (by extension, from /api/import/formats) and, if it has options, their form. Images can be imported
+// as they are or as a sprite sheet (becomes an animation; individual slices stay in the Slice tab).
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -11,18 +11,19 @@ import { SchemaForm, type Values } from '../SchemaForm'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+import { tr } from '@/core/i18n'
 
 const IMAGE = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']
-const LAYERED = ['.pxo', '.psd', '.kra'] // lidos no navegador, viram .aseprite com as camadas
+const LAYERED = ['.pxo', '.psd', '.kra'] // read in the browser, become .aseprite with the layers
 const ext = (name: string) => (name.includes('.') ? '.' + name.split('.').pop()!.toLowerCase() : '')
 
 const RAW_LABEL: Record<string, string> = {
-  '.png': 'Imagem', '.jpg': 'Imagem', '.jpeg': 'Imagem', '.webp': 'Imagem', '.gdshader': 'Shader Godot (arquivo)', '.fbx': 'Arquivo (sem conversão)',
+  '.png': tr('Image'), '.jpg': tr('Image'), '.jpeg': tr('Image'), '.webp': tr('Image'), '.gdshader': tr('Godot shader (file)'), '.fbx': tr('File (no conversion)'),
 }
 
 type Entry = { file: File; importer: string; values: Values }
 
-/** Importadores que podem tratar o arquivo: o primeiro é o que o servidor usa sem opções. */
+/** Importers that can handle the file: the first is the one the server uses without options. */
 function candidates(formats: ImporterInfo[], name: string): ImporterInfo[] {
   const e = ext(name)
   return formats.filter((f) => f.exts.includes(e))
@@ -30,7 +31,7 @@ function candidates(formats: ImporterInfo[], name: string): ImporterInfo[] {
 
 function defaultImporter(list: ImporterInfo[], name: string): string {
   const e = ext(name)
-  // folha de sprites só com opções; arquivos .png/.gif estáticos caem na cópia/conversão
+  // sprite sheet only with options; static .png/.gif files fall back to copy/conversion
   const auto = list.filter((f) => f.id !== '2d.spritesheet')
   if (['.png', '.jpg', '.jpeg', '.webp'].includes(e)) return 'auto'
   if (LAYERED.includes(e)) return 'layers'
@@ -42,7 +43,7 @@ export function ImportDialog({ project, folder, files, onClose, initialImporter 
   folder?: string
   files: File[]
   onClose: () => void
-  /** importador pré-escolhido para todos (ex.: 'slice-editor' vindo do botão Recortar folha) */
+  /** importer pre-chosen for all (e.g. 'slice-editor' coming from the Slice sheet button) */
   initialImporter?: string
 }) {
   const qc = useQueryClient()
@@ -98,28 +99,27 @@ export function ImportDialog({ project, folder, files, onClose, initialImporter 
     qc.invalidateQueries({ queryKey: ['folders', project.slug] })
     if (!failed.length) onClose()
     if (openEditor && !failed.length) nav(openEditor)
-    else setEntries(failed) // só os que falharam ficam para tentar de novo
+    else setEntries(failed) // only the ones that failed stay for another try
   }
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Importar {list.length} arquivo(s){folder ? ` em ${folder}` : ''}</DialogTitle>
+          <DialogTitle>{tr('Import {count} file(s){value}', { count: list.length, value: folder ? tr(' into {folder}', { folder }) : '' })}</DialogTitle>
           <DialogDescription>
-            Formatos com conversão: Aseprite, Pixelorama, Krita e PSD em camadas, GIF/APNG/WebP animados, folhas de sprites, BMP/TIFF/TGA/PSD, malhas 3D, áudio, vídeo,
-            shaders GLSL e partículas JSON. O resto entra como veio.
+            {tr('Formats with conversion: layered Aseprite, Pixelorama, Krita and PSD, animated GIF/APNG/WebP, sprite sheets, BMP/TIFF/TGA/PSD, 3D meshes, audio, video, GLSL shaders and JSON particles. Everything else is imported as is.')}
           </DialogDescription>
         </DialogHeader>
-        {formats.isLoading && <p className="text-sm text-muted-foreground">Carregando formatos…</p>}
+        {formats.isLoading && <p className="text-sm text-muted-foreground">{tr('Loading formats…')}</p>}
         <div className="grid gap-3">
           {list.map((e, i) => {
             const cands = candidates(formats.data ?? [], e.file.name)
             const current = cands.find((c) => c.id === e.importer)
             const choices = [
-              ...(LAYERED.includes(ext(e.file.name)) ? [{ id: 'layers', title: 'Em camadas (editável no editor de sprite)', description: 'Lido no navegador: camadas, grupos, opacidade, modos de mistura e (no .pxo/.kra) quadros e tags viram um .aseprite; a imagem/animação é gerada dele.' }] : []),
-              ...(IMAGE.includes(ext(e.file.name)) || !cands.length ? [{ id: 'auto', title: RAW_LABEL[ext(e.file.name)] ?? 'Automático' }] : []),
-              ...(IMAGE.includes(ext(e.file.name)) ? [{ id: 'slice-editor', title: 'Folha de sprites → recortar no editor', description: 'Importa a imagem e abre o editor de recorte (grade, detecção automática ou retângulos): cada sprite vira um asset e/ou uma animação.' }] : []),
+              ...(LAYERED.includes(ext(e.file.name)) ? [{ id: 'layers', title: tr('Layered (editable in the sprite editor)'), description: tr('Read in the browser: layers, groups, opacity, blend modes and (in .pxo/.kra) frames and tags become an .aseprite; the image/animation is generated from it.') }] : []),
+              ...(IMAGE.includes(ext(e.file.name)) || !cands.length ? [{ id: 'auto', title: RAW_LABEL[ext(e.file.name)] ?? tr('Automatic') }] : []),
+              ...(IMAGE.includes(ext(e.file.name)) ? [{ id: 'slice-editor', title: tr('Sprite sheet → slice in editor'), description: tr('Imports the image and opens the slice editor (grid, auto-detect or rectangles): each sprite becomes an asset and/or an animation.') }] : []),
               ...cands.filter((c) => c.id !== '2d.animated_image' || ext(e.file.name) !== '.png'),
             ]
             return (
@@ -127,8 +127,8 @@ export function ImportDialog({ project, folder, files, onClose, initialImporter 
                 <div className="mb-2 flex items-center gap-2">
                   <FileUp className="size-4 shrink-0 text-muted-foreground" />
                   <span className="truncate text-sm font-medium" title={e.file.name}>{e.file.name}</span>
-                  <span className="text-xs text-muted-foreground">{(e.file.size / 1024).toFixed(0)} KB</span>
-                  <Button size="icon-xs" variant="ghost" className="ml-auto" onClick={() => remove(i)} disabled={!!busy} title="Tirar da lista"><X /></Button>
+                  <span className="text-xs text-muted-foreground">{tr('{size} KB', { size: (e.file.size / 1024).toFixed(0) })}</span>
+                  <Button size="icon-xs" variant="ghost" className="ml-auto" onClick={() => remove(i)} disabled={!!busy} title={tr('Remove from list')}><X /></Button>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {choices.map((c) => (
@@ -139,14 +139,14 @@ export function ImportDialog({ project, folder, files, onClose, initialImporter 
                       className={cn('rounded-md border px-2 py-0.5 text-xs', e.importer === c.id ? 'border-primary bg-primary/10' : 'hover:bg-muted')}
                       title={'description' in c ? (c as { description?: string }).description : undefined}
                     >
-                      {c.id === '2d.spritesheet' ? 'Folha de sprites → animação' : c.title}
+                      {c.id === '2d.spritesheet' ? tr('Sprite sheet → animation') : c.title}
                     </button>
                   ))}
                 </div>
                 {e.importer === 'layers' && <p className="mt-2 text-xs text-muted-foreground">{choices[0].description}</p>}
             {(current?.description || e.importer === 'slice-editor') && (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    {e.importer === 'slice-editor' ? 'Importa a imagem e abre o editor de recorte: defina a grade (ou detecte), escolha as células e gere um asset por sprite e/ou uma animação.' : current?.description}
+                    {e.importer === 'slice-editor' ? tr('Imports the image and opens the slice editor: define the grid (or detect it), choose the cells and generate one asset per sprite and/or an animation.') : current?.description}
                   </p>
                 )}
                 {current?.options_schema && (
@@ -163,9 +163,9 @@ export function ImportDialog({ project, folder, files, onClose, initialImporter 
           })}
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose} disabled={!!busy}>Cancelar</Button>
+          <Button variant="ghost" onClick={onClose} disabled={!!busy}>{tr('Cancel')}</Button>
           <Button onClick={run} disabled={!!busy || !list.length}>
-            {busy ? <Loader2 className="animate-spin" /> : <FileUp />} {busy ?? 'Importar'}
+            {busy ? <Loader2 className="animate-spin" /> : <FileUp />} {busy ?? tr('Import')}
           </Button>
         </DialogFooter>
       </DialogContent>

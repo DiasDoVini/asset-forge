@@ -1,5 +1,5 @@
-"""Análise do "DNA" visual de uma Soul: paleta, escala de pixel, tamanhos por categoria, contorno, capa e
-descrição de estilo (modelo de visão local via Ollama, opcional)."""
+"""Analysis of a Soul's visual "DNA": palette, pixel scale, sizes per category, outline, cover and
+style description (local vision model via Ollama, optional)."""
 from __future__ import annotations
 
 import base64
@@ -12,6 +12,7 @@ from typing import Any, Callable
 import numpy as np
 from PIL import Image
 
+from ..i18n import tr
 from .ingest import first_frame
 from .library import Soul
 
@@ -21,7 +22,7 @@ def _hex(c) -> str:
 
 
 def kmeans_palette(pixels: np.ndarray, k: int, iters: int = 12, seed: int = 0) -> list[str]:
-    """Paleta por k-means em RGB (pixels Nx3 uint8), ordenada por luminância."""
+    """Palette by k-means in RGB (Nx3 uint8 pixels), sorted by luminance."""
     if len(pixels) == 0:
         return []
     rng = np.random.default_rng(seed)
@@ -43,7 +44,7 @@ def kmeans_palette(pixels: np.ndarray, k: int, iters: int = 12, seed: int = 0) -
 
 
 def _runs(arr: np.ndarray) -> list[int]:
-    """Comprimentos das sequências de pixels iguais (linhas e colunas) dentro do conteúdo opaco."""
+    """Lengths of runs of equal pixels (rows and columns) inside the opaque content."""
     out: list[int] = []
     flat = arr.reshape(arr.shape[0], arr.shape[1], -1).astype(np.int32)
     key = (flat[..., 0] << 24) ^ (flat[..., 1] << 16) ^ (flat[..., 2] << 8) ^ flat[..., -1]
@@ -51,12 +52,12 @@ def _runs(arr: np.ndarray) -> list[int]:
         for row in m:
             change = np.flatnonzero(np.diff(row)) + 1
             bounds = np.concatenate([[0], change, [len(row)]])
-            out += np.diff(bounds).tolist()  # recorte já está no limite do conteúdo: pontas são sequências completas
+            out += np.diff(bounds).tolist()  # crop is already at the content limit: ends are complete runs
     return out
 
 
 def pixel_scale(arr: np.ndarray) -> int:
-    """Texels por pixel de arte: maior k (4, 3, 2) que divide quase todas as sequências de pixels iguais."""
+    """Texels per art pixel: largest k (4, 3, 2) that divides almost all runs of equal pixels."""
     runs = _runs(arr)
     if len(runs) < 8:
         return 1
@@ -89,7 +90,7 @@ def _edge_mask(alpha: np.ndarray) -> np.ndarray:
 
 
 def cover_sheet(soul: Soul, entries: list[dict[str, Any]], n: int = 16, cell: int = 160) -> Image.Image:
-    """Prancha com refs de categorias variadas (as mais comuns primeiro)."""
+    """Board with refs of varied categories (most common first)."""
     by_cat: dict[str, list[dict[str, Any]]] = {}
     for e in entries:
         by_cat.setdefault(e["category"], []).append(e)
@@ -118,7 +119,7 @@ def cover_sheet(soul: Soul, entries: list[dict[str, Any]], n: int = 16, cell: in
 
 
 def describe_style(sheet: Image.Image) -> str | None:
-    """Um parágrafo de estilo escrito por um modelo de visão local (Ollama). None se indisponível."""
+    """A style paragraph written by a local vision model (Ollama). None if unavailable."""
     import httpx
 
     from ..safety import VISION_URL, VisionGuardError, _vision_model
@@ -173,9 +174,9 @@ def analyze(soul: Soul, folder: Path, entries: list[dict[str, Any]], *, describe
         px_all.append(take)
         px_cat.setdefault(e["category"], []).append(take)
         if n % 50 == 0:
-            prog(0.5 * n / len(smp), f"amostra {n}/{len(smp)}")
+            prog(0.5 * n / len(smp), tr("sample {n}/{count}", n=n, count=len(smp)))
     pal = kmeans_palette(np.concatenate(px_all) if px_all else np.zeros((0, 3), np.uint8), 48)
-    prog(0.6, "paletas")
+    prog(0.6, tr("palettes"))
     top = sorted(px_cat, key=lambda c: -len(px_cat[c]))[:8]
     palettes = {c: kmeans_palette(np.concatenate(px_cat[c]), 16) for c in top}
     scale = Counter(scales).most_common(1)[0][0] if scales else 1
@@ -192,13 +193,13 @@ def analyze(soul: Soul, folder: Path, entries: list[dict[str, Any]], *, describe
                 for c, v in sorted(sizes.items(), key=lambda x: -len(x[1])) if len(v) >= 3}
     soul.manifest.palette = pal
     soul.manifest.palettes = palettes
-    prog(0.75, "capa")
+    prog(0.75, tr("cover"))
     sheet = cover_sheet(soul, entries)
     sheet.save(soul.cover)
     if not soul.manifest.style.prompt or soul.manifest.source.get("style_auto", True):
         text = None
         if describe:
-            prog(0.85, "descrevendo o estilo (modelo de visão local)")
+            prog(0.85, tr("describing the style (local vision model)"))
             text = describe_style(sheet)
         base = []
         if pixel_art:
@@ -209,4 +210,4 @@ def analyze(soul: Soul, folder: Path, entries: list[dict[str, Any]], *, describe
         soul.manifest.style.prompt = ", ".join(x for x in [*base, text or ""] if x)
         soul.manifest.source["style_auto"] = True
     soul.save()
-    prog(1.0, "análise concluída")
+    prog(1.0, tr("analysis complete"))

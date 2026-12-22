@@ -1,11 +1,11 @@
-"""Workflows que o Asset Forge mandou para o ComfyUI: registro, estado ao vivo e "abrir no ComfyUI".
+"""Workflows that Asset Forge sent to ComfyUI: record, live state and "open in ComfyUI".
 
-- `record()` é chamado pelo ComfyClient a cada envio (aceito ou rejeitado): grava o grafo (formato API), a instância,
-  o projeto/pipeline e o erro de validação, em `<projetos>/.forge/workflows/` (compartilhado por servidor, MCP e CLI).
-- `listing()` junta esses registros com a fila e o histórico de cada instância (rodando, na fila, concluído, erro).
-- `to_ui()` converte o grafo API para o formato de UI (nós com posição, links, widgets) usando o `object_info` da
-  instância; `publish()` grava esse JSON na pasta `example_workflows` do nó `asset_forge_workflows` instalado na
-  instância, e o frontend do ComfyUI o abre por `/?template=<nome>&source=asset_forge_workflows`.
+- `record()` is called by ComfyClient on every submission (accepted or rejected): saves the graph (API format), the instance,
+  the project/pipeline and the validation error, in `<projects>/.forge/workflows/` (shared by server, MCP and CLI).
+- `listing()` joins those records with each instance's queue and history (running, queued, done, error).
+- `to_ui()` converts the API graph to the UI format (nodes with position, links, widgets) using the instance's
+  `object_info`; `publish()` saves that JSON in the `example_workflows` folder of the `asset_forge_workflows` node installed on the
+  instance, and the ComfyUI frontend opens it via `/?template=<name>&source=asset_forge_workflows`.
 """
 from __future__ import annotations
 
@@ -18,8 +18,10 @@ from typing import Any
 
 import httpx
 
-MODULE = "asset_forge_workflows"     # nome da pasta do nó em custom_nodes (vira o "source" do template)
-KEEP = 400                           # registros guardados
+from .i18n import tr
+
+MODULE = "asset_forge_workflows"     # name of the node folder in custom_nodes (becomes the template's "source")
+KEEP = 400                           # saved records
 
 
 def _dir() -> Path:
@@ -32,7 +34,7 @@ def _dir() -> Path:
 
 def record(url: str, graph: dict[str, Any], *, prompt_id: str | None, meta: dict[str, Any] | None = None,
            error: str | None = None) -> None:
-    """Nunca levanta: registrar não pode atrapalhar o envio."""
+    """Never raises: recording must not get in the way of submission."""
     try:
         rid = prompt_id or f"rejected-{int(time.time() * 1000)}"
         data = {"id": rid, "prompt_id": prompt_id, "url": url.rstrip("/"), "created": time.time(), "graph": graph,
@@ -61,7 +63,7 @@ def _instance_name(url: str) -> str:
 
 
 def _live(url: str) -> dict[str, Any] | None:
-    """Fila e histórico recente de uma instância (None se fora do ar)."""
+    """Queue and recent history of an instance (None if down)."""
     try:
         with httpx.Client(base_url=url, timeout=3) as c:
             q = c.get("/queue").json()
@@ -91,8 +93,8 @@ def _models(graph: dict[str, Any]) -> list[str]:
 
 
 def listing(limit: int = 100) -> list[dict[str, Any]]:
-    """Registros mais recentes com o estado ao vivo; inclui o que está na fila das instâncias sem registro
-    (enviado por outra ferramenta)."""
+    """Most recent records with the live state; includes what is in the queue of instances without a record
+    (submitted by another tool)."""
     from . import comfy_supervisor as cs
 
     files = sorted(_dir().glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
@@ -130,7 +132,7 @@ def listing(limit: int = 100) -> list[dict[str, Any]]:
                     "created": r["created"], "finished": done_at, "meta": r.get("meta") or {}, "error": msg,
                     "nodes": len(r.get("graph") or {}), "summary": _summary(r.get("graph") or {}),
                     "models": _models(r.get("graph") or {})})
-    # na fila das instâncias mas sem registro (ex.: alguém usando o ComfyUI direto)
+    # in the instances' queue but without a record (e.g. someone using ComfyUI directly)
     for u, lv in live.items():
         if not lv:
             continue
@@ -173,9 +175,9 @@ def _default(spec: Any) -> Any:
 
 
 def to_ui(graph: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
-    """Converte um prompt (formato API) para um workflow de UI que o frontend do ComfyUI carrega."""
+    """Converts a prompt (API format) to a UI workflow that the ComfyUI frontend loads."""
     ids = {nid: i + 1 for i, nid in enumerate(graph)}
-    depth: dict[str, int] = {}     # profundidade = coluna (da esquerda para a direita)
+    depth: dict[str, int] = {}     # depth = column (left to right)
 
     def d(nid: str, stack: tuple = ()) -> int:
         if nid in depth:
@@ -255,7 +257,7 @@ def to_ui(graph: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
 
 
 def publish(rid: str) -> dict[str, Any]:
-    """Gera o workflow de UI de um registro e devolve como abrir no ComfyUI da mesma instância."""
+    """Generates a record's UI workflow and returns how to open it in the same instance's ComfyUI."""
     rec = load(rid)
     url = rec["url"]
     with httpx.Client(base_url=url, timeout=20) as c:
@@ -268,22 +270,22 @@ def publish(rid: str) -> dict[str, Any]:
         if target is not None:
             target.mkdir(parents=True, exist_ok=True)
             (target / f"{name}.json").write_text(json.dumps(ui, ensure_ascii=False), encoding="utf-8")
-            # a rota estática só existe se o nó foi carregado quando a instância subiu
+            # the static route only exists if the node was loaded when the instance started
             if c.get(f"/api/workflow_templates/{MODULE}/{name}.json").status_code == 200:
                 out["open_url"] = f"{url}/?template={name}&source={MODULE}"
     if not out["open_url"]:
-        out["hint"] = ("A instância ainda não carregou o nó asset_forge_workflows: reinicie-a em Opções > ComfyUI ou "
-                       "arraste o arquivo .json baixado para a janela do ComfyUI.")
+        out["hint"] = (tr("The instance has not loaded the asset_forge_workflows node yet: restart it in Options > "
+                          "ComfyUI or drag the downloaded .json file into the ComfyUI window."))
     return out
 
 
-# ---------------------------------------------------------------- nó auxiliar nas instâncias
+# ---------------------------------------------------------------- helper node in the instances
 
 NODE_SRC = Path(__file__).resolve().parents[4] / "comfy" / "custom_nodes" / MODULE
 
 
 def custom_nodes_dirs() -> dict[str, Path]:
-    """Pasta custom_nodes de cada instância conhecida."""
+    """custom_nodes folder of each known instance."""
     from . import comfy_supervisor as cs
 
     root = cs.ROOT
@@ -301,7 +303,7 @@ def workflows_dir_for(url: str) -> Path | None:
 
 
 def install_node() -> list[str]:
-    """Liga (junction/symlink) o nó asset_forge_workflows em cada instância; vale após reiniciar a instância."""
+    """Links (junction/symlink) the asset_forge_workflows node into each instance; takes effect after restarting the instance."""
     done = []
     for name, d in custom_nodes_dirs().items():
         link = d / MODULE

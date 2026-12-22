@@ -1,15 +1,15 @@
-"""Pipelines 2D.
+"""2D pipelines.
 
-Bloco "2d" do project.yaml (todos opcionais):
+"2d" block of project.yaml (all optional):
     2d:
-      width: 1024            # resolução de geração
+      width: 1024            # generation resolution
       height: 1024
-      transparent: true      # remove fundo por padrão (exceto tile/background)
-      pixel_art: false       # pixeliza as saídas por padrão
+      transparent: true      # removes the background by default (except tile/background)
+      pixel_art: false       # pixelizes the outputs by default
       pixel: {size: 64, colors: 16, outline: null, dither: false, scale: 1}
-      models: {zimage_unet: ..., qwen_edit_unet: ...}   # sobrescreve graphs.DEFAULT_MODELS
-      loras: [{name: x.safetensors, strength: 0.8}]      # LoRAs de estilo para o Z-Image
-      engine: z-image        # motor do Text → 2D: z-image | qwen-image-2.1 | qwen-image-2.1-full
+      models: {zimage_unet: ..., qwen_edit_unet: ...}   # overrides graphs.DEFAULT_MODELS
+      loras: [{name: x.safetensors, strength: 0.8}]      # style LoRAs for Z-Image
+      engine: z-image        # Text → 2D engine: z-image | qwen-image-2.1 | qwen-image-2.1-full
 """
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ import numpy as np
 from PIL import Image
 from pydantic import Field
 
+from forge_core.i18n import tr
 from forge_core import ComfyError, OutputFile, Pipeline, PipelineParams
 from forge_core.pipeline import Context
 from forge_core.runner import resolve_input
@@ -77,13 +78,13 @@ def _resolve_image(ctx: Context, ref: str) -> Image.Image:
 def _input_image(ctx: Context) -> Image.Image:
     files = ctx.input_files("primary") or ctx.input_files()
     if not files:
-        raise ValueError("asset de entrada sem arquivo")
+        raise ValueError(tr("input asset has no file"))
     return _open(files[0])
 
 
 def _ensure_comfy(ctx: Context, files: dict[str, str] | None = None) -> None:
-    """O ComfyUI configurado (2D, :8188) se ele enxergar os modelos; senão outra instância do Asset Forge no ar."""
-    _use_comfy_with(ctx, (), files, "este pipeline")
+    """The configured ComfyUI (2D, :8188) if it sees the models; otherwise another running Asset Forge instance."""
+    _use_comfy_with(ctx, (), files, tr("this pipeline"))
 
 
 ENGINES = ("z-image", "qwen-image-2.1", "qwen-image-2.1-full")
@@ -91,8 +92,8 @@ EngineName = Literal["z-image", "qwen-image-2.1", "qwen-image-2.1-full"]
 
 
 def _use_comfy_with(ctx: Context, nodes: tuple[str, ...], files: dict[str, str] | None, what: str) -> None:
-    """Usa uma instância do ComfyUI com os `nodes` e os arquivos (`{pasta: arquivo}`): a configurada primeiro, depois
-    as outras do Asset Forge (ex.: o Qwen-Image 2.1 precisa do ComfyUI 0.38+, que a instância TRELLIS tem)."""
+    """Uses a ComfyUI instance with the `nodes` and the files (`{folder: file}`): the configured one first, then
+    the other Asset Forge ones (e.g. Qwen-Image 2.1 needs ComfyUI 0.38+, which the TRELLIS instance has)."""
     from forge_core.comfy_select import use_instance
 
     use_instance(ctx, nodes=nodes, files=files, what=what)
@@ -106,7 +107,7 @@ def _upload(ctx: Context, img: Image.Image, name: str = "in.png") -> str:
 
 
 def _run(ctx: Context, graph: graphs.Graph, want: list[str | None], span: tuple[float, float] = (0.05, 0.9),
-         label: str = "gerando") -> dict[str, Image.Image]:
+         label: str = "generating") -> dict[str, Image.Image]:
     ctx.check_cancelled()
     a, b = span
     ctx.progress(a, label)
@@ -117,14 +118,14 @@ def _run(ctx: Context, graph: graphs.Graph, want: list[str | None], span: tuple[
             result[o.node_id] = _open(io.BytesIO(ctx.comfy.download(o.filename, o.subfolder, o.type)))
     missing = [w for w in want if w and w not in result]
     if missing:
-        raise ComfyError(f"workflow não produziu saída nos nós {missing}")
-    ctx.progress(b, "pós-processando")
+        raise ComfyError(tr("workflow produced no output in nodes {missing}", missing=missing))
+    ctx.progress(b, tr("post-processing"))
     return result
 
 
 def _finish(ctx: Context, img: Image.Image, *, mask: Image.Image | None = None, trim: bool = True,
             pixel: dict[str, Any] | None = None, palette: np.ndarray | None = None) -> list[OutputFile]:
-    """Aplica alpha/recorte/pixelização e grava arquivos. Define ctx.meta['kind']."""
+    """Applies alpha/crop/pixelization and writes files. Sets ctx.meta['kind']."""
     d = ctx.version_dir
     if mask is not None:
         img = imaging.apply_mask(img, mask)
@@ -156,7 +157,7 @@ def _finish(ctx: Context, img: Image.Image, *, mask: Image.Image | None = None, 
 
 def _ref_images(ctx: Context, style: dict[str, Any], use_project_refs: bool, extra: list[str], limit: int = 2,
                 query: str | None = None) -> list[Image.Image]:
-    """Refs explícitas > refs do projeto > refs das Creator Souls anexadas (busca pelo `query`)."""
+    """Explicit refs > project refs > refs of the attached Creator Souls (searched by `query`)."""
     imgs = [_resolve_image(ctx, r) for r in extra[:limit]]
     if use_project_refs:
         for p in style.get("refs", []):
@@ -174,14 +175,14 @@ def _ref_images(ctx: Context, style: dict[str, Any], use_project_refs: bool, ext
     return [imaging.flatten(i) for i in imgs[:limit]]
 
 
-# ---------------------------------------------------------------- params comuns
+# ---------------------------------------------------------------- common params
 
 class _GenParams(PipelineParams):
-    seed: int | None = Field(None, description="semente (vazio = aleatória)")
-    transparent: bool | None = Field(None, description="remover fundo (vazio = padrão do projeto/tipo)")
-    pixelize: bool | None = Field(None, description="pixelizar a saída (vazio = 2d.pixel_art do projeto)")
-    pixel_size: int | None = Field(None, description="maior lado em pixels de arte ao pixelizar")
-    pixel_colors: int | None = Field(None, description="nº de cores ao pixelizar")
+    seed: int | None = Field(None, description="seed (empty = random)")
+    transparent: bool | None = Field(None, description="remove background (empty = project/type default)")
+    pixelize: bool | None = Field(None, description="pixelize the output (empty = the project's 2d.pixel_art)")
+    pixel_size: int | None = Field(None, description="longest side in art pixels when pixelizing")
+    pixel_colors: int | None = Field(None, description="number of colors when pixelizing")
 
 
 def _pixel_or_none(style: dict[str, Any], p: _GenParams, force: bool | None = None) -> dict[str, Any] | None:
@@ -192,24 +193,24 @@ def _pixel_or_none(style: dict[str, Any], p: _GenParams, force: bool | None = No
 # ---------------------------------------------------------------- Text → 2D
 
 class Text2DParams(_GenParams):
-    prompt: str = Field(..., description="o que desenhar (só o conteúdo; o estilo do projeto é adicionado)")
+    prompt: str = Field(..., description="what to draw (content only; the project style is added)")
     asset_type: prompts.AssetType = Field("object", description="object, character, creature, tile, icon, ui, background, effect, free")
     width: int | None = Field(None, ge=256, le=2048)
     height: int | None = Field(None, ge=256, le=2048)
-    steps: int = Field(8, ge=1, le=50, description="passos (Z-Image e Qwen-Image completo; o Turbo usa sempre 8)")
-    use_style: bool = Field(True, description="anexar o estilo global do projeto")
-    raw_prompt: bool = Field(False, description="usar o prompt literalmente, sem composição")
-    engine: EngineName | None = Field(None, description="motor: z-image (rápido), qwen-image-2.1 (Turbo, 8 passos, "
-                                      "melhor com texto e composição) ou qwen-image-2.1-full (25 passos). Vazio = 2d.engine "
-                                      "do projeto, senão z-image")
-    negative: str = Field("", description="prompt negativo (só Qwen-Image 2.1)")
+    steps: int = Field(8, ge=1, le=50, description="steps (Z-Image and full Qwen-Image; Turbo always uses 8)")
+    use_style: bool = Field(True, description="attach the project's global style")
+    raw_prompt: bool = Field(False, description="use the prompt literally, without composition")
+    engine: EngineName | None = Field(None, description="engine: z-image (fast), qwen-image-2.1 (Turbo, 8 steps, "
+                                                        "best with text and composition) or qwen-image-2.1-full (25 "
+                                                        "steps). Empty = the project's 2d.engine, otherwise z-image")
+    negative: str = Field("", description="negative prompt (Qwen-Image 2.1 only)")
 
 
 class Text2D(Pipeline):
     id = "2d.text2d"
     title = "Text → 2D"
-    description = ("Gera um asset 2D a partir de texto (Z-Image Turbo ou Qwen-Image 2.1), com o estilo do projeto, fundo "
-                   "transparente e pixelização opcional.")
+    description = ("Generates a 2D asset from text (Z-Image Turbo or Qwen-Image 2.1), with the project style, "
+                   "transparent background and optional pixelization.")
     resources = {"gpu"}
     kind = "image"
     Params = Text2DParams
@@ -227,7 +228,7 @@ class Text2D(Pipeline):
         ctx.log(f"prompt: {full}")
         engine = p.engine or style.get("engine") or "z-image"
         if engine not in ENGINES:
-            raise ValueError(f"motor desconhecido: {engine} (há: {', '.join(ENGINES)})")
+            raise ValueError(tr("unknown engine: {engine} (available: {ENGINES})", engine=engine, ENGINES=', '.join(ENGINES)))
         models = _models(style)
         if engine == "z-image":
             need = {"diffusion_models": models["zimage_unet"], "text_encoders": models["zimage_clip"], "vae": models["zimage_vae"]}
@@ -258,7 +259,7 @@ class Text2D(Pipeline):
 class Text2Pixel(Text2D):
     id = "2d.text2pixel"
     title = "Text → Pixel Art"
-    description = "Text → 2D já pixelizado (grade, paleta do projeto e alpha binário)."
+    description = "Text → 2D already pixelized (grid, project palette and binary alpha)."
     kind = "sprite"
     force_pixel = True
 
@@ -266,10 +267,10 @@ class Text2Pixel(Text2D):
 # ---------------------------------------------------------------- Image → 2D
 
 class Image2DParams(_GenParams):
-    prompt: str = Field("", description="descrição/ajustes extras para o redesenho")
+    prompt: str = Field("", description="extra description/adjustments for the redraw")
     asset_type: prompts.AssetType = "object"
-    use_refs: bool = Field(True, description="usar as imagens de referência do projeto como guia de estilo")
-    reference_assets: list[str] = Field(default_factory=list, description="até 2 refs extras (asset ou arquivo)")
+    use_refs: bool = Field(True, description="use the project's reference images as a style guide")
+    reference_assets: list[str] = Field(default_factory=list, description="up to 2 extra refs (asset or file)")
     steps: int = Field(4, ge=1, le=50)
     megapixels: float = Field(1.0, ge=0.25, le=2.0)
 
@@ -277,7 +278,7 @@ class Image2DParams(_GenParams):
 class Image2D(Pipeline):
     id = "2d.image2d"
     title = "Image → 2D"
-    description = "Redesenha uma imagem (foto, rascunho, render) como asset 2D no estilo do projeto (Qwen-Image-Edit)."
+    description = "Redraws an image (photo, sketch, render) as a 2D asset in the project style (Qwen-Image-Edit)."
     resources = {"gpu"}
     requires_input = True
     Params = Image2DParams
@@ -297,7 +298,7 @@ class Image2D(Pipeline):
         seed = _seed(p.seed)
         _ensure_comfy(ctx)
         names = [_upload(ctx, src, "src.png")] + [_upload(ctx, r, f"ref{i}.png") for i, r in enumerate(refs)]
-        ctx.log(f"instrução: {instruction}")
+        ctx.log(tr("instruction: {instruction}", instruction=instruction))
         g, img_id, mask_id = graphs.qwen_edit(instruction, names, seed, p.steps, models=_models(style),
                                               megapixels=p.megapixels, remove_bg=transparent)
         out = _run(ctx, g, [img_id, mask_id])
@@ -310,21 +311,21 @@ class Image2D(Pipeline):
 # ---------------------------------------------------------------- Edit
 
 class EditParams(PipelineParams):
-    instruction: str = Field(..., description='o que mudar, ex.: "make the sword blade blue and add frost"')
-    reference_assets: list[str] = Field(default_factory=list, description="até 2 imagens de referência (asset ou arquivo)")
-    mask: str | None = Field(None, description="máscara (arquivo/asset; branco = área editável). Fora dela o original é mantido")
+    instruction: str = Field(..., description="what to change, e.g. \"make the sword blade blue and add frost\"")
+    reference_assets: list[str] = Field(default_factory=list, description="up to 2 reference images (asset or file)")
+    mask: str | None = Field(None, description="mask (file/asset; white = editable area). Outside it the original is kept")
     keep_style: bool = True
     seed: int | None = None
     steps: int = Field(4, ge=1, le=50)
     megapixels: float = Field(1.0, ge=0.25, le=2.0)
-    transparent: bool | None = Field(None, description="vazio = manter transparência se a entrada tinha alpha")
-    pixelize: bool | None = Field(None, description="vazio = pixelizar se a entrada era sprite")
+    transparent: bool | None = Field(None, description="empty = keep transparency if the input had alpha")
+    pixelize: bool | None = Field(None, description="empty = pixelize if the input was a sprite")
 
 
 class Edit(Pipeline):
     id = "2d.edit"
     title = "2D Edit"
-    description = "Edita um asset por instrução em linguagem natural (Qwen-Image-Edit), com máscara e referências opcionais. Gera nova versão."
+    description = "Edits an asset by natural-language instruction (Qwen-Image-Edit), with optional mask and references. Creates a new version."
     resources = {"gpu"}
     requires_input = True
     same_asset = True
@@ -334,7 +335,7 @@ class Edit(Pipeline):
         style = ctx.style()
         original = _input_image(ctx)
         was_sprite = ctx.input is not None and ctx.input.kind == "sprite"
-        if was_sprite:  # edita a fonte em alta resolução quando existir
+        if was_sprite:  # edits the high-resolution source when it exists
             srcs = ctx.input_files("source")
             if srcs:
                 original = _open(srcs[0])
@@ -345,7 +346,7 @@ class Edit(Pipeline):
         seed = _seed(p.seed)
         _ensure_comfy(ctx)
         names = [_upload(ctx, imaging.flatten(original), "src.png")] + [_upload(ctx, r, f"ref{i}.png") for i, r in enumerate(refs)]
-        ctx.log(f"instrução: {instruction}")
+        ctx.log(tr("instruction: {instruction}", instruction=instruction))
         g, img_id, mask_id = graphs.qwen_edit(instruction, names, seed, p.steps, models=_models(style),
                                               megapixels=p.megapixels, remove_bg=transparent)
         out = _run(ctx, g, [img_id, mask_id])
@@ -354,7 +355,7 @@ class Edit(Pipeline):
         if p.mask:
             region = _resolve_image(ctx, p.mask)
             edited = imaging.composite_region(imaging.flatten(original), edited, region).convert("RGB")
-            if alpha is not None:  # dentro da máscara usa alpha novo, fora mantém o original
+            if alpha is not None:  # inside the mask uses the new alpha, outside keeps the original
                 orig_a = original.convert("RGBA").split()[3]
                 alpha = imaging.composite_region(orig_a.convert("RGB"), alpha.convert("RGB"), region).convert("L")
         elif edited.size != original.size:
@@ -373,7 +374,7 @@ class Edit(Pipeline):
 
 class EnhanceParams(PipelineParams):
     method: Literal["auto", "esrgan", "seedvr2", "nearest"] = Field(
-        "auto", description="auto: nearest para sprites/pixel art, esrgan para o resto; seedvr2 = máxima qualidade (lento)")
+        "auto", description="auto: nearest for sprites/pixel art, esrgan for the rest; seedvr2 = maximum quality (slow)")
     scale: float = Field(2.0, ge=1.0, le=8.0)
     seed: int | None = None
     color_correction: Literal["lab", "wavelet", "adain", "none"] = "lab"
@@ -382,7 +383,7 @@ class EnhanceParams(PipelineParams):
 class Enhance(Pipeline):
     id = "2d.enhance"
     title = "2D Enhancement"
-    description = "Aumenta resolução e nitidez (ESRGAN 4x-UltraSharp, SeedVR2 ou nearest para pixel art). Preserva transparência."
+    description = "Increases resolution and sharpness (ESRGAN 4x-UltraSharp, SeedVR2 or nearest for pixel art). Preserves transparency."
     resources = {"gpu"}
     requires_input = True
     same_asset = True
@@ -422,19 +423,19 @@ class Enhance(Pipeline):
         return [OutputFile(out_path, "primary")]
 
 
-# ---------------------------------------------------------------- Remover fundo
+# ---------------------------------------------------------------- Remove background
 
 class RemoveBgParams(PipelineParams):
-    hard_edges: bool = Field(False, description="alpha binário (bom para sprites)")
+    hard_edges: bool = Field(False, description="binary alpha (good for sprites)")
     threshold: int = Field(128, ge=1, le=254)
-    trim: bool = Field(True, description="recortar no contorno do objeto")
+    trim: bool = Field(True, description="crop to the object's outline")
     padding: int = Field(0, ge=0, le=256)
 
 
 class RemoveBg(Pipeline):
     id = "2d.remove_bg"
-    title = "Remover fundo"
-    description = "Remove o fundo com BiRefNet e grava PNG transparente."
+    title = "Remove background"
+    description = "Removes the background with BiRefNet and writes a transparent PNG."
     resources = {"gpu"}
     requires_input = True
     same_asset = True
@@ -445,7 +446,7 @@ class RemoveBg(Pipeline):
         img = imaging.flatten(_input_image(ctx))
         _ensure_comfy(ctx)
         g, nid = graphs.remove_background(_upload(ctx, img, "src.png"), models=_models(style))
-        mask = _run(ctx, g, [nid], label="removendo fundo")[nid]
+        mask = _run(ctx, g, [nid], label=tr("removing background"))[nid]
         out = imaging.apply_mask(img, mask, hard=p.hard_edges, threshold=p.threshold)
         if p.trim:
             out = imaging.trim(out, p.padding)
@@ -459,25 +460,25 @@ class RemoveBg(Pipeline):
 
 class PixelizeParams(PipelineParams):
     mode: Literal["downscale", "grid"] = Field(
-        "downscale", description="downscale: qualquer imagem; grid: imagem que já parece pixel art (detecta a grade)")
-    size: int | None = Field(None, ge=4, le=512, description="maior lado em pixels de arte (padrão 2d.pixel.size ou 64)")
-    cell: float | None = Field(None, ge=1, description="px da imagem por pixel de arte (sobrepõe size)")
+        "downscale", description="downscale: any image; grid: image that already looks like pixel art (detects the grid)")
+    size: int | None = Field(None, ge=4, le=512, description="longest side in art pixels (default 2d.pixel.size or 64)")
+    cell: float | None = Field(None, ge=1, description="image px per art pixel (overrides size)")
     colors: int | None = Field(None, ge=2, le=256)
-    palette: list[str] | None = Field(None, description="paleta hex explícita")
+    palette: list[str] | None = Field(None, description="explicit hex palette")
     use_project_palette: bool = True
-    palette_from_refs: bool = Field(False, description="extrair paleta das refs do projeto")
+    palette_from_refs: bool = Field(False, description="extract the palette from the project refs")
     dither: bool | None = None
-    outline: str | None = Field(None, description="cor hex do contorno externo, ex. #1a1c2c")
+    outline: str | None = Field(None, description="hex color of the outer outline, e.g. #1a1c2c")
     remove_bg: Literal["auto", "yes", "no"] = "auto"
     crop: bool = True
-    scale: int | None = Field(None, ge=1, le=16, description="fator nearest do arquivo final")
+    scale: int | None = Field(None, ge=1, le=16, description="nearest factor of the final file")
     min_island: int = Field(2, ge=1)
 
 
 class Pixelize(Pipeline):
     id = "2d.pixelize"
     title = "2D Pixelizer"
-    description = "Converte qualquer imagem em pixel art pixel-perfect (grade, paleta do projeto, alpha binário, contorno). Roda em CPU."
+    description = "Converts any image to pixel-perfect pixel art (grid, project palette, binary alpha, outline). Runs on CPU."
     resources = {"cpu"}
     kind = "sprite"
     requires_input = True
@@ -491,7 +492,7 @@ class Pixelize(Pipeline):
         palette = _palette(style, p.palette, p.use_project_palette)
         if palette is None and p.palette_from_refs and style.get("refs"):
             palette = extract_palette([_open(Path(r)) for r in style["refs"]], cfg["colors"])
-        ctx.progress(0.2, "pixelizando")
+        ctx.progress(0.2, tr("pixelating"))
         res = pixelize(img, mode=cfg["mode"], size=None if p.cell else cfg["size"], cell=p.cell, colors=cfg["colors"],
                        palette=palette, dither=bool(cfg["dither"]), outline_color=cfg["outline"],
                        remove_bg={"auto": "auto", "yes": True, "no": False}[p.remove_bg], crop=p.crop,
@@ -503,7 +504,7 @@ class Pixelize(Pipeline):
                                        "palette": res.palette(),
                                        "grid_cell": res.grid.cell if res.grid else None}}
         files = [OutputFile(d / "sprite.png", "primary"), OutputFile(d / "preview.png", "preview")]
-        # mantém a fonte em alta para edições futuras
+        # keeps the high-resolution source for future edits
         src = (ctx.input_files("source") or ctx.input_files("primary"))[0]
         dest = d / f"source{src.suffix.lower()}"
         shutil.copy2(src, dest)
@@ -514,19 +515,19 @@ class Pixelize(Pipeline):
 # ---------------------------------------------------------------- Checkpoint (SD/SDXL/Pony/Illustrious)
 
 class CheckpointParams(_GenParams):
-    prompt: str = Field(..., description="o que desenhar; para Pony/Illustrious use tags (score_9, 1girl, ...)")
-    negative: str = Field("", description="prompt negativo (vazio = 2d.checkpoint_negative do projeto ou padrão)")
-    checkpoint: str = Field("", description="arquivo em models/checkpoints (vazio = 2d.checkpoint do projeto)")
+    prompt: str = Field(..., description="what to draw; for Pony/Illustrious use tags (score_9, 1girl, ...)")
+    negative: str = Field("", description="negative prompt (empty = the project's 2d.checkpoint_negative or default)")
+    checkpoint: str = Field("", description="file in models/checkpoints (empty = the project's 2d.checkpoint)")
     loras: list[dict[str, Any]] = Field(default_factory=list, description='[{"name": "x.safetensors", "strength": 0.8}]')
     asset_type: prompts.AssetType = "object"
-    use_style: bool = Field(True, description="anexar o prompt de estilo do projeto")
+    use_style: bool = Field(True, description="attach the project's style prompt")
     width: int | None = Field(None, ge=256, le=2048)
     height: int | None = Field(None, ge=256, le=2048)
     steps: int = Field(28, ge=1, le=100)
     cfg: float = Field(6.0, ge=1.0, le=20.0)
     sampler: str = "euler_ancestral"
     scheduler: str = "normal"
-    clip_skip: int = Field(0, ge=0, le=4, description="2 para Pony/Illustrious/anime")
+    clip_skip: int = Field(0, ge=0, le=4, description="2 for Pony/Illustrious/anime")
 
 
 DEFAULT_NEGATIVE = "lowres, bad anatomy, bad hands, extra fingers, blurry, jpeg artifacts, watermark, text, signature"
@@ -535,8 +536,8 @@ DEFAULT_NEGATIVE = "lowres, bad anatomy, bad hands, extra fingers, blurry, jpeg 
 class CheckpointText2D(Pipeline):
     id = "2d.checkpoint"
     title = "Text → 2D (checkpoint)"
-    description = ("Gera com qualquer checkpoint SD/SDXL/Pony/Illustrious instalado no ComfyUI + LoRAs (ex.: modelos de "
-                   "estilo ou modelos adultos em projetos +18). Fundo transparente e pixelização opcionais.")
+    description = ("Generates with any SD/SDXL/Pony/Illustrious checkpoint installed in ComfyUI + LoRAs (e.g. style "
+                   "models or adult models in 18+ projects). Optional transparent background and pixelization.")
     resources = {"gpu"}
     kind = "image"
     Params = CheckpointParams
@@ -547,13 +548,13 @@ class CheckpointText2D(Pipeline):
         _ensure_comfy(ctx)
         available = ctx.comfy.models("checkpoints")
         if not ckpt:
-            raise ValueError(f"escolha um checkpoint (ou defina 2d.checkpoint no projeto). Instalados: {available}")
+            raise ValueError(tr("choose a checkpoint (or set 2d.checkpoint in the project). Installed: {available}", available=available))
         if ckpt not in available:
-            raise ValueError(f"checkpoint não encontrado no ComfyUI: {ckpt}. Instalados: {available}")
+            raise ValueError(tr("checkpoint not found in ComfyUI: {ckpt}. Installed: {available}", ckpt=ckpt, available=available))
         loras = list(p.loras) + list(style.get("checkpoint_loras") or [])
         missing = [lr["name"] for lr in loras if lr["name"] not in ctx.comfy.models("loras")]
         if missing:
-            raise ValueError(f"LoRAs não encontradas em models/loras: {missing}")
+            raise ValueError(tr("LoRAs not found in models/loras: {missing}", missing=missing))
         pixel = _pixel_or_none(style, p)
         transparent = p.transparent if p.transparent is not None else (
             bool(style.get("transparent", True)) and p.asset_type not in prompts.OPAQUE_TYPES)

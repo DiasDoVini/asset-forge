@@ -1,8 +1,8 @@
-"""Pipelines de animação de sprites.
+"""Sprite animation pipelines.
 
-2d.animate      sprite base + "andando de perfil" + N frames  ->  asset kind=animation
-2d.anim_frame   regenera/edita um frame de uma animação (nova versão)
-2d.anim_edit    operações sem IA: apagar, duplicar, mover, duração, fps, inverter, ping-pong, espelhar, substituir
+2d.animate      base sprite + "walking in profile" + N frames  ->  asset kind=animation
+2d.anim_frame   regenerates/edits one frame of an animation (new version)
+2d.anim_edit    non-AI operations: delete, duplicate, move, duration, fps, reverse, ping-pong, mirror, replace
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image
 from pydantic import Field
 
+from forge_core.i18n import tr
 from forge_core import AssetVersion, ComfyError, OutputFile, Pipeline, PipelineParams, slugify
 from forge_core.pipeline import Context
 from forge_core.runner import resolve_input
@@ -33,7 +34,7 @@ PresetName = Literal[tuple(PRESETS)]  # type: ignore[valid-type]
 
 def _run_batch(ctx: Context, graph: graphs.Graph, want: list[str | None], span: tuple[float, float], label: str
                ) -> dict[str, list[Image.Image]]:
-    """Como pipelines._run, mas devolve todas as imagens de cada nó (lotes de frames), em ordem."""
+    """Like pipelines._run, but returns all images of each node (frame batches), in order."""
     ctx.check_cancelled()
     a, b = span
     ctx.progress(a, label)
@@ -44,7 +45,7 @@ def _run_batch(ctx: Context, graph: graphs.Graph, want: list[str | None], span: 
             result.setdefault(o.node_id, []).append(_open(io.BytesIO(ctx.comfy.download(o.filename, o.subfolder, o.type))))
     missing = [w for w in want if w and w not in result]
     if missing:
-        raise ComfyError(f"workflow não produziu saída nos nós {missing}")
+        raise ComfyError(tr("workflow produced no output in nodes {missing}", missing=missing))
     return result
 
 
@@ -60,7 +61,7 @@ WAN_FILES = (("diffusion_models", "wan_high"), ("diffusion_models", "wan_low"), 
 
 
 def _local_model_dirs() -> list[Path]:
-    """Pastas de modelos locais conhecidas (Comfy Desktop + FORGE_COMFY_MODELS_DIR)."""
+    """Known local model folders (Comfy Desktop + FORGE_COMFY_MODELS_DIR)."""
     import os
 
     dirs = []
@@ -72,29 +73,29 @@ def _local_model_dirs() -> list[Path]:
 
 
 def video_status(ctx: Context, models: dict[str, str]) -> tuple[bool, str]:
-    """(pronto, motivo). Exige todos os arquivos do Wan no Comfy e nenhum download em andamento
-    (marcadores <arquivo>.dl / .part / .partial nas pastas locais)."""
+    """(ready, reason). Requires all Wan files in Comfy and no download in progress
+    (<file>.dl / .part / .partial markers in the local folders)."""
     missing = [models[key] for folder, key in WAN_FILES if not _comfy_has(ctx, folder, models[key])]
     if missing:
-        return False, f"modelos Wan ausentes no ComfyUI: {missing}"
+        return False, tr("Wan models missing in ComfyUI: {missing}", missing=missing)
     for d in _local_model_dirs():
         for folder, key in WAN_FILES:
             f = d / folder / models[key]
             for suffix in (".dl", ".part", ".partial", ".download"):
                 if Path(str(f) + suffix).exists():
-                    return False, f"{models[key]} ainda está baixando"
+                    return False, tr("{models} is still downloading", models=models[key])
     return True, ""
 
 
 def _friendly(e: Exception) -> str:
     msg = str(e)
     if "UNETLoader" in msg and ("shape" in msg or "invalid" in msg or "header" in msg.lower()):
-        return f"arquivo de modelo incompleto ou corrompido (download em andamento?): {msg}"
+        return tr("incomplete or corrupted model file (download in progress?): {msg}", msg=msg)
     return msg
 
 
 class BaseSprite:
-    """Sprite base em alta resolução para gerar + info de pixel art para voltar ao estilo."""
+    """High-resolution base sprite to generate from + pixel art info to restore the style."""
 
     def __init__(self, ctx: Context, av: AssetVersion | None, path: Path | None):
         self.av = av
@@ -130,7 +131,7 @@ def _content_height(img: Image.Image) -> int:
 
 def _pixelize_frames(frames: list[Image.Image], base: BaseSprite, style: dict[str, Any], art_height: int | None,
                      colors: int | None) -> tuple[list[Image.Image], dict[str, Any]]:
-    """Pixeliza todos os frames com a mesma grade e paleta (consistência entre frames)."""
+    """Pixelizes all frames with the same grid and palette (consistency across frames)."""
     h = max(_content_height(f) for f in frames)
     target = art_height or int((style.get("pixel") or {}).get("size", 64))
     cell = max(1.0, h / max(1, target))
@@ -139,7 +140,7 @@ def _pixelize_frames(frames: list[Image.Image], base: BaseSprite, style: dict[st
     if palette is None and style.get("palette"):
         from .pixel import hex_to_rgb
         palette = hex_to_rgb(style["palette"])
-    if palette is None:  # paleta comum extraída de todos os frames
+    if palette is None:  # common palette extracted from all frames
         palette = extract_palette(frames, ncolors)
     outline = base.pixel.get("outline") or (style.get("pixel") or {}).get("outline")
     out = [pixelize(f, mode="downscale", size=None, cell=cell, palette=palette, colors=ncolors, remove_bg=False,
@@ -148,7 +149,7 @@ def _pixelize_frames(frames: list[Image.Image], base: BaseSprite, style: dict[st
 
 
 def _compose_canvas(img: Image.Image, size: tuple[int, int], height_frac: float, bottom_frac: float = 0.1) -> Image.Image:
-    """Sprite sobre fundo branco num canvas WxH, centralizado, com folga para o movimento."""
+    """Sprite on a white background on a WxH canvas, centered, with slack for the movement."""
     W, H = size
     k = min(height_frac * H / img.height, 0.8 * W / img.width)
     s = img.resize((max(1, round(img.width * k)), max(1, round(img.height * k))), Image.Resampling.LANCZOS)
@@ -172,30 +173,30 @@ def _anim_prompt(action: str, preset_motion: str, style: dict[str, Any], in_plac
 # ---------------------------------------------------------------- 2d.animate
 
 class AnimateParams(PipelineParams):
-    prompt: str = Field("", description='ação da animação, ex.: "andando para a direita, de perfil"')
-    preset: PresetName | None = Field(None, description="modelo de movimento: " + ", ".join(f"{k} ({v.title})" for k, v in PRESETS.items()))
-    frames: int | None = Field(None, ge=2, le=32, description="nº de sprites da animação (padrão do preset ou 8)")
+    prompt: str = Field("", description="animation action, e.g. \"walking to the right, in profile\"")
+    preset: PresetName | None = Field(None, description="motion preset: " + ", ".join(f"{k} ({v.title})" for k, v in PRESETS.items()))
+    frames: int | None = Field(None, ge=2, le=32, description="number of sprites in the animation (preset default or 8)")
     method: Literal["auto", "video", "edit"] = Field(
-        "auto", description="video: Wan 2.2 gera o movimento (melhor); edit: Qwen gera pose a pose; auto: video se instalado")
+        "auto", description="video: Wan 2.2 generates the motion (best); edit: Qwen generates pose by pose; auto: video if installed")
     fps: int | None = Field(None, ge=1, le=60)
-    loop: bool | None = Field(None, description="animação cíclica (vazio = padrão do preset)")
+    loop: bool | None = Field(None, description="looping animation (empty = preset default)")
     anchor: Literal["auto", "bottom", "center", "union", "none"] = Field(
-        "auto", description="bottom: pés fixos (andar/correr); center: itens; union: mantém deslocamento (pulo)")
-    duration: float | None = Field(None, ge=0.5, le=5.0, description="segundos de vídeo gerados (método video)")
-    resolution: int = Field(640, ge=320, le=960, description="lado maior do vídeo gerado")
+        "auto", description="bottom: fixed feet (walk/run); center: items; union: keeps displacement (jump)")
+    duration: float | None = Field(None, ge=0.5, le=5.0, description="seconds of video generated (video method)")
+    resolution: int = Field(640, ge=320, le=960, description="longer side of the generated video")
     loop_strategy: Literal["cycle", "flf"] = Field(
-        "cycle", description="loops no método vídeo: cycle = vídeo longo + detecção de ciclo (movimento contínuo); "
-                              "flf = primeiro e último frame iguais (começa e termina na pose base)")
-    pixelize: bool | None = Field(None, description="vazio = pixeliza se o sprite base for pixel art")
+        "cycle", description="loops in the video method: cycle = long video + cycle detection (continuous motion); "
+                             "flf = first and last frame identical (starts and ends in the base pose)")
+    pixelize: bool | None = Field(None, description="empty = pixelize if the base sprite is pixel art")
     pixel_colors: int | None = Field(None, ge=2, le=256)
     seed: int | None = None
 
 
 class Animate(Pipeline):
     id = "2d.animate"
-    title = "Animar sprite"
-    description = ("Cria uma animação (N frames) a partir de um sprite base e de um prompt de ação, "
-                   "mantendo o personagem/item. Gera GIF e sprite sheet; exporta grade+JSON, frames ou GIF.")
+    title = "Animate sprite"
+    description = ("Creates an animation (N frames) from a base sprite and an action prompt, keeping the "
+                   "character/item. Generates a GIF and sprite sheet; exports grid+JSON, frames or GIF.")
     resources = {"gpu"}
     kind = "animation"
     requires_input = True
@@ -225,10 +226,10 @@ class Animate(Pipeline):
         if method == "auto":
             method = "video" if ready else "edit"
             if not ready:
-                ctx.log(f"usando pose a pose (vídeo indisponível: {why})")
+                ctx.log(tr("using pose by pose (video unavailable: {why})", why=why))
         elif method == "video" and not ready:
-            raise ComfyError(f"método vídeo indisponível: {why}. Use method=edit ou aguarde.")
-        ctx.log(f"método: {method}, {n} frames, {fps} fps, loop={loop}, âncora={anchor}")
+            raise ComfyError(tr("video method unavailable: {why}. Use method=edit or wait.", why=why))
+        ctx.log(tr("method: {method}, {n} frames, {fps} fps, loop={loop}, anchor={anchor}", method=method, n=n, fps=fps, loop=loop, anchor=anchor))
 
         if method == "video":
             try:
@@ -236,17 +237,17 @@ class Animate(Pipeline):
             except ComfyError as e:
                 if p.method != "auto":
                     raise ComfyError(_friendly(e)) from None
-                ctx.log(f"vídeo falhou ({_friendly(e)}); tentando pose a pose")
+                ctx.log(tr("video failed ({friendly}); trying pose by pose", friendly=_friendly(e)))
                 method = "edit"
                 raw = self._edit(ctx, p, base, preset, n, seed, models, style)
         else:
             raw = self._edit(ctx, p, base, preset, n, seed, models, style)
 
-        ctx.progress(0.92, "alinhando frames")
+        ctx.progress(0.92, tr("aligning frames"))
         frames = align_frames(raw, anchor, pad=4)
         pixel_meta = None
         if pixel_on:
-            ctx.progress(0.95, "pixelizando")
+            ctx.progress(0.95, tr("pixelating"))
             frames, pixel_meta = _pixelize_frames(frames, base, style, base.art_height(), p.pixel_colors)
         meta = {"base": base.ref, "action": p.prompt, "preset": p.preset, "method": method, "anchor": anchor,
                 "seed": seed, "pixel": pixel_meta}
@@ -256,7 +257,7 @@ class Animate(Pipeline):
                                "preset": p.preset, "size": list(anim.size), "pixel": pixel_meta})
         return anim.save(ctx.version_dir)
 
-    # -- métodos de geração ------------------------------------------------
+    # -- generation methods ------------------------------------------------
     def _video(self, ctx, p, base: BaseSprite, preset, n, fps, loop, anchor, seed, models, style) -> list[Image.Image]:
         res = imaging.snap(p.resolution, 16)
         portrait = base.hi.height >= base.hi.width * 1.15
@@ -264,27 +265,27 @@ class Animate(Pipeline):
         frac = 0.55 if anchor == "union" else 0.7
         start = _compose_canvas(base.hi, (W, H), frac, 0.1 if anchor != "center" else None)
         flf = loop and p.loop_strategy == "flf"
-        # loops: vídeo longo (vários ciclos) para achar um ciclo limpo depois do arranque
+        # loops: long video (several cycles) to find a clean cycle after the start-up
         dur = p.duration or (3.0 if loop and not flf else min(5.0, max(1.5, n / fps * 1.5)))
         length = max(17, int(round(dur * 16 / 4)) * 4 + 1)
         prompt = _anim_prompt(p.prompt, preset.motion if preset else "", style, in_place=anchor in ("bottom", "center"))
-        ctx.log(f"vídeo {W}x{H}, {length} frames ({length / 16:.1f}s), {'FLF' if flf else 'i2v'}: {prompt}")
+        ctx.log(tr("video {W}x{H}, {length} frames ({length2:.1f}s), {flf}: {prompt}", W=W, H=H, length=length, length2=length / 16, flf='FLF' if flf else 'i2v', prompt=prompt))
         name = _upload(ctx, start, "start.png")
         g, fid, mid = graphs.wan_i2v(prompt, name, W, H, length, seed, models=models,
                                      end_image=name if flf else None, remove_bg=True)
-        out = _run_batch(ctx, g, [fid, mid], (0.05, 0.88), "gerando vídeo")
+        out = _run_batch(ctx, g, [fid, mid], (0.05, 0.88), tr("generating video"))
         rgba = [imaging.apply_mask(v, m) for v, m in zip(out[fid], out[mid])]
         if loop and not flf:
             cyc = find_cycle(rgba)
             if cyc:
                 s, period, q = cyc
                 idx = [s + round(i * period / n) for i in range(n)]
-                ctx.log(f"ciclo detectado: frames {s}..{s + period} (período {period}, qualidade {q:.2f})")
+                ctx.log(tr("cycle detected: frames {s}..{s2} (period {period}, quality {q:.2f})", s=s, s2=s + period, period=period, q=q))
                 ctx.meta.setdefault("extra", {})["cycle"] = {"start": s, "period": period, "quality": round(q, 3)}
                 return [rgba[i] for i in idx]
-            ctx.log("nenhum ciclo claro no vídeo; amostrando o vídeo inteiro")
+            ctx.log(tr("no clear cycle in the video; sampling the whole video"))
         idx = sample_indices(len(rgba), n, flf)
-        ctx.log(f"{len(rgba)} frames de vídeo; usando {idx}")
+        ctx.log(tr("{count} video frames; using {idx}", count=len(rgba), idx=idx))
         return [rgba[i] for i in idx]
 
     def _edit(self, ctx, p, base: BaseSprite, preset, n, seed, models, style) -> list[Image.Image]:
@@ -306,16 +307,16 @@ class Animate(Pipeline):
 # ---------------------------------------------------------------- 2d.anim_frame
 
 class AnimFrameParams(PipelineParams):
-    frame: int = Field(..., ge=0, description="índice do frame (0 = primeiro)")
-    instruction: str = Field("", description='o que mudar, ex.: "braço esquerdo mais alto". Vazio = refazer fiel ao personagem base')
-    use_base: bool = Field(True, description="usar o sprite base como referência de identidade")
+    frame: int = Field(..., ge=0, description="frame index (0 = first)")
+    instruction: str = Field("", description="what to change, e.g. \"raise the left arm higher\". Empty = regenerate faithful to the base character")
+    use_base: bool = Field(True, description="use the base sprite as an identity reference")
     seed: int | None = None
 
 
 class AnimFrame(Pipeline):
     id = "2d.anim_frame"
-    title = "Refazer frame"
-    description = "Regenera ou edita um frame de uma animação com IA (Qwen Edit), mantendo tamanho, alinhamento e paleta."
+    title = "Regenerate frame"
+    description = "Regenerates or edits an animation frame with AI (Qwen Edit), keeping size, alignment and palette."
     resources = {"gpu"}
     kind = "animation"
     requires_input = True
@@ -324,10 +325,10 @@ class AnimFrame(Pipeline):
 
     def run(self, ctx: Context, p: AnimFrameParams) -> list[OutputFile]:
         if ctx.input is None or ctx.input.kind != "animation" or ctx.input.modality != "2d":
-            raise ValueError("entrada precisa ser uma animação")
+            raise ValueError(tr("input must be an animation"))
         anim = Animation.load(ctx.project.store.version_dir(ctx.input.slug, ctx.input.version))
         if not 0 <= p.frame < len(anim.frames):
-            raise ValueError(f"frame {p.frame} fora do intervalo (0..{len(anim.frames) - 1})")
+            raise ValueError(tr("frame {frame} out of range (0..{count})", frame=p.frame, count=len(anim.frames) - 1))
         style = ctx.style()
         pixel = anim.meta.get("pixel")
         cur = anim.frames[p.frame]
@@ -351,7 +352,7 @@ class AnimFrame(Pipeline):
         _ensure_comfy(ctx)
         names = [_upload(ctx, im, f"in{i}.png") for i, im in enumerate(images)]
         g, img_id, mask_id = graphs.qwen_edit(instr, names, seed, 4, models=_models(style), remove_bg=True)
-        out = _run_batch(ctx, g, [img_id, mask_id], (0.05, 0.85), "refazendo frame")
+        out = _run_batch(ctx, g, [img_id, mask_id], (0.05, 0.85), tr("redoing the frame"))
         new = imaging.apply_mask(out[img_id][0], out[mask_id][0])
         new = new.resize(hi.size, Image.Resampling.LANCZOS)
         new = _match_placement(new, hi)
@@ -367,7 +368,7 @@ class AnimFrame(Pipeline):
 
 
 def _match_placement(new: Image.Image, ref: Image.Image) -> Image.Image:
-    """Desloca `new` para que base e centro de massa coincidam com `ref` (mesmo canvas)."""
+    """Shifts `new` so that its base and center of mass match `ref` (same canvas)."""
     from .animation import _alpha, _bbox, _centroid_x
 
     a_new, a_ref = _alpha(new), _alpha(ref)
@@ -385,16 +386,16 @@ def _match_placement(new: Image.Image, ref: Image.Image) -> Image.Image:
 
 class AnimEditParams(PipelineParams):
     ops: list[dict[str, Any]] = Field(..., description=(
-        'lista de operações aplicadas em ordem: {"op":"delete","frames":[2,3]}, {"op":"duplicate","frame":0}, '
-        '{"op":"move","frame":4,"to":0}, {"op":"duration","frames":[1],"ms":200} (frames omitido = todos), '
-        '{"op":"fps","value":12}, {"op":"loop","value":false}, {"op":"reverse"}, {"op":"pingpong"}, {"op":"flip_h"}, '
-        '{"op":"replace","frame":2,"image":"<arquivo ou slug@v>"}, {"op":"insert","at":1,"image":"..."}'))
+        "list of operations applied in order: {\"op\":\"delete\",\"frames\":[2,3]}, {\"op\":\"duplicate\",\"frame\":0}, "
+        "{\"op\":\"move\",\"frame\":4,\"to\":0}, {\"op\":\"duration\",\"frames\":[1],\"ms\":200} (frames omitted = all), "
+        "{\"op\":\"fps\",\"value\":12}, {\"op\":\"loop\",\"value\":false}, {\"op\":\"reverse\"}, {\"op\":\"pingpong\"}, {\"op\":\"flip_h\"}, "
+        "{\"op\":\"replace\",\"frame\":2,\"image\":\"<file or slug@v>\"}, {\"op\":\"insert\",\"at\":1,\"image\":\"...\"}"))
 
 
 class AnimEdit(Pipeline):
     id = "2d.anim_edit"
-    title = "Editar animação"
-    description = "Edita frames sem IA (apagar, duplicar, reordenar, duração, fps, inverter, ping-pong, espelhar, substituir). Gera nova versão."
+    title = "Edit animation"
+    description = "Edits frames without AI (delete, duplicate, reorder, duration, fps, reverse, ping-pong, mirror, replace). Creates a new version."
     resources = {"cpu"}
     kind = "animation"
     requires_input = True
@@ -403,7 +404,7 @@ class AnimEdit(Pipeline):
 
     def run(self, ctx: Context, p: AnimEditParams) -> list[OutputFile]:
         if ctx.input is None or ctx.input.kind != "animation" or ctx.input.modality != "2d":
-            raise ValueError("entrada precisa ser uma animação")
+            raise ValueError(tr("input must be an animation"))
         anim = Animation.load(ctx.project.store.version_dir(ctx.input.slug, ctx.input.version))
         frames, durs = list(anim.frames), list(anim.durations or [])
 
@@ -419,7 +420,7 @@ class AnimEdit(Pipeline):
                 drop = set(op["frames"])
                 keep = [i for i in range(len(frames)) if i not in drop]
                 if not keep:
-                    raise ValueError("a animação precisa de pelo menos 1 frame")
+                    raise ValueError(tr("the animation needs at least 1 frame"))
                 frames, durs = [frames[i] for i in keep], [durs[i] for i in keep]
             elif kind == "duplicate":
                 i = op["frame"]
@@ -454,14 +455,14 @@ class AnimEdit(Pipeline):
                 frames.insert(at, load_img(op["image"]))
                 durs.insert(at, durs[min(at, len(durs) - 1)] if durs else round(1000 / anim.fps))
             else:
-                raise ValueError(f"operação desconhecida: {kind}")
+                raise ValueError(tr("unknown operation: {kind}", kind=kind))
         out = Animation(frames, fps=anim.fps, loop=anim.loop, durations=durs, meta=anim.meta)
         ctx.meta.update(kind="animation", extra={**(ctx.input.extra or {}), "frames": len(frames), "fps": anim.fps,
                                                  "loop": anim.loop, "ops": [o.get("op") for o in p.ops]})
         return out.save(ctx.version_dir)
 
 
-# ---------------------------------------------------------------- 2d.view (direções)
+# ---------------------------------------------------------------- 2d.view (directions)
 
 VIEWS: dict[str, str] = {
     "front": "seen from the front, facing the viewer",
@@ -476,17 +477,17 @@ VIEWS: dict[str, str] = {
 
 
 class ViewParams(PipelineParams):
-    view: Literal[tuple(VIEWS)] = Field(..., description="direção: " + ", ".join(VIEWS))  # type: ignore[valid-type]
-    prompt: str = Field("", description="ajustes extras")
-    mirror_from: str | None = Field(None, description="em vez de gerar, espelha outra vista (ex.: left a partir de right)")
+    view: Literal[tuple(VIEWS)] = Field(..., description="direction: " + ", ".join(VIEWS))  # type: ignore[valid-type]
+    prompt: str = Field("", description="extra adjustments")
+    mirror_from: str | None = Field(None, description="instead of generating, mirrors another view (e.g. left from right)")
     seed: int | None = None
 
 
 class View(Pipeline):
     id = "2d.view"
-    title = "Vista/direção do sprite"
-    description = ("Gera o mesmo personagem/item visto de outra direção (frente, costas, perfil, 3/4), "
-                   "como asset ligado ao sprite base — para animações em 4/8 direções.")
+    title = "Sprite view/direction"
+    description = ("Generates the same character/item seen from another direction (front, back, profile, 3/4), as an "
+                   "asset linked to the base sprite — for 4/8-direction animations.")
     resources = {"gpu"}
     requires_input = True
     Params = ViewParams
@@ -515,7 +516,7 @@ class View(Pipeline):
         _ensure_comfy(ctx)
         name = _upload(ctx, imaging.flatten(base.hi), "base.png")
         g, img_id, mask_id = graphs.qwen_edit(instr, [name], seed, 4, models=_models(style), remove_bg=True)
-        out = _run_batch(ctx, g, [img_id, mask_id], (0.05, 0.85), f"vista {p.view}")
+        out = _run_batch(ctx, g, [img_id, mask_id], (0.05, 0.85), tr("{view} view", view=p.view))
         img = imaging.trim(imaging.apply_mask(out[img_id][0], out[mask_id][0]), 8)
         ctx.meta.update(seed=seed, prompt=p.prompt or None, extra={"base": base.ref, "view": p.view, "instruction": instr})
         d = ctx.version_dir

@@ -1,6 +1,6 @@
-"""Histórico persistente de jobs (SQLite em <projects_dir>/.forge/jobs.db).
+"""Persistent job history (SQLite in <projects_dir>/.forge/jobs.db).
 
-Registra jobs do servidor, da CLI e do MCP para consultar falhas e repetir sem redigitar.
+Records jobs from the server, CLI and MCP so failures can be looked up and repeated without retyping.
 """
 from __future__ import annotations
 
@@ -19,10 +19,10 @@ CREATE TABLE IF NOT EXISTS jobs (
     status TEXT NOT NULL,
     project TEXT NOT NULL,
     pipeline TEXT NOT NULL,
-    request TEXT NOT NULL,       -- JSON do JobRequest (params, asset, name, tags)
+    request TEXT NOT NULL,       -- JSON of the JobRequest (params, asset, name, tags)
     result TEXT, error TEXT,
     progress REAL DEFAULT 0, message TEXT,
-    logs TEXT,                   -- JSON (últimas linhas)
+    logs TEXT,                   -- JSON (last lines)
     source TEXT DEFAULT 'server',
     retry_of TEXT
 );
@@ -46,7 +46,7 @@ class JobStore:
         return conn
 
     def save(self, job: dict[str, Any]) -> None:
-        """Upsert de um job (dict no formato de Job.model_dump(mode='json'))."""
+        """Upsert of a job (dict in the format of Job.model_dump(mode='json'))."""
         req = job["request"]
         row = (job["id"], job["created"], job.get("started"), job.get("finished"), job["status"], req["project"],
                req["pipeline"], json.dumps(req, ensure_ascii=False), job.get("result"), job.get("error"),
@@ -97,11 +97,11 @@ class JobStore:
             return c.execute("DELETE FROM jobs WHERE " + " AND ".join(where), args).rowcount
 
     def mark_interrupted(self) -> int:
-        """No startup do servidor: jobs que ficaram 'running/queued' viram erro."""
+        """On server startup: jobs left 'running/queued' become errors."""
         now = datetime.now(timezone.utc).isoformat()
         with self._lock, self._conn() as c:
             return c.execute(
-                "UPDATE jobs SET status='error', error='interrompido (servidor reiniciado ou processo encerrado)', "
+                "UPDATE jobs SET status='error', error='interrupted (server restarted or process ended)', "
                 "finished=? WHERE status IN ('queued','running') AND source='server'", (now,)).rowcount
 
 
@@ -113,7 +113,7 @@ def default_store() -> JobStore:
 
 def record_direct_run(source: str, project: str, pipeline: str, params: dict[str, Any], asset: str | None,
                       name: str | None, tags: list[str] | None, fn, retry_of: str | None = None):
-    """Executa `fn()` (run_pipeline síncrono) registrando o job no histórico (CLI/MCP)."""
+    """Runs `fn()` (synchronous run_pipeline) recording the job in the history (CLI/MCP)."""
     import uuid
 
     store = default_store()

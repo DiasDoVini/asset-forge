@@ -1,7 +1,7 @@
-"""Geração de shaders/partículas com o Claude (opcional).
+"""Shader/particle generation with Claude (optional).
 
-Usa as mesmas credenciais e modelo do crítico (forge_core.critic). Sem credenciais, os pipelines usam a
-biblioteca de templates/presets — e agentes (Claude Code via MCP) podem mandar o código pronto em `code`
+Uses the same credentials and model as the critic (forge_core.critic). Without credentials, the pipelines use the
+template/preset library — and agents (Claude Code via MCP) can send ready-made code in `code`
 / `definition`.
 """
 from __future__ import annotations
@@ -10,6 +10,7 @@ import json
 import os
 from typing import Any
 
+from forge_core.i18n import tr
 from forge_core.critic import MODEL, api_available
 
 from .shaders import __doc__ as SHADER_CONVENTION
@@ -64,7 +65,7 @@ def _client():
     try:
         return anthropic.Anthropic(max_retries=3, timeout=600)
     except Exception as e:
-        raise LLMError(f"Claude API indisponível: {e}") from e
+        raise LLMError(tr("Claude API unavailable: {e}", e=e)) from e
 
 
 def _ask(system: str, messages: list[dict[str, Any]], schema: dict[str, Any] | None) -> str:
@@ -80,7 +81,7 @@ def _ask(system: str, messages: list[dict[str, Any]], schema: dict[str, Any] | N
     except anthropic.APIError as e:
         raise LLMError(f"Claude API: {e}") from e
     if resp.stop_reason == "refusal":
-        raise LLMError("o modelo recusou o pedido")
+        raise LLMError(tr("the model refused the request"))
     return next((b.text for b in resp.content if b.type == "text"), "")
 
 
@@ -113,7 +114,7 @@ def generate_shader(prompt: str, *, base: dict[str, Any] | None = None, error: s
     try:
         return json.loads(text)
     except json.JSONDecodeError as e:
-        raise LLMError(f"resposta não é JSON: {e}") from e
+        raise LLMError(tr("response is not JSON: {e}", e=e)) from e
 
 
 PARTICLES_SYSTEM = """You are a senior technical artist designing 2D particle systems for games.
@@ -140,4 +141,4 @@ def generate_particles(prompt: str, schema: dict[str, Any], *, base: dict[str, A
     try:
         return json.loads(text)
     except json.JSONDecodeError as e:
-        raise LLMError(f"resposta não é JSON: {e}") from e
+        raise LLMError(tr("response is not JSON: {e}", e=e)) from e

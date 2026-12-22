@@ -1,5 +1,5 @@
-// Lógica pura do editor de recorte: grade, máscara de conteúdo, detecção de grade e de ilhas.
-// Espelha forge_2d/spritesheet.py (o servidor recebe sempre os retângulos finais, então o resultado é o que se vê).
+// Pure logic of the slice editor: grid, content mask, grid and island detection.
+// Mirrors forge_2d/spritesheet.py (the server always receives the final rectangles, so the result is what you see).
 
 export type Rect = [number, number, number, number] // x, y, w, h
 
@@ -30,7 +30,7 @@ export function resolveGrid(W: number, H: number, g: GridParams) {
   return x && y ? { cols: x.count, rows: y.count, cw: x.cell, ch: y.cell } : null
 }
 
-/** Células da grade, linha a linha; as que passam da borda da imagem são descartadas. */
+/** Grid cells, row by row; those that go past the image edge are discarded. */
 export function gridCells(W: number, H: number, g: GridParams): Rect[] {
   const r = resolveGrid(W, H, g)
   if (!r) return []
@@ -44,7 +44,7 @@ export function gridCells(W: number, H: number, g: GridParams): Rect[] {
   return out
 }
 
-/** 1 onde há conteúdo: alfa > 0 ou, em imagens opacas, cor diferente do fundo (a mais comum nos cantos). */
+/** 1 where there is content: alpha > 0 or, in opaque images, a color different from the background (the most common in the corners). */
 export function contentMask(rgba: Uint8ClampedArray, W: number, H: number, tolerance = 8): Uint8Array {
   const n = W * H
   const mask = new Uint8Array(n)
@@ -73,7 +73,7 @@ export function contentMask(rgba: Uint8ClampedArray, W: number, H: number, toler
   return mask
 }
 
-/** Imagem integral da máscara: consulta de área em O(1). */
+/** Integral image of the mask: O(1) area query. */
 export function integral(mask: Uint8Array, W: number, H: number): Int32Array {
   const w1 = W + 1
   const ii = new Int32Array(w1 * (H + 1))
@@ -106,7 +106,7 @@ function runs(flags: ArrayLike<number>): [number, number][] {
   return out
 }
 
-/** Ordem de leitura: retângulos que se sobrepõem na vertical formam uma linha. */
+/** Reading order: rectangles that overlap vertically form a row. */
 export function readingOrder(rects: Rect[]): Rect[] {
   const sorted = [...rects].sort((a, b) => a[1] - b[1] || a[0] - b[0])
   const rows: Rect[][] = []
@@ -140,7 +140,7 @@ function dilate(mask: Uint8Array, W: number, H: number, g: number): Uint8Array {
   return out
 }
 
-/** Retângulos das ilhas de conteúdo (8 vizinhos); `mergeGap` junta ilhas separadas por até N px. */
+/** Rectangles of the content islands (8 neighbors); `mergeGap` joins islands separated by up to N px. */
 export function detectSprites(mask: Uint8Array, W: number, H: number, minArea = 4, mergeGap = 0): Rect[] {
   const work = dilate(mask, W, H, mergeGap)
   const seen = new Uint8Array(W * H)
@@ -181,7 +181,7 @@ export function detectSprites(mask: Uint8Array, W: number, H: number, minArea = 
 
 export type GridGuess = { grid: GridParams; method: 'gaps' | 'contrast' | 'none'; confidence: number }
 
-/** Sugere a grade: pelos vãos vazios entre sprites; senão, pelo contraste nas emendas (tilesets contínuos). */
+/** Suggests the grid: from the empty gaps between sprites; otherwise from the contrast at the seams (continuous tilesets). */
 export function detectGrid(rgba: Uint8ClampedArray, mask: Uint8Array, W: number, H: number): GridGuess {
   const colAny = new Uint8Array(W)
   const rowAny = new Uint8Array(H)
@@ -221,7 +221,7 @@ export function detectGrid(rgba: Uint8ClampedArray, mask: Uint8Array, W: number,
     return { grid: g, method: 'gaps', confidence: 0.8 }
   }
 
-  // contraste entre colunas/linhas vizinhas
+  // contrast between neighboring columns/rows
   const dX = new Float64Array(Math.max(0, W - 1))
   const dY = new Float64Array(Math.max(0, H - 1))
   for (let y = 0; y < H; y++)

@@ -1,6 +1,6 @@
-// Menu "Cor": modo de cor (RGB, indexado com ou sem dithering, tons de cinza) e ajustes com prévia ao vivo no canvas
-// (matiz/saturação/brilho, brilho/contraste, inverter, dessaturar, posterizar, substituir cor, contorno, sombra,
-// gradient map, ajustar à paleta), no cel, na camada ou no sprite inteiro, respeitando a seleção.
+// "Color" menu: color mode (RGB, indexed with or without dithering, grayscale) and adjustments with live preview on the canvas
+// (hue/saturation/brightness, brightness/contrast, invert, desaturate, posterize, replace color, outline, shadow,
+// gradient map, fit to palette), on the cel, the layer or the whole sprite, respecting the selection.
 import { useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,7 @@ import { ADJUST_TITLES, hex, parseHex, ramp, type Adjust } from './color'
 import { applyAdjust, setColorMode, type Scope } from './colorOps'
 import type { SpriteDoc } from './doc'
 import type { RGBA } from './raster'
+import { tr } from '@/core/i18n'
 
 type Kind = Adjust['kind']
 
@@ -35,19 +36,19 @@ export function ColorMenu({ doc, commit, layer, frame, mask, fg, bg, onPreview }
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button size="sm" variant="ghost">Cor <ChevronDown /></Button>} />
+        <DropdownMenuTrigger render={<Button size="sm" variant="ghost">{tr('Color')}{' '}<ChevronDown /></Button>} />
         <DropdownMenuContent align="start" className="w-64">
-          <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">Modo de cor</div>
-          <DropdownMenuItem onClick={() => mode('rgb')}>{doc.colorMode === 'rgb' && <Check />} RGB</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => mode('indexed')}>{doc.colorMode === 'indexed' && <Check />} Indexado (paleta)</DropdownMenuItem>
-          <DropdownMenuItem disabled={doc.colorMode === 'indexed'} onClick={() => mode('indexed', true)}>Indexado com dithering</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => mode('gray')}>{doc.colorMode === 'gray' && <Check />} Tons de cinza</DropdownMenuItem>
+          <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">{tr('Color mode')}</div>
+          <DropdownMenuItem onClick={() => mode('rgb')}>{doc.colorMode === 'rgb' && <Check />}{' '}{tr('RGB')}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => mode('indexed')}>{doc.colorMode === 'indexed' && <Check />}{' '}{tr('Indexed (palette)')}</DropdownMenuItem>
+          <DropdownMenuItem disabled={doc.colorMode === 'indexed'} onClick={() => mode('indexed', true)}>{tr('Indexed with dithering')}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => mode('gray')}>{doc.colorMode === 'gray' && <Check />}{' '}{tr('Grayscale')}</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">Ajustes {mask ? '(na seleção)' : ''}</div>
+          <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">{tr('Adjustments {mask}', { mask: mask ? tr('(in selection)') : '' })}</div>
           {(Object.keys(ADJUST_TITLES) as Kind[]).map((k) => (
             <DropdownMenuItem key={k} onClick={() => quick(k)}>
               {ADJUST_TITLES[k]}{NEEDS_DIALOG.includes(k) ? '…' : ''}
-              {!NEEDS_DIALOG.includes(k) && <span className="ml-auto text-xs text-muted-foreground">cel atual</span>}
+              {!NEEDS_DIALOG.includes(k) && <span className="ml-auto text-xs text-muted-foreground">{tr('current cel')}</span>}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
@@ -124,61 +125,61 @@ function AdjustDialog({ kind, doc, layer, frame, mask, fg, bg, onPreview, onClos
       >
         <DialogHeader>
           <DialogTitle>{ADJUST_TITLES[kind]}</DialogTitle>
-          <DialogDescription>A prévia aparece no canvas. {mask ? 'Só dentro da seleção.' : ''}</DialogDescription>
+          <DialogDescription>{tr('The preview appears on the canvas. {mask}', { mask: mask ? tr('Inside the selection only.') : '' })}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-2 text-sm">
           {a.kind === 'hsv' && (
             <>
-              {slider('Matiz (°)', 'hue', -180, 180, a.hue)}
-              {slider('Saturação', 'sat', -100, 100, a.sat)}
-              {slider('Brilho', 'val', -100, 100, a.val)}
+              {slider(tr('Hue (°)'), 'hue', -180, 180, a.hue)}
+              {slider(tr('Saturation'), 'sat', -100, 100, a.sat)}
+              {slider(tr('Brightness'), 'val', -100, 100, a.val)}
             </>
           )}
           {a.kind === 'brightness' && (
             <>
-              {slider('Brilho', 'brightness', -100, 100, a.brightness)}
-              {slider('Contraste', 'contrast', -100, 100, a.contrast)}
+              {slider(tr('Brightness'), 'brightness', -100, 100, a.brightness)}
+              {slider(tr('Contrast'), 'contrast', -100, 100, a.contrast)}
             </>
           )}
-          {a.kind === 'posterize' && slider('Níveis por canal', 'levels', 2, 16, a.levels)}
+          {a.kind === 'posterize' && slider(tr('Levels per channel'), 'levels', 2, 16, a.levels)}
           {a.kind === 'replace' && (
             <>
-              {colorField('Cor de origem', 'from', a.from)}
-              {colorField('Nova cor', 'to', a.to)}
-              {slider('Tolerância', 'tolerance', 0, 255, a.tolerance)}
+              {colorField(tr('Source color'), 'from', a.from)}
+              {colorField(tr('New color'), 'to', a.to)}
+              {slider(tr('Tolerance'), 'tolerance', 0, 255, a.tolerance)}
             </>
           )}
           {a.kind === 'outline' && (
             <>
-              {colorField('Cor', 'color', a.color)}
+              {colorField(tr('Color'), 'color', a.color)}
               <label className="flex items-center gap-2">
-                <span className="w-[110px] text-muted-foreground">Posição</span>
+                <span className="w-[110px] text-muted-foreground">{tr('Position')}</span>
                 <select className="h-7 rounded border bg-transparent px-1" value={a.place} onChange={(e) => set({ place: e.target.value as 'outside' | 'inside' })}>
-                  <option value="outside">Por fora</option>
-                  <option value="inside">Por dentro</option>
+                  <option value="outside">{tr('Outside')}</option>
+                  <option value="inside">{tr('Inside')}</option>
                 </select>
-                <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={a.diagonal} onChange={(e) => set({ diagonal: e.target.checked })} /> Cantos (8 vizinhos)</label>
+                <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={a.diagonal} onChange={(e) => set({ diagonal: e.target.checked })} />{' '}{tr('Corners (8 neighbors)')}</label>
               </label>
             </>
           )}
           {a.kind === 'shadow' && (
             <>
-              {colorField('Cor', 'color', a.color)}
-              {slider('Deslocamento X', 'dx', -16, 16, a.dx)}
-              {slider('Deslocamento Y', 'dy', -16, 16, a.dy)}
+              {colorField(tr('Color'), 'color', a.color)}
+              {slider(tr('X offset'), 'dx', -16, 16, a.dx)}
+              {slider(tr('Y offset'), 'dy', -16, 16, a.dy)}
             </>
           )}
           {a.kind === 'gradient_map' && (
             <>
               <label className="flex items-center gap-2">
-                <span className="w-[110px] text-muted-foreground">Cores</span>
+                <span className="w-[110px] text-muted-foreground">{tr('Colors')}</span>
                 <select className="h-7 rounded border bg-transparent px-1" value={gmSource} onChange={(e) => {
                   const v = e.target.value as 'fgbg' | 'palette'
                   setGmSource(v)
                   set({ colors: v === 'palette' ? doc.palette.filter((c) => c[3] > 0) : ramp(fg, bg, 8) })
                 }}>
-                  <option value="fgbg">Principal → secundária</option>
-                  <option value="palette" disabled={!doc.palette.length}>Paleta, na ordem (escuro → claro)</option>
+                  <option value="fgbg">{tr('Foreground → background')}</option>
+                  <option value="palette" disabled={!doc.palette.length}>{tr('Palette, in order (dark → light)')}</option>
                 </select>
               </label>
               <div className="flex h-4 overflow-hidden rounded">{a.colors.map((c, i) => <span key={i} className="flex-1" style={{ background: hex(c) }} />)}</div>
@@ -186,22 +187,22 @@ function AdjustDialog({ kind, doc, layer, frame, mask, fg, bg, onPreview, onClos
           )}
           {a.kind === 'fit_palette' && (
             <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={a.dither} onChange={(e) => set({ dither: e.target.checked })} /> Dithering ordenado (Bayer 4×4)
-              <span className="ml-auto text-muted-foreground">{doc.palette.length} cores na paleta</span>
+              <input type="checkbox" checked={a.dither} onChange={(e) => set({ dither: e.target.checked })} />{' '}{tr('Ordered dithering (Bayer 4×4)')}
+              <span className="ml-auto text-muted-foreground">{tr('{count} colors in the palette', { count: doc.palette.length })}</span>
             </label>
           )}
           <label className="mt-1 flex items-center gap-2">
-            <span className="w-[110px] text-muted-foreground">Aplicar em</span>
+            <span className="w-[110px] text-muted-foreground">{tr('Apply to')}</span>
             <select className="h-7 rounded border bg-transparent px-1" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-              <option value="cel">Cel atual</option>
-              <option value="layer">Camada (todos os quadros)</option>
-              <option value="sprite">Sprite inteiro</option>
+              <option value="cel">{tr('Current cel')}</option>
+              <option value="layer">{tr('Layer (all frames)')}</option>
+              <option value="sprite">{tr('Whole sprite')}</option>
             </select>
           </label>
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-          <Button onClick={() => onApply(result)}>Aplicar</Button>
+          <Button variant="ghost" onClick={onClose}>{tr('Cancel')}</Button>
+          <Button onClick={() => onApply(result)}>{tr('Apply')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

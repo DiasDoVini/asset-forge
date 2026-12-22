@@ -141,9 +141,9 @@ def test_print_kit_lists_parts_and_pins(project):
     printed = run_pipeline(project, "3d.print", {"input_asset": "ball", "target_max_dim_mm": 200, "check_walls": False})
     parts = run_pipeline(project, "3d.split", {"input_asset": printed.ref})
     files = run_export(project, parts.ref, "3d.print_kit", {"format": "3mf"})
-    readme = [f for f in files if f.name == "LEIA-ME.txt"][0].read_text(encoding="utf-8")
+    readme = [f for f in files if f.name == "README.txt"][0].read_text(encoding="utf-8")
     assert sum(f.suffix == ".3mf" for f in files) == parts.extra["split"]["parts"] + 1
-    assert "Pinos" in readme and "imprimir" in readme
+    assert "Pins" in readme and "print" in readme
 
 
 def test_derived_assets_record_their_base(project):

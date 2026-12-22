@@ -1,11 +1,11 @@
-"""Pixelizer (CPU, numpy/Pillow puro).
+"""Pixelizer (CPU, pure numpy/Pillow).
 
-Dois modos:
-- "downscale": qualquer imagem → pixel art. Reduz para N pixels de arte (média com alpha
-  pré-multiplicado), binariza alpha, quantiza (k-means / paleta do projeto), contorno opcional.
-- "grid": imagem que já "parece" pixel art (saída de IA, com blocos borrados) → sprite
-  pixel-perfect. Detecta a grade, pega uma cor por célula, remove fundo e quantiza.
-  Portado do Pixel-LLM-Gen (pixelgen/post/pixelize.py).
+Two modes:
+- "downscale": any image → pixel art. Reduces to N art pixels (average with premultiplied
+  alpha), binarizes alpha, quantizes (k-means / project palette), optional outline.
+- "grid": image that already "looks like" pixel art (AI output, with blurred blocks) → pixel-perfect
+  sprite. Detects the grid, takes one color per cell, removes the background and quantizes.
+  Ported from Pixel-LLM-Gen (pixelgen/post/pixelize.py).
 """
 from __future__ import annotations
 
@@ -15,7 +15,9 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-# ---------------------------------------------------------------- paletas
+from forge_core.i18n import tr
+
+# ---------------------------------------------------------------- palettes
 
 
 def hex_to_rgb(colors: list[str]) -> np.ndarray:
@@ -33,7 +35,7 @@ def rgb_to_hex(pal: np.ndarray) -> list[str]:
 
 
 def extract_palette(images: list[Image.Image], colors: int = 16) -> np.ndarray:
-    """Paleta de N cores a partir dos pixels opacos de imagens de referência."""
+    """N-color palette from the opaque pixels of reference images."""
     px = []
     for im in images:
         a = np.asarray(im.convert("RGBA"))
@@ -54,7 +56,7 @@ def _dist(cells: np.ndarray, color: np.ndarray) -> np.ndarray:
 
 def quantize(cells: np.ndarray, opaque: np.ndarray, colors: int = 16, palette: np.ndarray | None = None,
              dither: bool = False) -> np.ndarray:
-    """Reduz as cores das células opacas. Com `palette` (K,3) mapeia para a cor mais próxima."""
+    """Reduces the colors of the opaque cells. With `palette` (K,3) maps to the nearest color."""
     out = cells.copy()
     if not opaque.any():
         return out
@@ -80,12 +82,12 @@ def quantize(cells: np.ndarray, opaque: np.ndarray, colors: int = 16, palette: n
     return out
 
 
-# ---------------------------------------------------------------- máscaras
+# ---------------------------------------------------------------- masks
 
 
 def background_mask(cells: np.ndarray, tight: float = 48.0, loose: float = 110.0) -> np.ndarray:
-    """True = fundo. Cor de fundo = mediana da borda. `tight` vale em qualquer lugar (buracos);
-    `loose` só se conectado à borda (halo/degradê)."""
+    """True = background. Background color = median of the border. `tight` applies anywhere (holes);
+    `loose` only if connected to the border (halo/gradient)."""
     border = np.concatenate([cells[0], cells[-1], cells[:, 0], cells[:, -1]])
     bg = np.median(border, axis=0)
     d = _dist(cells, bg)
@@ -129,7 +131,7 @@ def _components(opaque: np.ndarray) -> list[list[tuple[int, int]]]:
 
 
 def clean_mask(opaque: np.ndarray, min_size: int = 4, min_frac: float = 0.05) -> np.ndarray:
-    """Remove ilhas opacas pequenas (ruído)."""
+    """Removes small opaque islands (noise)."""
     comps = _components(opaque)
     if not comps:
         return opaque
@@ -143,7 +145,7 @@ def clean_mask(opaque: np.ndarray, min_size: int = 4, min_frac: float = 0.05) ->
 
 
 def outline(cells: np.ndarray, opaque: np.ndarray, color: np.ndarray, diagonal: bool = False) -> tuple[np.ndarray, np.ndarray]:
-    """Contorno externo de 1 px (expande o canvas em 1 px de cada lado)."""
+    """1 px outer outline (expands the canvas by 1 px on each side)."""
     h, w = opaque.shape
     c2 = np.zeros((h + 2, w + 2, 3), np.uint8)
     o2 = np.zeros((h + 2, w + 2), bool)
@@ -157,7 +159,7 @@ def outline(cells: np.ndarray, opaque: np.ndarray, color: np.ndarray, diagonal: 
     return c2, grown
 
 
-# ---------------------------------------------------------------- grade (modo "grid")
+# ---------------------------------------------------------------- grid ("grid" mode)
 
 
 @dataclass(frozen=True)
@@ -177,13 +179,13 @@ def _edge_profile(rgb: np.ndarray, axis: int) -> np.ndarray:
 
 
 def _best_period(prof: np.ndarray, sizes: range, keep: float = 0.85) -> tuple[float, float, float]:
-    """(tamanho, offset, fração explicada).
+    """(size, offset, explained fraction).
 
-    Bordas = picos acima do ruído (mediana + 4·MAD), com peso saturado para que contraste
-    alto não domine. Para cada período s, a melhor fase explica uma fração das bordas
-    (tolerância de 1 px para fronteiras borradas). Divisores do período real explicam tudo
-    mas são menores; múltiplos explicam só parte. Escolhe o MAIOR s que explica >= `keep`
-    do máximo observado.
+    Edges = peaks above the noise (median + 4·MAD), with saturated weight so that high
+    contrast does not dominate. For each period s, the best phase explains a fraction of the edges
+    (1 px tolerance for blurred boundaries). Divisors of the real period explain everything
+    but are smaller; multiples explain only part. Picks the LARGEST s that explains >= `keep`
+    of the observed maximum.
     """
     med = np.median(prof)
     mad = np.median(np.abs(prof - med)) * 1.4826
@@ -221,7 +223,7 @@ def detect_grid(img: Image.Image, min_cell: int = 2, max_cell: int = 48) -> Grid
 
 
 def sample_cells(img: Image.Image, grid: Grid, inner: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
-    """(cores, alpha) por célula: mediana do miolo de cada célula."""
+    """(colors, alpha) per cell: median of each cell's core."""
     rgba = np.asarray(img.convert("RGBA"))
     h, w = rgba.shape[:2]
     rows, cols = grid.shape(w, h)
@@ -241,8 +243,8 @@ def sample_cells(img: Image.Image, grid: Grid, inner: float = 0.5) -> tuple[np.n
 
 @dataclass
 class PixelResult:
-    sprite: Image.Image          # resolução de arte (1 px = 1 pixel de jogo)
-    scaled: Image.Image          # ampliado com nearest (para visualização/uso direto)
+    sprite: Image.Image          # art resolution (1 px = 1 game pixel)
+    scaled: Image.Image          # upscaled with nearest (for visualization/direct use)
     colors: int
     grid: Grid | None = None
 
@@ -252,7 +254,7 @@ class PixelResult:
 
 
 def _downscale(img: Image.Image, size: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
-    """Média de área com alpha pré-multiplicado (borda não escurece)."""
+    """Area average with premultiplied alpha (the edge does not darken)."""
     rgba = np.asarray(img.convert("RGBA")).astype(np.float32)
     a = rgba[..., 3:4] / 255.0
     pre = Image.fromarray((rgba[..., :3] * a).astype(np.uint8))
@@ -290,11 +292,11 @@ def pixelize(img: Image.Image, *, mode: str = "downscale", size: int | None = 64
              remove_bg: str | bool = "auto", alpha_threshold: int = 128, min_island: int = 2,
              outline_color: str | None = None, crop: bool = False, scale: int = 1,
              bg_tight: float = 48.0, bg_loose: float = 110.0) -> PixelResult:
-    """Converte uma imagem em pixel art.
+    """Converts an image to pixel art.
 
-    size: maior lado em pixels de arte (modo downscale). cell: px da imagem por pixel de arte
-    (fixa a grade; no modo grid pula a detecção). remove_bg: "auto" = só se a imagem não tiver
-    alpha; True/False força. scale: fator nearest da versão `scaled`.
+    size: longest side in art pixels (downscale mode). cell: image px per art pixel
+    (fixes the grid; in grid mode skips detection). remove_bg: "auto" = only if the image has no
+    alpha; True/False forces it. scale: nearest factor of the `scaled` version.
     """
     grid = None
     if mode == "grid":
@@ -303,7 +305,7 @@ def pixelize(img: Image.Image, *, mode: str = "downscale", size: int | None = 64
     elif mode == "downscale":
         cells, alpha = _downscale(img, _target_size(img.width, img.height, size, cell))
     else:
-        raise ValueError(f"modo desconhecido: {mode}")
+        raise ValueError(tr("unknown mode: {mode}", mode=mode))
 
     opaque = alpha >= alpha_threshold
     use_bg = (not _has_alpha(img)) if remove_bg == "auto" else bool(remove_bg)

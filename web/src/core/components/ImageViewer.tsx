@@ -3,15 +3,16 @@ import { Grid3x3, Minus, Plus, Scan } from 'lucide-react'
 import type { ViewerProps } from '../registry'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { tr } from '@/core/i18n'
 
 export const checker =
   'bg-[length:16px_16px] bg-[linear-gradient(45deg,#2a2a2a_25%,transparent_25%),linear-gradient(-45deg,#2a2a2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#2a2a2a_75%),linear-gradient(-45deg,transparent_75%,#2a2a2a_75%)] bg-[position:0_0,0_8px,8px_-8px,-8px_0] bg-[#1f1f1f]'
 
-/** Visualizador de imagem com zoom, fundo xadrez e modo pixelado automático para sprites. */
+/** Image viewer with zoom, checkerboard background and automatic pixelated mode for sprites. */
 export function ImageViewer({ url, asset }: ViewerProps) {
   const box = useRef<HTMLDivElement>(null)
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null)
-  const [zoom, setZoom] = useState<number | null>(null) // null = ajustar
+  const [zoom, setZoom] = useState<number | null>(null) // null = fit
   const [grid, setGrid] = useState(false)
   const pixel = asset.kind === 'sprite' || (nat !== null && Math.max(nat.w, nat.h) <= 256)
 
@@ -51,17 +52,17 @@ export function ImageViewer({ url, asset }: ViewerProps) {
         </div>
       </div>
       <div className="flex items-center gap-1 border-t px-2 py-1 text-xs text-muted-foreground">
-        {nat && <span>{nat.w}×{nat.h}px</span>}
+        {nat && <span>{tr('{w}×{h}px', { w: nat.w, h: nat.h })}</span>}
         <span className="ml-2">{Math.round(z * 100)}%</span>
         <div className="ml-auto flex items-center gap-1">
           {pixel && (
-            <Button size="icon-xs" variant={grid ? 'secondary' : 'ghost'} onClick={() => setGrid(!grid)} title="Grade de pixels">
+            <Button size="icon-xs" variant={grid ? 'secondary' : 'ghost'} onClick={() => setGrid(!grid)} title={tr('Pixel grid')}>
               <Grid3x3 />
             </Button>
           )}
           <Button size="icon-xs" variant="ghost" onClick={() => setZoom(Math.max(0.1, pixel ? Math.max(1, z - 1) : z / 1.25))}><Minus /></Button>
           <Button size="icon-xs" variant="ghost" onClick={() => setZoom(pixel ? Math.floor(z) + 1 : z * 1.25)}><Plus /></Button>
-          <Button size="icon-xs" variant="ghost" onClick={() => setZoom(null)} title="Ajustar"><Scan /></Button>
+          <Button size="icon-xs" variant="ghost" onClick={() => setZoom(null)} title={tr('Fit')}><Scan /></Button>
         </div>
       </div>
     </div>

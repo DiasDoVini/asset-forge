@@ -1,5 +1,5 @@
-// Árvore de pastas do projeto: navegação, contagens, criar/renomear/remover e destino de
-// arrastar-e-soltar de assets (dataTransfer "application/x-forge-assets" = JSON com slugs).
+// Project folder tree: navigation, counts, create/rename/remove and drop target for
+// drag-and-drop of assets (dataTransfer "application/x-forge-assets" = JSON with slugs).
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Folder, FolderInput, FolderOpen, FolderPlus, Inbox, Layers, Pencil, Trash2 } from 'lucide-react'
@@ -8,10 +8,11 @@ import { api, type FolderInfo } from '../api'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useConfirm } from './ConfirmDialog'
+import { tr } from '@/core/i18n'
 
 export const DRAG_MIME = 'application/x-forge-assets'
 
-/** undefined = todos; '' = sem pasta (raiz); 'A/B' = pasta */
+/** undefined = all; '' = no folder (root); 'A/B' = folder */
 export type FolderSel = string | undefined
 
 export function useFolders(project: string) {
@@ -55,27 +56,27 @@ export function FolderTree({ project, current, onSelect }: { project: string; cu
     qc.invalidateQueries({ queryKey: ['project', project] })
   }
   const create = async (parent = '') => {
-    const name = await askText(parent ? { title: 'Nova subpasta', label: `Dentro de “${parent}”`, placeholder: 'Nome' }
-      : { title: 'Nova pasta', label: 'Nome (use / para subpastas)', placeholder: 'Personagens/Cavaleiro' })
+    const name = await askText(parent ? { title: tr('New subfolder'), label: tr('Inside “{parent}”', { parent }), placeholder: tr('Name') }
+      : { title: tr('New folder'), label: tr('Name (use / for subfolders)'), placeholder: tr('Characters/Knight') })
     if (!name?.trim()) return
     const r = await api.createFolder(project, parent ? `${parent}/${name}` : name)
     refresh()
     onSelect(r.path)
   }
   const rename = async (f: FolderInfo) => {
-    const to = await askText({ title: 'Renomear pasta', label: 'Novo caminho', defaultValue: f.path, confirmLabel: 'Renomear' })
+    const to = await askText({ title: tr('Rename folder'), label: tr('New path'), defaultValue: f.path, confirmLabel: tr('Rename') })
     if (!to?.trim() || to === f.path) return
     try {
       const r = await api.renameFolder(project, f.path, to)
       refresh()
       if (current === f.path || current?.startsWith(f.path + '/')) onSelect(r.path + (current ?? '').slice(f.path.length))
-      toast.success(`Pasta renomeada (${r.moved} assets)`)
+      toast.success(tr('Folder renamed ({moved} assets)', { moved: r.moved }))
     } catch (e) {
       toast.error(String(e))
     }
   }
   const remove = async (f: FolderInfo) => {
-    if (!(await ask({ title: `Remover a pasta “${f.path}”?`, description: `Os ${f.total} assets dela vão para a pasta acima. Nada é apagado.`, confirmLabel: 'Remover', destructive: true }))) return
+    if (!(await ask({ title: tr('Remove the folder “{path}”?', { path: f.path }), description: tr('Its {total} assets move to the parent folder. Nothing is deleted.', { total: f.total }), confirmLabel: tr('Remove'), destructive: true }))) return
     const r = await api.deleteFolder(project, f.path)
     refresh()
     if (current === f.path || current?.startsWith(f.path + '/')) onSelect(r.moved_to || '')
@@ -108,7 +109,7 @@ export function FolderTree({ project, current, onSelect }: { project: string; cu
         {...(extra?.drop !== undefined ? dropProps(extra.drop) : {})}
       >
         {extra?.f && hasChildren(extra.f.path) ? (
-          <button className="shrink-0 text-muted-foreground" aria-label={collapsed.has(extra.f.path) ? 'Expandir' : 'Recolher'} aria-expanded={!collapsed.has(extra.f.path)} onClick={() => setCollapsed((s) => {
+          <button className="shrink-0 text-muted-foreground" aria-label={collapsed.has(extra.f.path) ? tr('Expand') : tr('Collapse')} aria-expanded={!collapsed.has(extra.f.path)} onClick={() => setCollapsed((s) => {
             const n = new Set(s)
             if (n.has(extra.f!.path)) n.delete(extra.f!.path)
             else n.add(extra.f!.path)
@@ -123,9 +124,9 @@ export function FolderTree({ project, current, onSelect }: { project: string; cu
         </button>
         {extra?.f && (
           <span className="hidden shrink-0 items-center group-focus-within:flex group-hover:flex">
-            <button className="rounded p-0.5 hover:bg-background" title="Nova subpasta" aria-label={`Nova subpasta em ${label}`} onClick={() => create(extra.f!.path)}><FolderPlus className="size-3.5" /></button>
-            <button className="rounded p-0.5 hover:bg-background" title="Renomear/mover" aria-label={`Renomear ${label}`} onClick={() => rename(extra.f!)}><Pencil className="size-3.5" /></button>
-            <button className="rounded p-0.5 hover:bg-background" title="Remover pasta" aria-label={`Remover a pasta ${label}`} onClick={() => remove(extra.f!)}><Trash2 className="size-3.5" /></button>
+            <button className="rounded p-0.5 hover:bg-background" title={tr('New subfolder')} aria-label={tr('New subfolder in {label}', { label })} onClick={() => create(extra.f!.path)}><FolderPlus className="size-3.5" /></button>
+            <button className="rounded p-0.5 hover:bg-background" title={tr('Rename/move')} aria-label={tr('Rename {label}', { label })} onClick={() => rename(extra.f!)}><Pencil className="size-3.5" /></button>
+            <button className="rounded p-0.5 hover:bg-background" title={tr('Remove folder')} aria-label={tr('Remove the folder {label}', { label })} onClick={() => remove(extra.f!)}><Trash2 className="size-3.5" /></button>
           </span>
         )}
         {count !== undefined && <span className="shrink-0 text-xs tabular-nums text-muted-foreground group-focus-within:hidden group-hover:hidden">{count}</span>}
@@ -136,18 +137,18 @@ export function FolderTree({ project, current, onSelect }: { project: string; cu
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-2 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-        Pastas
-        <Button size="icon-xs" variant="ghost" onClick={() => create('')} title="Nova pasta" aria-label="Nova pasta"><FolderPlus /></Button>
+        {tr('Folders')}
+        <Button size="icon-xs" variant="ghost" onClick={() => create('')} title={tr('New folder')} aria-label={tr('New folder')}><FolderPlus /></Button>
       </div>
       <div className="min-h-0 flex-1 space-y-0.5 overflow-auto px-1">
-        {item('all', 'Todos os assets', undefined, folders.data?.total, { icon: <Layers className="size-4 shrink-0 text-muted-foreground" /> })}
-        {item('root', 'Sem pasta', '', folders.data?.root_count, { icon: <Inbox className="size-4 shrink-0 text-muted-foreground" />, drop: '' })}
+        {item('all', tr('All assets'), undefined, folders.data?.total, { icon: <Layers className="size-4 shrink-0 text-muted-foreground" /> })}
+        {item('root', tr('No folder'), '', folders.data?.root_count, { icon: <Inbox className="size-4 shrink-0 text-muted-foreground" />, drop: '' })}
         <div className="my-1 border-t" />
         {visible.map((f) => item(f.path, f.name, f.path, f.total, { depth: f.depth, f, drop: f.path }))}
         {list.length === 0 && (
           <p className="px-2 py-2 text-xs text-muted-foreground">
             <FolderInput className="mb-1 size-4" />
-            Crie pastas (ex.: <i>Personagens/Cavaleiro</i>) e arraste assets para elas. Animações e vistas herdam a pasta do sprite.
+            {tr('Create folders (e.g.')}{' '}<i>{tr('Characters/Knight')}</i>{tr(') and drag assets into them. Animations and views inherit the sprite\'s folder.')}
           </p>
         )}
       </div>

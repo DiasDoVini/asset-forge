@@ -1,4 +1,4 @@
-// Peças de exibição do editor: menu Exibir, réguas com guias, painel da imagem de referência e prévia flutuante.
+// Editor view pieces: View menu, rulers with guides, reference image panel and floating preview.
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Minus, Pause, Play, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '@/components/ui/input'
 import { playSequence, renderFrame, type Grid, type SpriteDoc } from './doc'
 import type { Guides, Reference, Tiled, ViewState } from './viewState'
+import { tr } from '@/core/i18n'
 
 const Label = ({ children }: { children: React.ReactNode }) => <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">{children}</div>
 
@@ -18,27 +19,27 @@ export function ViewMenu({ view, setView, doc, setGrid }: {
   setGrid: (g: Grid) => void
 }) {
   const [gridDlg, setGridDlg] = useState(false)
-  const tiled: [Tiled, string][] = [['none', 'Desligado'], ['x', 'Horizontal'], ['y', 'Vertical'], ['both', 'Nos dois eixos']]
+  const tiled: [Tiled, string][] = [['none', tr('Off')], ['x', 'Horizontal'], ['y', 'Vertical'], ['both', tr('Both axes')]]
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button size="sm" variant="ghost">Exibir <ChevronDown /></Button>} />
+        <DropdownMenuTrigger render={<Button size="sm" variant="ghost">{tr('Display')}{' '}<ChevronDown /></Button>} />
         <DropdownMenuContent align="start" className="w-60">
-          <Label>Modo tiled (repetição)</Label>
+          <Label>{tr('Tiled mode (repeat)')}</Label>
           {tiled.map(([k, t]) => (
             <DropdownMenuItem key={k} onClick={() => setView('tiled', k)}>{view.tiled === k && <Check />} {t}</DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
-          <Label>Grade ({doc.grid.w}×{doc.grid.h})</Label>
-          <DropdownMenuItem onClick={() => setView('showGrid', !view.showGrid)}>{view.showGrid && <Check />} Mostrar grade</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setView('snap', !view.snap)}>{view.snap && <Check />} Encaixar na grade</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setGridDlg(true)}>Configurar grade…</DropdownMenuItem>
+          <Label>{tr('Grid ({w}×{h})', { w: doc.grid.w, h: doc.grid.h })}</Label>
+          <DropdownMenuItem onClick={() => setView('showGrid', !view.showGrid)}>{view.showGrid && <Check />}{' '}{tr('Show grid')}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setView('snap', !view.snap)}>{view.snap && <Check />}{' '}{tr('Snap to grid')}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setGridDlg(true)}>{tr('Grid settings…')}</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => setView('rulers', !view.rulers)}>{view.rulers && <Check />} Réguas e guias</DropdownMenuItem>
-          <DropdownMenuItem disabled={!view.guides.x.length && !view.guides.y.length} onClick={() => setView('guides', { x: [], y: [] })}>Remover todas as guias</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setView('rulers', !view.rulers)}>{view.rulers && <Check />}{' '}{tr('Rulers and guides')}</DropdownMenuItem>
+          <DropdownMenuItem disabled={!view.guides.x.length && !view.guides.y.length} onClick={() => setView('guides', { x: [], y: [] })}>{tr('Remove all guides')}</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => setView('refPanel', !view.refPanel)}>{view.refPanel && <Check />} Imagem de referência…</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setView('preview', { ...view.preview, open: !view.preview.open })}>{view.preview.open && <Check />} Prévia flutuante</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setView('refPanel', !view.refPanel)}>{view.refPanel && <Check />}{' '}{tr('Reference image…')}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setView('preview', { ...view.preview, open: !view.preview.open })}>{view.preview.open && <Check />}{' '}{tr('Floating preview')}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {gridDlg && <GridDialog grid={doc.grid} onClose={() => setGridDlg(false)} onApply={(g) => { setGrid(g); setView('showGrid', true); setGridDlg(false) }} />}
@@ -53,25 +54,25 @@ function GridDialog({ grid, onClose, onApply }: { grid: Grid; onClose: () => voi
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-xs">
         <DialogHeader>
-          <DialogTitle>Grade do sprite</DialogTitle>
-          <DialogDescription>Salva no .aseprite. Também define o tamanho padrão dos tiles.</DialogDescription>
+          <DialogTitle>{tr('Sprite grid')}</DialogTitle>
+          <DialogDescription>{tr('Saved in the .aseprite. It also sets the default tile size.')}</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-2 text-sm">
-          <label className="grid gap-1">Largura<Input type="number" min={1} value={g.w} onChange={(e) => setG({ ...g, w: n(e.target.value, 1) })} /></label>
-          <label className="grid gap-1">Altura<Input type="number" min={1} value={g.h} onChange={(e) => setG({ ...g, h: n(e.target.value, 1) })} /></label>
-          <label className="grid gap-1">Deslocamento X<Input type="number" value={g.x} onChange={(e) => setG({ ...g, x: Math.round(Number(e.target.value) || 0) })} /></label>
-          <label className="grid gap-1">Deslocamento Y<Input type="number" value={g.y} onChange={(e) => setG({ ...g, y: Math.round(Number(e.target.value) || 0) })} /></label>
+          <label className="grid gap-1">{tr('Width')}<Input type="number" min={1} value={g.w} onChange={(e) => setG({ ...g, w: n(e.target.value, 1) })} /></label>
+          <label className="grid gap-1">{tr('Height')}<Input type="number" min={1} value={g.h} onChange={(e) => setG({ ...g, h: n(e.target.value, 1) })} /></label>
+          <label className="grid gap-1">{tr('Offset X')}<Input type="number" value={g.x} onChange={(e) => setG({ ...g, x: Math.round(Number(e.target.value) || 0) })} /></label>
+          <label className="grid gap-1">{tr('Offset Y')}<Input type="number" value={g.y} onChange={(e) => setG({ ...g, y: Math.round(Number(e.target.value) || 0) })} /></label>
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-          <Button onClick={() => onApply(g)}>Aplicar</Button>
+          <Button variant="ghost" onClick={onClose}>{tr('Cancel')}</Button>
+          <Button onClick={() => onApply(g)}>{tr('Apply')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   )
 }
 
-/** Réguas no topo e à esquerda: arraste para criar uma guia; arraste uma guia de volta para a régua para apagar. */
+/** Rulers at the top and left: drag to create a guide; drag a guide back onto the ruler to delete it. */
 export function Rulers({ z, ox, oy, w, h, guides, setGuides }: {
   z: number; ox: number; oy: number; w: number; h: number; guides: Guides; setGuides: (g: Guides) => void
 }) {
@@ -147,14 +148,14 @@ export function Rulers({ z, ox, oy, w, h, guides, setGuides }: {
     const across = drag.axis === 'x' ? e.clientY - host.top : e.clientX - host.left
     const list = [...guides[drag.axis]]
     if (drag.index >= 0) list.splice(drag.index, 1)
-    if (across > R && drag.pos >= 0 && drag.pos <= (drag.axis === 'x' ? w : h)) list.push(drag.pos) // soltou no canvas: fica
+    if (across > R && drag.pos >= 0 && drag.pos <= (drag.axis === 'x' ? w : h)) list.push(drag.pos) // dropped on the canvas: it stays
     setGuides({ ...guides, [drag.axis]: list })
     setDrag(null)
   }
   return (
     <>
-      <canvas ref={top} className="absolute top-0 right-0 left-4 z-10 h-4 cursor-s-resize" onPointerDown={begin('x')} onPointerMove={move} onPointerUp={end} title="Arraste para criar uma guia vertical" />
-      <canvas ref={left} className="absolute top-4 bottom-0 left-0 z-10 w-4 cursor-e-resize" onPointerDown={begin('y')} onPointerMove={move} onPointerUp={end} title="Arraste para criar uma guia horizontal" />
+      <canvas ref={top} className="absolute top-0 right-0 left-4 z-10 h-4 cursor-s-resize" onPointerDown={begin('x')} onPointerMove={move} onPointerUp={end} title={tr('Drag to create a vertical guide')} />
+      <canvas ref={left} className="absolute top-4 bottom-0 left-0 z-10 w-4 cursor-e-resize" onPointerDown={begin('y')} onPointerMove={move} onPointerUp={end} title={tr('Drag to create a horizontal guide')} />
       <div className="absolute top-0 left-0 z-10 size-4 bg-[#262626]" />
       {drag && (
         <div
@@ -168,7 +169,7 @@ export function Rulers({ z, ox, oy, w, h, guides, setGuides }: {
   )
 }
 
-/** Painel da imagem de referência (não entra no sprite). */
+/** Reference image panel (does not go into the sprite). */
 export function ReferencePanel({ refImg, setRef, onClose, projectImages }: {
   refImg: Reference | null
   setRef: (r: Reference | null) => void
@@ -186,7 +187,7 @@ export function ReferencePanel({ refImg, setRef, onClose, projectImages }: {
       const rd = new FileReader()
       rd.onload = () => {
         if (typeof rd.result === 'string') load(rd.result, f.name)
-        if (f.size > 3_000_000) toast.info('Imagem grande: ela vale nesta sessão, mas pode não ser lembrada depois')
+        if (f.size > 3_000_000) toast.info(tr('Large image: it applies in this session, but may not be remembered later'))
       }
       rd.readAsDataURL(f)
     }
@@ -196,21 +197,21 @@ export function ReferencePanel({ refImg, setRef, onClose, projectImages }: {
   return (
     <div className="absolute top-2 left-2 z-20 w-64 space-y-2 rounded-md border bg-popover p-2 text-xs shadow-lg">
       <div className="flex items-center">
-        <span className="font-medium">Imagem de referência</span>
+        <span className="font-medium">{tr('Reference image')}</span>
         <Button size="icon-xs" variant="ghost" className="ml-auto" onClick={onClose}><X /></Button>
       </div>
       <div className="flex flex-wrap gap-1">
-        <Button size="xs" variant="outline" onClick={pick}>Abrir arquivo…</Button>
+        <Button size="xs" variant="outline" onClick={pick}>{tr('Open file…')}</Button>
         {projectImages.length > 0 && (
           <select className="h-6 max-w-36 rounded border bg-transparent px-1" value="" onChange={(e) => {
             const im = projectImages.find((p) => p.url === e.target.value)
             if (im) load(im.url, im.name)
           }}>
-            <option value="">Asset do projeto…</option>
+            <option value="">{tr('Project asset…')}</option>
             {projectImages.map((p) => <option key={p.url} value={p.url}>{p.name}</option>)}
           </select>
         )}
-        {refImg && <Button size="xs" variant="ghost" className="text-destructive" onClick={() => setRef(null)}>Remover</Button>}
+        {refImg && <Button size="xs" variant="ghost" className="text-destructive" onClick={() => setRef(null)}>{tr('Remove')}</Button>}
       </div>
       {refImg && (
         <>
@@ -218,23 +219,23 @@ export function ReferencePanel({ refImg, setRef, onClose, projectImages }: {
           <div className="grid grid-cols-2 gap-1.5">
             <label className="grid gap-0.5 text-muted-foreground">X<Input type="number" className="h-6 px-1 text-xs" value={refImg.x} onChange={(e) => num('x', e.target.value)} /></label>
             <label className="grid gap-0.5 text-muted-foreground">Y<Input type="number" className="h-6 px-1 text-xs" value={refImg.y} onChange={(e) => num('y', e.target.value)} /></label>
-            <label className="grid gap-0.5 text-muted-foreground">Escala<Input type="number" step={0.05} min={0.05} className="h-6 px-1 text-xs" value={refImg.scale} onChange={(e) => num('scale', e.target.value)} /></label>
-            <label className="grid gap-0.5 text-muted-foreground">Opacidade
+            <label className="grid gap-0.5 text-muted-foreground">{tr('Scale')}<Input type="number" step={0.05} min={0.05} className="h-6 px-1 text-xs" value={refImg.scale} onChange={(e) => num('scale', e.target.value)} /></label>
+            <label className="grid gap-0.5 text-muted-foreground">{tr('Opacity')}
               <input type="range" min={0.05} max={1} step={0.05} value={refImg.opacity} onChange={(e) => num('opacity', e.target.value)} />
             </label>
           </div>
           <div className="flex gap-3">
-            <label className="flex items-center gap-1"><input type="checkbox" checked={refImg.visible} onChange={(e) => setRef({ ...refImg, visible: e.target.checked })} /> Visível</label>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={refImg.above} onChange={(e) => setRef({ ...refImg, above: e.target.checked })} /> Por cima do sprite</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={refImg.visible} onChange={(e) => setRef({ ...refImg, visible: e.target.checked })} />{' '}{tr('Visible')}</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={refImg.above} onChange={(e) => setRef({ ...refImg, above: e.target.checked })} />{' '}{tr('On top of the sprite')}</label>
           </div>
-          <p className="text-[11px] text-muted-foreground">Alt+arrastar no canvas move a referência.</p>
+          <p className="text-[11px] text-muted-foreground">{tr('Alt+drag on the canvas moves the reference.')}</p>
         </>
       )}
     </div>
   )
 }
 
-/** Prévia flutuante: o quadro atual (ou a animação tocando) em zoom próprio, arrastável. */
+/** Floating preview: the current frame (or the playing animation) at its own zoom, draggable. */
 export function PreviewWindow({ doc, frame, tiled, state, setState, loopTag }: {
   doc: SpriteDoc; frame: number; tiled: Tiled
   state: ViewState['preview']; setState: (p: ViewState['preview']) => void
@@ -282,7 +283,7 @@ export function PreviewWindow({ doc, frame, tiled, state, setState, loopTag }: {
         onPointerMove={(e) => drag.current && setState({ ...state, x: Math.max(0, drag.current.px + e.clientX - drag.current.x), y: Math.max(0, drag.current.py + e.clientY - drag.current.y) })}
         onPointerUp={() => (drag.current = null)}
       >
-        <span className="mr-auto font-medium">Prévia</span>
+        <span className="mr-auto font-medium">{tr('Preview')}</span>
         <Button size="icon-xs" variant="ghost" onClick={() => setState({ ...state, playing: !state.playing })}>{state.playing ? <Pause /> : <Play />}</Button>
         <Button size="icon-xs" variant="ghost" onClick={() => setState({ ...state, zoom: Math.max(1, state.zoom - 1) })}><Minus /></Button>
         <span className="w-6 text-center tabular-nums">{state.zoom}×</span>

@@ -194,8 +194,8 @@ class TextureAIParams(PipelineParams):
     source_view: tuple[float, float] | None = Field(None, description=(
         "project method: camera [yaw, pitch] in degrees of the source image, when the automatic fit picks a wrong one"))
     local_align: bool = Field(True, description=(
-        "project method: after the global camera fit, shift the image band by band (head, torso, legs) onto the "
-        "mesh silhouette - fixes local offsets from perspective/pose differences"))
+        "project method: after the global camera fit, shift the image band by band (head, torso, legs) onto the mesh "
+        "silhouette - fixes local offsets from perspective/pose differences"))
     use_asset_views: bool = Field(True, description=(
         "also use the side views the mesh was generated from (multi-view 3d.image_to_3d keeps them as view_*.png)"))
 

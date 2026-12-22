@@ -1,5 +1,5 @@
-// AI Assistant de um job com falha: chama o diagnóstico (provedor/modelo das Opções, trocável aqui), mostra causa e
-// passos e aplica a correção sugerida (repetir com parâmetros, instalar, subir/reiniciar instância).
+// AI Assistant for a failed job: calls the diagnosis (provider/model from Options, switchable here), shows cause and
+// steps and applies the suggested fix (retry with parameters, install, start/restart instance).
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -11,13 +11,20 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ModelPicker, type ModelChoice } from './ModelPicker'
 import { pipelineTitle } from '../i18n/pipelines'
+import { tr } from '@/core/i18n'
+
+// the Portuguese values come from diagnoses saved before the internationalization
+const CONFIDENCE: Record<string, string> = {
+  high: tr('high confidence'), medium: tr('medium confidence'), low: tr('low confidence'),
+  alta: tr('high confidence'), 'média': tr('medium confidence'), baixa: tr('low confidence'),
+}
 
 export function DiagnoseButton({ job }: { job: Job }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button size="xs" variant="outline" onClick={() => setOpen(true)} title="Pedir à IA a causa e uma correção">
-        <Bot /> Diagnosticar com IA
+      <Button size="xs" variant="outline" onClick={() => setOpen(true)} title={tr('Ask the AI for the cause and a fix')}>
+        <Bot />{' '}{tr('Diagnose with AI')}
       </Button>
       {open && <DiagnoseDialog job={job} onClose={() => setOpen(false)} />}
     </>
@@ -52,7 +59,7 @@ function DiagnoseDialog({ job, onClose }: { job: Job; onClose: () => void }) {
     try {
       if (f.kind === 'retry' || f.kind === 'retry_with_params') {
         const n = await api.retryJob(job.id, { params: f.kind === 'retry_with_params' ? f.params : undefined })
-        toast.success('Job reenviado', { description: n.id })
+        toast.success(tr('Job sent again'), { description: n.id })
         qc.invalidateQueries({ queryKey: ['jobs'] })
         onClose()
       } else if (f.kind === 'install') {
@@ -60,7 +67,7 @@ function DiagnoseDialog({ job, onClose }: { job: Job; onClose: () => void }) {
         onClose()
       } else if (f.kind === 'start_instance' || f.kind === 'restart_instance') {
         await api.comfyAction(f.instance || 'desktop', f.kind === 'start_instance' ? 'start' : 'restart')
-        toast.success(`${f.instance}: ${f.kind === 'start_instance' ? 'iniciando' : 'reiniciando'}`, { description: 'Repita o job quando ela estiver online.' })
+        toast.success(`${f.instance}: ${f.kind === 'start_instance' ? tr('starting') : tr('restarting')}`, { description: tr('Retry the job when it is online.') })
         nav('/options?tab=comfy')
         onClose()
       }
@@ -73,19 +80,19 @@ function DiagnoseDialog({ job, onClose }: { job: Job; onClose: () => void }) {
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Bot className="size-4" /> AI Assistant</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Bot className="size-4" />{' '}{tr('AI Assistant')}</DialogTitle>
           <DialogDescription>
-            {pipelineTitle(job.request.pipeline)} · {job.request.project} · job {job.id}
+            {tr('{pipelineTitle} · {project} · job {id}', { pipelineTitle: pipelineTitle(job.request.pipeline), project: job.request.project, id: job.id })}
           </DialogDescription>
         </DialogHeader>
         {job.error && <pre className="max-h-32 overflow-auto rounded bg-muted/50 p-2 text-xs whitespace-pre-wrap text-red-300">{job.error}</pre>}
         <div className="flex flex-wrap items-center gap-2">
           <ModelPicker info={info.data} value={cur} onChange={setChoice} size="sm" />
           <Button size="sm" className="ml-auto" onClick={run} disabled={busy}>
-            {busy ? <Loader2 className="animate-spin" /> : <Wand2 />} {res ? 'Diagnosticar de novo' : 'Diagnosticar'}
+            {busy ? <Loader2 className="animate-spin" /> : <Wand2 />} {res ? tr('Diagnose again') : tr('Diagnose')}
           </Button>
         </div>
-        {busy && <p className="text-sm text-muted-foreground">Juntando o log, o workflow e o estado das instâncias e perguntando ao modelo…</p>}
+        {busy && <p className="text-sm text-muted-foreground">{tr('Gathering the log, the workflow and the instance state and asking the model…')}</p>}
         {err && <p className="text-sm text-destructive">{err}</p>}
         {res && (
           <div className="space-y-3 text-sm">
@@ -99,14 +106,14 @@ function DiagnoseDialog({ job, onClose }: { job: Job; onClose: () => void }) {
             <div className="flex flex-wrap items-center gap-2 border-t pt-3">
               {res.fix.kind !== 'none' && (
                 <Button onClick={() => apply(res)}>
-                  <Wand2 /> {res.fix.label || 'Aplicar correção'}
+                  <Wand2 /> {res.fix.label || tr('Apply fix')}
                 </Button>
               )}
               {res.fix.kind === 'retry_with_params' && res.fix.params && (
                 <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{JSON.stringify(res.fix.params)}</code>
               )}
               <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary">confiança {res.confidence}</Badge>
+                <Badge variant="secondary">{CONFIDENCE[res.confidence] ?? res.confidence}</Badge>
                 {res.model} · {res.seconds}s
               </span>
             </div>

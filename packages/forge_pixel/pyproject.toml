@@ -1,7 +1,7 @@
 [project]
 name = "forge-pixel"
 version = "0.1.0"
-description = "Asset Forge Pixel: estúdio de pixel art determinístico (canvas/pivô/área segura exatos, paleta travada, contorno automático e validadores)"
+description = "Asset Forge Pixel: deterministic pixel art studio (exact canvas/pivot/safe area, locked palette, automatic outline and validators)"
 requires-python = ">=3.12"
 dependencies = ["forge-core", "numpy>=2.0", "pillow>=10"]
 

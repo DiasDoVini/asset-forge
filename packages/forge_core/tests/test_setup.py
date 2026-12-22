@@ -11,7 +11,7 @@ from forge_core.setup_tasks import TaskManager
 
 
 class _RangeHandler(http.server.SimpleHTTPRequestHandler):
-    """Serve arquivos com suporte a Range (para testar a retomada)."""
+    """Serves files with Range support (to test resuming)."""
 
     def log_message(self, *a):
         pass
@@ -66,14 +66,14 @@ def test_download_resumes_from_part(tmp_path, server):
     url, payload = server
     dest = tmp_path / "models" / "vae" / "model.bin"
     dest.parent.mkdir(parents=True)
-    (dest.parent / "model.bin.part").write_bytes(payload[:300_000])     # download interrompido
+    (dest.parent / "model.bin.part").write_bytes(payload[:300_000])     # interrupted download
     tm = TaskManager()
     t = _wait(tm.download_files("x", "X", [(url, dest)]))
     assert t.status == "done", list(t.log)
     assert dest.read_bytes() == payload and not (dest.parent / "model.bin.part").exists()
     assert t.total == len(payload) and t.done == len(payload)
-    # de novo: nada a baixar
-    assert "nada a baixar" in _wait(tm.download_files("x", "X", [(url, dest)])).message
+    # again: nothing to download
+    assert "nothing to download" in _wait(tm.download_files("x", "X", [(url, dest)])).message
 
 
 def test_catalog_states_and_mismatch_resume(tmp_path, server, monkeypatch):
@@ -81,7 +81,7 @@ def test_catalog_states_and_mismatch_resume(tmp_path, server, monkeypatch):
     monkeypatch.setenv("FORGE_MODELS_DIR", str(tmp_path / "models"))
     f_ok = setup_catalog.ModelFile("vae", "ok.bin", url, len(payload))
     f_cut = setup_catalog.ModelFile("diffusion_models", "cut.bin", url, len(payload))
-    item = setup_catalog.Item("t", "models", "Teste", "", files=[f_ok, f_cut])
+    item = setup_catalog.Item("t", "models", "Test", "", files=[f_ok, f_cut])
     monkeypatch.setattr(setup_catalog, "ITEMS", [item])
     monkeypatch.setattr(setup_catalog, "_llm_items", lambda: [])
     root = setup_catalog.models_dir()
@@ -89,7 +89,7 @@ def test_catalog_states_and_mismatch_resume(tmp_path, server, monkeypatch):
     (root / "vae").mkdir(parents=True)
     (root / "vae" / "ok.bin").write_bytes(payload)
     (root / "diffusion_models").mkdir()
-    (root / "diffusion_models" / "cut.bin").write_bytes(payload[:1000])   # truncado, sem .part
+    (root / "diffusion_models" / "cut.bin").write_bytes(payload[:1000])   # truncated, no .part
     st = setup_catalog.overview()["items"][0]
     assert st["state"] == "partial" and "cut.bin" in st["detail"]
     assert [f["state"] for f in st["files"]] == ["ok", "mismatch"]
@@ -128,17 +128,17 @@ def test_local_llm_choice(tmp_path, monkeypatch):
     monkeypatch.delenv("FORGE_LOCAL_LLM", raising=False)
     try:
         monkeypatch.setattr(local_llm, "models", lambda: ["llama3:8b", "huihui_ai/qwen3-abliterated:8b", "qwen3.8:27b"])
-        assert local_llm.pick_model() == "qwen3.8:27b"                       # catálogo: Qwen3.8 primeiro
+        assert local_llm.pick_model() == "qwen3.8:27b"                       # catalog: Qwen3.8 first
         assert local_llm.pick_model(nsfw=True) == "huihui_ai/qwen3-abliterated:8b"
-        user_settings.update("local_llm", model="llama3:8b")                # escolhido nas Opções
+        user_settings.update("local_llm", model="llama3:8b")                # chosen in Options
         assert local_llm.pick_model() == "llama3:8b" and local_llm.pick_model(nsfw=True) == "llama3:8b"
         assert (tmp_path / "settings.json").exists()
-        user_settings.update("local_llm", model="nao-baixado:1b")
-        with pytest.raises(local_llm.LocalLLMError, match="não está baixado"):
+        user_settings.update("local_llm", model="not-downloaded:1b")
+        with pytest.raises(local_llm.LocalLLMError, match="not downloaded"):
             local_llm.pick_model()
         user_settings.update("local_llm", model=None)
         assert user_settings.get("local_llm", "model") is None
-        monkeypatch.setattr(local_llm, "models", lambda: ["qwen3.8"])          # sem tag = :latest
+        monkeypatch.setattr(local_llm, "models", lambda: ["qwen3.8"])          # no tag = :latest
         assert local_llm.pick_model() == "qwen3.8"
     finally:
         get_settings.cache_clear()
@@ -152,7 +152,7 @@ def test_setup_routes(tmp_path, server, monkeypatch):
 
     url, payload = server
     monkeypatch.setenv("FORGE_MODELS_DIR", str(tmp_path / "models"))
-    monkeypatch.setattr(setup_catalog, "ITEMS", [setup_catalog.Item("t", "models", "Teste", "", files=[
+    monkeypatch.setattr(setup_catalog, "ITEMS", [setup_catalog.Item("t", "models", "Test", "", files=[
         setup_catalog.ModelFile("vae", "a.bin", url, len(payload))])])
     monkeypatch.setattr(setup_catalog, "_llm_items", lambda: [])
     app = FastAPI()
@@ -165,5 +165,5 @@ def test_setup_routes(tmp_path, server, monkeypatch):
         time.sleep(0.05)
     assert c.get(f"/api/setup/tasks/{tid}").json()["status"] == "done"
     assert c.get("/api/setup").json()["items"][0]["state"] == "ok"
-    assert c.post("/api/setup/items/nada/install").status_code == 404
+    assert c.post("/api/setup/items/nothing/install").status_code == 404
     assert c.delete("/api/setup/tasks").json()["cleared"] == 1

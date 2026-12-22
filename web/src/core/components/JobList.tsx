@@ -10,6 +10,7 @@ import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 import { DiagnoseButton } from './DiagnoseDialog'
 import { pipelineTitle } from '../i18n/pipelines'
+import { language, tr } from '@/core/i18n'
 
 const ICON = {
   queued: <Clock className="size-4 text-muted-foreground" />,
@@ -35,8 +36,8 @@ export function JobList({ project, compact, limit, filter = 'all' }: { project?:
   if (filter === 'done') list = list.filter((j) => j.status === 'done')
   if (filter === 'active') list = list.filter((j) => j.status === 'running' || j.status === 'queued')
   if (limit) list = list.slice(0, limit)
-  if (jobs.isLoading) return <p className="px-1 text-sm text-muted-foreground">Carregando…</p>
-  if (!list.length) return <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">{filter === 'failed' ? 'Nenhuma falha.' : filter === 'active' ? 'Nada rodando agora.' : 'Nenhum job ainda.'}</p>
+  if (jobs.isLoading) return <p className="px-1 text-sm text-muted-foreground">{tr('Loading…')}</p>
+  if (!list.length) return <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">{filter === 'failed' ? tr('No failures.') : filter === 'active' ? tr('Nothing running right now.') : tr('No jobs yet.')}</p>
 
   return (
     <div className="space-y-2">
@@ -56,7 +57,7 @@ function JobCard({ job: j, compact, showProject }: { job: Job; compact?: boolean
   const retry = async (newSeed = false) => {
     try {
       const n = await api.retryJob(j.id, { new_seed: newSeed })
-      toast.success(newSeed ? 'Variação na fila' : 'Repetindo job', { description: `${n.request.pipeline} · ${n.id}` })
+      toast.success(newSeed ? tr('Variation queued') : tr('Retrying job'), { description: `${n.request.pipeline} · ${n.id}` })
       qc.invalidateQueries({ queryKey: ['jobs'] })
     } catch (e) {
       toast.error(String(e))
@@ -71,16 +72,16 @@ function JobCard({ job: j, compact, showProject }: { job: Job; compact?: boolean
     <div className={cn('rounded-lg border p-2.5 text-sm', j.status === 'error' && 'border-destructive/40')}>
       <div className="flex items-center gap-2">
         {ICON[j.status]}
-        <button className="flex min-w-0 items-center gap-1 font-medium" onClick={() => setOpen(!open)} title="Detalhes" aria-expanded={open}>
+        <button className="flex min-w-0 items-center gap-1 font-medium" onClick={() => setOpen(!open)} title={tr('Details')} aria-expanded={open}>
           {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
           <span className="truncate" title={j.request.pipeline}>{pipelineTitle(j.request.pipeline)}</span>
         </button>
         {showProject && <span className="truncate text-xs text-muted-foreground">{j.request.project}</span>}
         {j.source && j.source !== 'server' && <Badge variant="outline" className="px-1 py-0 text-xs">{j.source}</Badge>}
-        {j.retry_of && <Badge variant="outline" className="px-1 py-0 text-xs" title={`repetição de ${j.retry_of}`}>repetição</Badge>}
-        <span className="ml-auto shrink-0 text-xs text-muted-foreground">{new Date(j.created).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
+        {j.retry_of && <Badge variant="outline" className="px-1 py-0 text-xs" title={tr('retry of {retry_of}', { retry_of: j.retry_of })}>{tr('retry')}</Badge>}
+        <span className="ml-auto shrink-0 text-xs text-muted-foreground">{new Date(j.created).toLocaleString(language(), { dateStyle: 'short', timeStyle: 'short' })}</span>
         {active && (
-          <Button size="icon-xs" variant="ghost" title="Cancelar" aria-label="Cancelar job" onClick={() => api.cancelJob(j.id)}>
+          <Button size="icon-xs" variant="ghost" title={tr('Cancel')} aria-label={tr('Cancel job')} onClick={() => api.cancelJob(j.id)}>
             <Square />
           </Button>
         )}
@@ -103,16 +104,16 @@ function JobCard({ job: j, compact, showProject }: { job: Job; compact?: boolean
       {!active && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1">
           {failed && (
-            <Button size="xs" variant="secondary" onClick={() => retry(false)} title="Mesmos parâmetros"><RotateCcw /> Tentar de novo</Button>
+            <Button size="xs" variant="secondary" onClick={() => retry(false)} title={tr('Same parameters')}><RotateCcw />{' '}{tr('Try again')}</Button>
           )}
           {j.status === 'error' && <DiagnoseButton job={j} />}
           {j.status === 'done' && (
-            <Button size="xs" variant="ghost" onClick={() => retry(true)} title="Mesmos parâmetros, seed nova"><Dices /> Variação</Button>
+            <Button size="xs" variant="ghost" onClick={() => retry(true)} title={tr('Same parameters, new seed')}><Dices />{' '}{tr('Variation')}</Button>
           )}
-          <Button size="xs" variant="ghost" onClick={() => nav(`/p/${j.request.project}/gerar?job=${j.id}`)} title="Abrir o formulário preenchido">
-            <Pencil /> Editar e repetir
+          <Button size="xs" variant="ghost" onClick={() => nav(`/p/${j.request.project}/generate?job=${j.id}`)} title={tr('Open the filled-in form')}>
+            <Pencil />{' '}{tr('Edit and retry')}
           </Button>
-          <Button size="icon-xs" variant="ghost" className="ml-auto" onClick={remove} title="Remover do histórico" aria-label="Remover do histórico"><Trash2 /></Button>
+          <Button size="icon-xs" variant="ghost" className="ml-auto" onClick={remove} title={tr('Remove from history')} aria-label={tr('Remove from history')}><Trash2 /></Button>
         </div>
       )}
 
@@ -122,7 +123,7 @@ function JobCard({ job: j, compact, showProject }: { job: Job; compact?: boolean
           {(detail.data?.logs?.length ?? 0) > 0 && (
             <pre className="max-h-48 overflow-auto rounded bg-muted/50 p-2 text-xs whitespace-pre-wrap">{detail.data!.logs.join('\n')}</pre>
           )}
-          <p className="text-xs text-muted-foreground">job {j.id}{j.retry_of ? ` · repete ${j.retry_of}` : ''}</p>
+          <p className="text-xs text-muted-foreground">job {j.id}{j.retry_of ? tr(' · retry of {retry_of}', { retry_of: j.retry_of }) : ''}</p>
         </div>
       )}
       {!compact && !open && j.log_tail.length > 0 && j.status === 'running' && (

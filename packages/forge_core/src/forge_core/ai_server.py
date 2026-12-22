@@ -1,4 +1,4 @@
-"""Rotas da IA: configuração (local x Claude, modelo, esforço, chave), AI Assistant dos jobs e chat do projeto."""
+"""AI routes: configuration (local vs Claude, model, effort, key), job AI Assistant and project chat."""
 from __future__ import annotations
 
 import asyncio
@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from .i18n import tr
 from . import ai_providers as ai
 from . import chat as chatmod
 from .jobs import JobManager, JobRequest
@@ -16,7 +17,7 @@ from .jobs import JobManager, JobRequest
 
 class RoleBody(BaseModel):
     provider: str | None = None     # auto | local | claude
-    model: str | None = None        # "" = padrão do provedor
+    model: str | None = None        # "" = provider default
     effort: str | None = None
 
 
@@ -51,7 +52,7 @@ def build_router(projects, jobs: JobManager) -> APIRouter:
             loop.call_soon_threadsafe(jobs.emit, ev)
 
     def submit_factory(cancel: threading.Event):
-        """Para as ferramentas do chat: põe o job na fila normal (aparece em Jobs/Workflows) e espera terminar."""
+        """For the chat tools: puts the job in the normal queue (shows up in Jobs/Workflows) and waits for it to finish."""
         def run(req: dict[str, Any]) -> dict[str, Any]:
             loop = state["loop"]
 
@@ -62,7 +63,7 @@ def build_router(projects, jobs: JobManager) -> APIRouter:
             while True:
                 j = jobs.jobs.get(jid)
                 if j is None:
-                    return jobs.detail(jid) or {"id": jid, "status": "error", "error": "job sumiu"}
+                    return jobs.detail(jid) or {"id": jid, "status": "error", "error": tr("job vanished")}
                 if j.status in ("done", "error", "cancelled"):
                     return j.public()
                 if cancel.is_set():
@@ -76,9 +77,9 @@ def build_router(projects, jobs: JobManager) -> APIRouter:
         try:
             return projects.resolve(slug)
         except KeyError:
-            raise HTTPException(404, f"projeto não encontrado: {slug}") from None
+            raise HTTPException(404, tr("project not found: {slug}", slug=slug)) from None
 
-    # ---- configuração ------------------------------------------------------
+    # ---- configuration ------------------------------------------------------
     @r.get("/api/ai")
     async def describe() -> dict[str, Any]:
         return await asyncio.to_thread(ai.describe)
@@ -88,7 +89,7 @@ def build_router(projects, jobs: JobManager) -> APIRouter:
         if role not in ("assistant", "chat"):
             raise HTTPException(404)
         if body.provider not in (None, "auto", "local", "claude"):
-            raise HTTPException(400, "provider: auto, local ou claude")
+            raise HTTPException(400, tr("provider: auto, local or claude"))
         ai.save_settings(role, provider=body.provider, model=body.model, effort=body.effort)
         return await asyncio.to_thread(ai.describe)
 
@@ -104,9 +105,9 @@ def build_router(projects, jobs: JobManager) -> APIRouter:
         try:
             await asyncio.to_thread(check)
         except anthropic.AuthenticationError:
-            raise HTTPException(400, "chave recusada pela Anthropic") from None
+            raise HTTPException(400, tr("key rejected by Anthropic")) from None
         except anthropic.APIConnectionError:
-            raise HTTPException(502, "sem conexão com a API da Anthropic") from None
+            raise HTTPException(502, tr("no connection to the Anthropic API")) from None
         from . import user_settings
 
         user_settings.update("ai", claude_api_key=key)
@@ -119,14 +120,14 @@ def build_router(projects, jobs: JobManager) -> APIRouter:
         user_settings.update("ai", claude_api_key=None)
         return await asyncio.to_thread(ai.describe)
 
-    # ---- AI Assistant dos jobs -------------------------------------------------
+    # ---- job AI Assistant -------------------------------------------------
     @r.post("/api/jobs/{job_id}/diagnose")
     async def diagnose(job_id: str, body: DiagnoseBody | None = None) -> dict[str, Any]:
         from .ai_assistant import diagnose as run
 
         job = jobs.detail(job_id)
         if job is None:
-            raise HTTPException(404, "job não encontrado")
+            raise HTTPException(404, tr("job not found"))
         body = body or DiagnoseBody()
         try:
             return await asyncio.to_thread(run, job, provider=body.provider, model=body.model)
@@ -149,16 +150,16 @@ def build_router(projects, jobs: JobManager) -> APIRouter:
         try:
             c = chatmod.load(proj(slug), cid)
         except KeyError:
-            raise HTTPException(404, "conversa não encontrada") from None
+            raise HTTPException(404, tr("conversation not found")) from None
         for m in c["messages"]:
-            m.pop("raw", None)          # conteúdo do provedor: só para o modelo
+            m.pop("raw", None)          # provider content: only for the model
             m.pop("images", None) if m.get("role") == "tool" else None
         return c | runner.status(cid)
 
     @r.delete("/api/projects/{slug}/chats/{cid}")
     async def del_chat(slug: str, cid: str) -> dict[str, Any]:
         if runner.status(cid)["running"]:
-            raise HTTPException(409, "a conversa está respondendo; cancele antes")
+            raise HTTPException(409, tr("the conversation is answering; cancel first"))
         chatmod.delete(proj(slug), cid)
         return {"deleted": cid}
 
@@ -167,11 +168,11 @@ def build_router(projects, jobs: JobManager) -> APIRouter:
         state["loop"] = asyncio.get_running_loop()
         p = proj(slug)
         if not body.text.strip():
-            raise HTTPException(400, "mensagem vazia")
+            raise HTTPException(400, tr("empty message"))
         try:
             runner.send(p, cid, body.text.strip(), provider=body.provider, model=body.model, effort=body.effort)
         except KeyError:
-            raise HTTPException(404, "conversa não encontrada") from None
+            raise HTTPException(404, tr("conversation not found")) from None
         except RuntimeError as e:
             raise HTTPException(409, str(e)) from None
         return {"ok": True}

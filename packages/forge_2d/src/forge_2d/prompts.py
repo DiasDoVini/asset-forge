@@ -1,4 +1,4 @@
-"""Composição de prompts: conteúdo + dica do tipo de asset + estilo global do projeto."""
+"""Prompt composition: content + asset type hint + the project's global style."""
 from __future__ import annotations
 
 from typing import Any, Literal
@@ -19,7 +19,7 @@ ASSET_HINTS: dict[str, str] = {
     "free": "",
 }
 
-# tipos que por padrão não recebem remoção de fundo
+# types that by default do not get background removal
 OPAQUE_TYPES = {"tile", "background"}
 
 PIXEL_HINT = "pixel art, crisp hard-edged pixels, limited color palette, no anti-aliasing, no blur"
@@ -39,7 +39,7 @@ def compose(content: str, style: dict[str, Any], asset_type: str = "object", pix
 
 
 def to2d_instruction(extra: str, style: dict[str, Any], asset_type: str, has_refs: bool, pixel: bool) -> str:
-    """Instrução para Image→2D (Qwen Edit): redesenhar a imagem 1 como asset de jogo."""
+    """Instruction for Image→2D (Qwen Edit): redraw image 1 as a game asset."""
     s = "Redraw the main subject of image 1 as a 2D game asset"
     if style.get("prompt"):
         s += f" in this art style: {style['prompt'].strip().rstrip('.')}"

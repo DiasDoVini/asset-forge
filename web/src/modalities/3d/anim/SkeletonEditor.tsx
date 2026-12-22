@@ -1,4 +1,4 @@
-// "Esqueleto": create a skinned skeleton for a mesh (3d.skeleton), and edit its joints afterwards
+// "Skeleton": create a skinned skeleton for a mesh (3d.skeleton), and edit its joints afterwards
 // (drag, mirror left/right, add/remove/rename bones) - applying recomputes the skin weights, clips are kept.
 import { OrbitControls, TransformControls } from "@react-three/drei"
 import { Canvas } from "@react-three/fiber"
@@ -19,6 +19,7 @@ import { StudioEnvironment } from "../environment"
 import { extOf, isMeshFile, loadMesh, meshStats } from "../mesh"
 import { runJob, splitRef } from "../editor/jobs"
 import type { AnimationInfo, V3 } from "./clip"
+import { tr } from '@/core/i18n'
 
 interface J {
   name: string
@@ -104,7 +105,7 @@ export function SkeletonEditor({ asset, project }: PanelProps) {
     const gone = joints.find((j) => j.name === name)
     if (!gone) return
     if (!gone.parent && joints.filter((j) => !j.parent).length === 1 && joints.some((j) => j.parent === name)) {
-      toast.error("o osso raiz não pode ser removido enquanto tiver filhos")
+      toast.error(tr('the root bone cannot be removed while it has children'))
       return
     }
     setJoints((js) => js.filter((j) => j.name !== name).map((j) => (j.parent === name ? { ...j, parent: gone.parent } : j)))
@@ -117,7 +118,7 @@ export function SkeletonEditor({ asset, project }: PanelProps) {
     try {
       const ref = await runJob(project.slug, "3d.skeleton", { input_asset: asset.ref, ...params },
         (job) => setBusy(`${job.message ?? label} ${Math.round((job.progress ?? 0) * 100)}%`), sameAsset ? { asset: asset.slug } : {})
-      toast.success(`Esqueleto pronto: ${ref}`)
+      toast.success(tr('Skeleton ready: {ref}', { ref }))
       const { slug, version } = splitRef(ref)
       await qc.invalidateQueries({ queryKey: ["versions", project.slug, slug] })
       nav(`/p/${project.slug}/a/${slug}/${version}`)
@@ -128,7 +129,7 @@ export function SkeletonEditor({ asset, project }: PanelProps) {
     }
   }
 
-  if (!meshFile) return <p className="p-4 text-sm text-muted-foreground">Este asset não tem malha 3D.</p>
+  if (!meshFile) return <p className="p-4 text-sm text-muted-foreground">{tr('This asset has no 3D mesh.')}</p>
   const byName = Object.fromEntries(joints.map((j) => [j.name, j]))
   const r = size * 0.012
 
@@ -179,29 +180,28 @@ export function SkeletonEditor({ asset, project }: PanelProps) {
       </div>
 
       <aside className="w-80 shrink-0 space-y-4 overflow-y-auto pr-1 text-sm">
-        <Section title={isSkeleton ? "Encaixar de novo" : "Criar esqueleto"}>
+        <Section title={isSkeleton ? tr('Refit') : tr('Create skeleton')}>
           <p className="text-xs text-muted-foreground">
-            O esqueleto deforma a malha de forma contínua (ombros, cotovelos, joelhos, coluna). Humanoide usa os nomes do
-            Mixamo (compatível com as animações dele e com o retargeting das engines). Criatura detecta patas e cauda.
+            {tr('The skeleton deforms the mesh continuously (shoulders, elbows, knees, spine). Humanoid uses Mixamo names (compatible with its animations and with engine retargeting). Creature detects legs and tail.')}
           </p>
           <div className="grid grid-cols-3 gap-1 rounded-md bg-muted p-1">
-            {([["auto", "Automático"], ["humanoid", "Humanoide"], ["creature", "Criatura"]] as const).map(([t, label]) => (
+            {([["auto", tr('Automatic')], ["humanoid", tr('Humanoid')], ["creature", tr('Creature')]] as const).map(([t, label]) => (
               <button key={t} type="button" onClick={() => setTemplate(t)}
                 className={cn("rounded px-2 py-1 text-xs font-medium", template === t ? "bg-background shadow-sm" : "text-muted-foreground")}>{label}</button>
             ))}
           </div>
           {template === "creature" && (
-            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={flip} onChange={(e) => setFlip(e.target.checked)} />A cabeça está do outro lado</label>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={flip} onChange={(e) => setFlip(e.target.checked)} />{tr('The head is on the other side')}</label>
           )}
-          <Button className="w-full" disabled={!!busy} onClick={() => run("Criando o esqueleto…", { template, flip }, isSkeleton)}>
-            <Wand2 />{isSkeleton ? "Encaixar automaticamente de novo" : "Criar esqueleto"}
+          <Button className="w-full" disabled={!!busy} onClick={() => run(tr('Creating the skeleton…'), { template, flip }, isSkeleton)}>
+            <Wand2 />{isSkeleton ? tr('Refit automatically') : tr('Create skeleton')}
           </Button>
         </Section>
 
         {isSkeleton && (
           <>
-            <Section title="Articulações">
-              <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={mirror} onChange={(e) => setMirror(e.target.checked)} /><FlipHorizontal2 className="size-3.5" />Espelhar esquerda/direita</label>
+            <Section title={tr('Joints')}>
+              <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={mirror} onChange={(e) => setMirror(e.target.checked)} /><FlipHorizontal2 className="size-3.5" />{tr('Mirror left/right')}</label>
               <ul className="max-h-64 space-y-0.5 overflow-y-auto">
                 {joints.map((j) => (
                   <li key={j.name}>
@@ -213,35 +213,35 @@ export function SkeletonEditor({ asset, project }: PanelProps) {
                 ))}
               </ul>
               <div className="flex gap-1">
-                <Button size="sm" variant="outline" className="flex-1" onClick={addChild}><Plus />Osso filho</Button>
+                <Button size="sm" variant="outline" className="flex-1" onClick={addChild}><Plus />{tr('Child bone')}</Button>
                 <Button size="sm" variant="outline" disabled={!current} onClick={() => current && remove(current.name)}><Trash2 /></Button>
               </div>
             </Section>
 
             {current && (
-              <Section title={`Osso · ${current.name}`}>
+              <Section title={tr('Bone · {name}', { name: current.name })}>
                 <RenameField key={current.name} name={current.name} onRename={(n) => rename(current.name, n)} />
                 <label className="flex items-center justify-between gap-2 text-xs">
-                  <span className="text-muted-foreground">Preso a</span>
+                  <span className="text-muted-foreground">{tr('Attached to')}</span>
                   <select className="h-7 rounded-md border bg-background px-1" value={current.parent ?? ""}
                     onChange={(e) => { const v = e.target.value || null; setJoints((js) => js.map((j) => (j.name === current.name ? { ...j, parent: v } : j))); setDirty(true) }}>
-                    <option value="">(raiz)</option>
+                    <option value="">{tr('(root)')}</option>
                     {joints.filter((j) => j.name !== current.name && !isDescendant(joints, j.name, current.name)).map((j) => <option key={j.name} value={j.name}>{j.name}</option>)}
                   </select>
                 </label>
                 <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={current.deform}
-                  onChange={(e) => { setJoints((js) => js.map((j) => (j.name === current.name ? { ...j, deform: e.target.checked } : j))); setDirty(true) }} />Deforma a malha</label>
-                <p className="text-xs text-muted-foreground">Arraste a articulação no 3D (seta do gizmo). Ela deve ficar dentro do corpo, no centro da junta.</p>
+                  onChange={(e) => { setJoints((js) => js.map((j) => (j.name === current.name ? { ...j, deform: e.target.checked } : j))); setDirty(true) }} />{tr('Deforms the mesh')}</label>
+                <p className="text-xs text-muted-foreground">{tr('Drag the joint in 3D (gizmo arrow). It should stay inside the body, at the center of the joint.')}</p>
               </Section>
             )}
 
             <div className="space-y-2">
-              <Button className="w-full" disabled={!dirty || !!busy} onClick={() => run("Aplicando e recalculando os pesos…",
+              <Button className="w-full" disabled={!dirty || !!busy} onClick={() => run(tr('Applying and recalculating the weights…'),
                 { joints: joints.map((j) => ({ name: j.name, parent: j.parent, position: j.position, deform: j.deform })), keep_clips: true }, true)}>
-                <Bone />Aplicar (recalcular pesos)
+                <Bone />{tr('Apply (recompute weights)')}
               </Button>
-              {dirty && <Button size="sm" variant="ghost" className="w-full" onClick={reset}>Descartar mudanças</Button>}
-              <p className="text-xs text-muted-foreground"><Sparkles className="mr-1 inline size-3" />Os clipes são mantidos. Anime na aba “Animar”.</p>
+              {dirty && <Button size="sm" variant="ghost" className="w-full" onClick={reset}>{tr('Discard changes')}</Button>}
+              <p className="text-xs text-muted-foreground"><Sparkles className="mr-1 inline size-3" />{tr('Clips are kept. Animate in the “Animate” tab.')}</p>
             </div>
           </>
         )}
@@ -253,7 +253,7 @@ export function SkeletonEditor({ asset, project }: PanelProps) {
 function RenameField({ name, onRename }: { name: string; onRename: (n: string) => void }) {
   const [v, setV] = useState(name)
   return (
-    <Input className="h-7" value={v} aria-label="Nome do osso" onChange={(e) => setV(e.target.value.replace(/[^\w\-:.]/g, ""))}
+    <Input className="h-7" value={v} aria-label={tr('Bone name')} onChange={(e) => setV(e.target.value.replace(/[^\w\-:.]/g, ""))}
       onBlur={() => v !== name && onRename(v)} onKeyDown={(e) => e.key === "Enter" && v !== name && onRename(v)} />
   )
 }

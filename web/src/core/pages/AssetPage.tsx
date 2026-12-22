@@ -21,6 +21,7 @@ import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { ErrorState, LoadingState } from '../components/PageState'
 import { pipelineTitle } from '../i18n/pipelines'
+import { language, tr } from '@/core/i18n'
 
 export default function AssetPage() {
   const { project: slug = '', asset = '', version } = useParams()
@@ -42,12 +43,12 @@ export default function AssetPage() {
       qc.invalidateQueries({ queryKey: ['versions', slug, asset] })
       if (!v || list.length <= 1) nav(`/p/${slug}`)
       else nav(`/p/${slug}/a/${asset}`)
-      toast.success('Movido para a lixeira (.forge/trash)')
+      toast.success(tr('Moved to trash (.forge/trash)'))
     },
   })
 
-  if (versions.isError) return <ErrorState error={versions.error} back={{ to: `/p/${slug}`, label: 'Voltar ao projeto' }} retry={() => versions.refetch()} />
-  if (!current || !project.data) return <LoadingState label="Abrindo o asset…" />
+  if (versions.isError) return <ErrorState error={versions.error} back={{ to: `/p/${slug}`, label: tr('Back to project') }} retry={() => versions.refetch()} />
+  if (!current || !project.data) return <LoadingState label={tr('Opening asset…')} />
 
   const file = current.files.find((f) => f.path === fileIdx) ?? primaryFile(current)!
   const tabPanels = panelsFor(current, 'tab')
@@ -59,7 +60,7 @@ export default function AssetPage() {
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-center gap-3 border-b px-4 py-2.5">
-        <Button size="icon-sm" variant="ghost" aria-label="Voltar ao projeto" title="Voltar ao projeto" render={<Link to={`/p/${slug}`} />}><ArrowLeft /></Button>
+        <Button size="icon-sm" variant="ghost" aria-label={tr('Back to project')} title={tr('Back to project')} render={<Link to={`/p/${slug}`} />}><ArrowLeft /></Button>
         <div className="min-w-0">
           <h1 className="truncate font-semibold">{current.name || current.slug}</h1>
           <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
@@ -73,25 +74,25 @@ export default function AssetPage() {
         </div>
         <div className="ml-auto flex items-center gap-2">
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button size="sm"><Play /> Usar como entrada</Button>} />
+            <DropdownMenuTrigger render={<Button size="sm"><Play />{' '}{tr('Use as input')}</Button>} />
             <DropdownMenuContent align="end" className="w-56">
               {actions.map((p) => (
-                <DropdownMenuItem key={p.id} onClick={() => nav(`/p/${slug}/gerar?pipeline=${p.id}&input=${current.ref}`)}>
+                <DropdownMenuItem key={p.id} onClick={() => nav(`/p/${slug}/generate?pipeline=${p.id}&input=${current.ref}`)}>
                   {pipelineTitle(p)}
                   <span className="ml-auto text-xs text-muted-foreground">{p.modality}</span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <ExportDialog asset={current} project={project.data} trigger={<Button size="sm" variant="outline"><PackageOpen /> Exportar</Button>} />
-          <Button size="icon-sm" variant="ghost" aria-label={`Baixar ${file.path}`} title={`Baixar ${file.path}`} render={<a href={file.url} download={`${current.slug}_v${current.version}_${file.path.split('/').pop()}`} />}>
+          <ExportDialog asset={current} project={project.data} trigger={<Button size="sm" variant="outline"><PackageOpen />{' '}{tr('Export')}</Button>} />
+          <Button size="icon-sm" variant="ghost" aria-label={tr('Download {path}', { path: file.path })} title={tr('Download {path}', { path: file.path })} render={<a href={file.url} download={`${current.slug}_v${current.version}_${file.path.split('/').pop()}`} />}>
             <Download />
           </Button>
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="Apagar" title="Apagar versão ou asset"><Trash2 /></Button>} />
+            <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={tr('Delete')} title={tr('Delete version or asset')}><Trash2 /></Button>} />
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => del.mutate(current.version)}>Apagar versão v{current.version}</DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onClick={() => del.mutate(undefined)}>Apagar asset inteiro</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => del.mutate(current.version)}>{tr('Delete version v{version}', { version: current.version })}</DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onClick={() => del.mutate(undefined)}>{tr('Delete entire asset')}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -111,7 +112,7 @@ export default function AssetPage() {
           >
             {tabPanels.length > 0 && (
               <TabsList variant="line" className="border-b px-3">
-                <TabsTrigger value="view">Visualizar</TabsTrigger>
+                <TabsTrigger value="view">{tr('View')}</TabsTrigger>
                 {tabPanels.map((p) => <TabsTrigger key={p.id} value={p.id}>{p.title}</TabsTrigger>)}
               </TabsList>
             )}
@@ -148,7 +149,7 @@ function FileViewer({ file, asset, project }: { file: AssetFile; asset: AssetVer
   if (!viewer) {
     return (
       <div className="flex h-full items-center justify-center text-muted-foreground">
-        Sem visualizador para {file.mime}. <a className="ml-1 underline" href={file.url}>Abrir arquivo</a>
+        {tr('No viewer for {mime}.', { mime: file.mime })}{' '}<a className="ml-1 underline" href={file.url}>{tr('Open file')}</a>
       </div>
     )
   }
@@ -158,8 +159,8 @@ function FileViewer({ file, asset, project }: { file: AssetFile; asset: AssetVer
 
 function VersionStrip({ versions, current, slug }: { versions: AssetVersion[]; current: AssetVersion; slug: string }) {
   return (
-    <nav aria-label="Versões" className="flex items-center gap-2 overflow-x-auto border-t p-2">
-      <span className="shrink-0 px-1 text-xs text-muted-foreground">{versions.length} {versions.length === 1 ? 'versão' : 'versões'}</span>
+    <nav aria-label={tr('Versions')} className="flex items-center gap-2 overflow-x-auto border-t p-2">
+      <span className="shrink-0 px-1 text-xs text-muted-foreground">{versions.length} {versions.length === 1 ? tr('version') : tr('versions')}</span>
       {versions.map((v) => {
         const pv = previewFile(v)
         return (
@@ -168,7 +169,7 @@ function VersionStrip({ versions, current, slug }: { versions: AssetVersion[]; c
             to={`/p/${slug}/a/${v.slug}/${v.version}`}
             className={cn('w-20 shrink-0 overflow-hidden rounded-md border text-center text-xs', v.version === current.version ? 'border-primary' : 'opacity-70 hover:opacity-100')}
             title={`${v.pipeline ? pipelineTitle(v.pipeline) : ''} ${v.prompt ?? ''}`}
-            aria-label={`Versão ${v.version}`}
+            aria-label={tr('Version {version}', { version: v.version })}
             aria-current={v.version === current.version ? 'page' : undefined}
           >
             <div className={cn('flex aspect-square items-center justify-center', checker)}>
@@ -185,7 +186,7 @@ function VersionStrip({ versions, current, slug }: { versions: AssetVersion[]; c
 function Files({ files, active, onPick }: { files: AssetFile[]; active: string; onPick: (p: string) => void }) {
   return (
     <section>
-      <h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Arquivos</h3>
+      <h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">{tr('Files')}</h3>
       <div className="space-y-1">
         {files.map((f) => (
           <button key={f.path} onClick={() => onPick(f.path)} className={cn('flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-muted', f.path === active && 'bg-muted')}>
@@ -209,7 +210,7 @@ function Meta({ asset, project }: { asset: AssetVersion; project: Project }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['versions', project.slug, asset.slug] })
       qc.invalidateQueries({ queryKey: ['assets', project.slug] })
-      toast.success('Detalhes salvos')
+      toast.success(tr('Details saved'))
     },
     onError: (e) => toast.error(String(e instanceof Error ? e.message : e)),
   })
@@ -219,12 +220,12 @@ function Meta({ asset, project }: { asset: AssetVersion; project: Project }) {
   return (
     <>
       <section className="space-y-2">
-        <h3 className={h3}>Organização</h3>
+        <h3 className={h3}>{tr('Organization')}</h3>
         <div className="grid grid-cols-[70px_1fr] items-center gap-2 text-xs">
-          <span className="text-muted-foreground">Pasta</span>
+          <span className="text-muted-foreground">{tr('Folder')}</span>
           <FolderSelect project={project} value={asset.folder ?? ''} className="h-7 w-full"
-            onChange={(v) => v !== undefined && organize([asset.slug], { folder: v }).then(() => toast.success(`Movido para /${v}`))} />
-          <span className="text-muted-foreground">Categoria</span>
+            onChange={(v) => v !== undefined && organize([asset.slug], { folder: v }).then(() => toast.success(tr('Moved to /{v}', { v })))} />
+          <span className="text-muted-foreground">{tr('Category')}</span>
           <CategorySelect project={project} value={asset.category ?? null} className="h-7 w-full"
             onChange={(v) => v !== undefined && organize([asset.slug], v === null ? { clear_category: true } : { category: v })} />
         </div>
@@ -237,49 +238,49 @@ function Meta({ asset, project }: { asset: AssetVersion; project: Project }) {
           if (dirty) save.mutate()
         }}
       >
-        <h3 className={h3}>Detalhes</h3>
+        <h3 className={h3}>{tr('Details')}</h3>
         <div className="grid gap-1">
-          <Label htmlFor="asset-name" className="text-xs">Nome</Label>
+          <Label htmlFor="asset-name" className="text-xs">{tr('Name')}</Label>
           <Input id="asset-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={asset.slug} />
         </div>
         <div className="grid gap-1">
-          <Label htmlFor="asset-tags" className="text-xs">Tags</Label>
-          <Input id="asset-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="separadas, por, vírgula" />
+          <Label htmlFor="asset-tags" className="text-xs">{tr('Tags')}</Label>
+          <Input id="asset-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder={tr('separated, by, commas')} />
         </div>
         <div className="grid gap-1">
-          <Label htmlFor="asset-notes" className="text-xs">Notas</Label>
+          <Label htmlFor="asset-notes" className="text-xs">{tr('Notes')}</Label>
           <Textarea id="asset-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
         <div className="flex items-center gap-2">
-          <Button type="submit" size="sm" disabled={!dirty || save.isPending}>Salvar</Button>
+          <Button type="submit" size="sm" disabled={!dirty || save.isPending}>{tr('Save')}</Button>
           {dirty && (
             <Button type="button" size="sm" variant="ghost" onClick={() => { setName(asset.name); setNotes(asset.notes); setTags(asset.tags.join(', ')) }}>
-              Descartar
+              {tr('Discard')}
             </Button>
           )}
-          {!dirty && <span className="text-xs text-muted-foreground">sem alterações</span>}
+          {!dirty && <span className="text-xs text-muted-foreground">{tr('no changes')}</span>}
         </div>
       </form>
       <Separator />
       <details open className="group space-y-2 text-xs">
-        <summary className={cn(h3, 'cursor-pointer list-none select-none')}>Geração <span className="normal-case">▾</span></summary>
+        <summary className={cn(h3, 'cursor-pointer list-none select-none')}>{tr('Generation')}{' '}<span className="normal-case">▾</span></summary>
         <dl className="grid grid-cols-[80px_1fr] gap-x-2 gap-y-1">
-          <dt className="text-muted-foreground">Pipeline</dt><dd title={asset.pipeline ?? ''}>{asset.pipeline ? pipelineTitle(asset.pipeline) : '—'}</dd>
-          {asset.seed != null && (<><dt className="text-muted-foreground">Seed</dt><dd className="tabular-nums">{asset.seed}</dd></>)}
+          <dt className="text-muted-foreground">{tr('Pipeline')}</dt><dd title={asset.pipeline ?? ''}>{asset.pipeline ? pipelineTitle(asset.pipeline) : '—'}</dd>
+          {asset.seed != null && (<><dt className="text-muted-foreground">{tr('Seed')}</dt><dd className="tabular-nums">{asset.seed}</dd></>)}
           {asset.parent && (
             <>
-              <dt className="text-muted-foreground">Origem</dt>
+              <dt className="text-muted-foreground">{tr('Source')}</dt>
               <dd><Link className="underline" to={`/p/${project.slug}/a/${asset.parent.split('@')[0]}/${parseInt(asset.parent.split('@v')[1], 10)}`}>{asset.parent}</Link></dd>
             </>
           )}
-          <dt className="text-muted-foreground">Criado</dt><dd>{new Date(asset.created).toLocaleString()}</dd>
+          <dt className="text-muted-foreground">{tr('Created')}</dt><dd>{new Date(asset.created).toLocaleString(language())}</dd>
         </dl>
         {asset.prompt && <p className="rounded bg-muted/50 p-2">{asset.prompt}</p>}
         {typeof extra.full_prompt === 'string' && (
-          <details><summary className="cursor-pointer text-muted-foreground">prompt completo</summary><p className="mt-1">{extra.full_prompt}</p></details>
+          <details><summary className="cursor-pointer text-muted-foreground">{tr('full prompt')}</summary><p className="mt-1">{extra.full_prompt}</p></details>
         )}
         <details>
-          <summary className="cursor-pointer text-muted-foreground">parâmetros</summary>
+          <summary className="cursor-pointer text-muted-foreground">{tr('parameters')}</summary>
           <pre className="mt-1 overflow-auto rounded bg-muted/50 p-2 text-xs">{JSON.stringify({ ...asset.params, ...extra }, null, 2)}</pre>
         </details>
       </details>

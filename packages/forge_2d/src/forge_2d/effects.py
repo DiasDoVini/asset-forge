@@ -1,8 +1,9 @@
-"""Efeitos de camada não destrutivos do editor de sprite (mesma matemática de web/src/modalities/2d/sprite/color.ts).
+"""Non-destructive layer effects of the sprite editor (same math as web/src/modalities/2d/sprite/color.ts).
 
-O editor guarda os efeitos no texto de "user data" de cada camada do .aseprite (prefixo "asset-forge:"); o leitor
-(`forge_2d.aseprite`) aplica-os na composição, para a versão gerada no servidor ser igual ao que se vê no editor.
-Arredondamento como o `Math.round` do JavaScript (floor(x + 0.5)).
+The editor stores the effects in the "user data" text of each layer of the .aseprite (prefix "asset-forge:"); the reader
+(`forge_2d.aseprite`) applies them when compositing, so the version generated on the server equals what is seen in
+the editor.
+Rounding like JavaScript's `Math.round` (floor(x + 0.5)).
 """
 from __future__ import annotations
 
@@ -107,7 +108,7 @@ def _quantize(img: np.ndarray, palette: list[list[int]], dither: bool) -> np.nda
 
 
 def apply_adjust(img: np.ndarray, a: dict[str, Any]) -> np.ndarray:
-    """img: uint8 H×W×4. Devolve uma cópia ajustada (só pixels com alfa > 0, exceto contorno/sombra)."""
+    """img: uint8 H×W×4. Returns an adjusted copy (only pixels with alpha > 0, except outline/shadow)."""
     kind = a.get("kind")
     out = img.copy()
     alpha = img[..., 3]
@@ -133,13 +134,13 @@ def apply_adjust(img: np.ndarray, a: dict[str, Any]) -> np.ndarray:
             nb = [(1, 0), (-1, 0), (0, 1), (0, -1)]
             if a.get("diagonal"):
                 nb += [(1, 1), (1, -1), (-1, 1), (-1, -1)]
-            # vizinho (x+dx, y+dy) opaco  ==  shifted(-dx, -dy)
+            # opaque neighbour (x+dx, y+dy)  ==  shifted(-dx, -dy)
             any_op = np.zeros_like(op)
             any_tr = np.zeros_like(op)
             for dx, dy in nb:
                 s = shifted(-dx, -dy)
                 inside = np.zeros_like(op)
-                inside[max(0, -dy):h - max(0, dy), max(0, -dx):w - max(0, dx)] = True  # vizinho dentro da imagem
+                inside[max(0, -dy):h - max(0, dy), max(0, -dx):w - max(0, dx)] = True  # neighbor inside the image
                 any_op |= s
                 any_tr |= ~s | ~inside
             m = (~op & any_op) if a.get("place", "outside") == "outside" else (op & any_tr)

@@ -43,30 +43,30 @@ def project(tmp_path):
 
 
 def test_normalize():
-    assert normalize_folder(" Personagens//Cavaleiro/ ") == "Personagens/Cavaleiro"
+    assert normalize_folder(" Characters//Knight/ ") == "Characters/Knight"
     assert normalize_folder("../a/./b") == "a/b"
     assert normalize_folder(None) == ""
 
 
 def test_inheritance_and_filters(project):
-    run_pipeline(project, "fake.make", {"prompt": "knight"}, folder="Personagens/Cavaleiro", category="character")
+    run_pipeline(project, "fake.make", {"prompt": "knight"}, folder="Characters/Knight", category="character")
     run_pipeline(project, "fake.make", {"prompt": "sword"}, category="weapon")
-    # derivado (slug novo) herda pasta e categoria da entrada
+    # derived (new slug) inherits folder and category from the input
     d = run_pipeline(project, "fake.derive", {"input_asset": "knight", "prompt": "knight walk"})
-    assert project.store.get_meta(d.slug).folder == "Personagens/Cavaleiro"
+    assert project.store.get_meta(d.slug).folder == "Characters/Knight"
     assert project.store.get_meta(d.slug).category == "character"
-    # explícito vence herança
-    e = run_pipeline(project, "fake.derive", {"input_asset": "knight", "prompt": "boss"}, folder="Inimigos")
-    assert project.store.get_meta(e.slug).folder == "Inimigos"
+    # explicit beats inheritance
+    e = run_pipeline(project, "fake.derive", {"input_asset": "knight", "prompt": "boss"}, folder="Enemies")
+    assert project.store.get_meta(e.slug).folder == "Enemies"
 
     s = project.store
-    assert {r["slug"] for r in s.search(folder="Personagens/Cavaleiro")} == {"knight", d.slug}
-    assert {r["slug"] for r in s.search(folder="Personagens", recursive=True)} == {"knight", d.slug}
-    assert s.search(folder="Personagens") == []
+    assert {r["slug"] for r in s.search(folder="Characters/Knight")} == {"knight", d.slug}
+    assert {r["slug"] for r in s.search(folder="Characters", recursive=True)} == {"knight", d.slug}
+    assert s.search(folder="Characters") == []
     assert [r["slug"] for r in s.search(folder="")] == ["sword"]
     assert [r["slug"] for r in s.search(category="weapon")] == ["sword"]
-    assert s.search(q="Cavaleiro")  # busca também casa pela pasta
-    assert s.folder_counts() == {"Personagens/Cavaleiro": 2, "": 1, "Inimigos": 1}
+    assert s.search(q="Knight")  # search also matches by folder
+    assert s.folder_counts() == {"Characters/Knight": 2, "": 1, "Enemies": 1}
 
 
 def test_move_folder_and_reindex(project, tmp_path):
@@ -75,14 +75,14 @@ def test_move_folder_and_reindex(project, tmp_path):
     project.store.import_file(src, slug="a", folder="Chars/Hero/Anims")
     project.store.import_file(src, slug="b", folder="Chars/Hero")
     project.store.import_file(src, slug="c", folder="Chars/Heroine")
-    assert project.store.move_folder("Chars/Hero", "Personagens/Heroi") == 2
-    assert project.store.get_meta("a").folder == "Personagens/Heroi/Anims"
-    assert project.store.get_meta("c").folder == "Chars/Heroine"  # prefixo parecido não é afetado
+    assert project.store.move_folder("Chars/Hero", "Characters/Hero") == 2
+    assert project.store.get_meta("a").folder == "Characters/Hero/Anims"
+    assert project.store.get_meta("c").folder == "Chars/Heroine"  # similar prefix is not affected
     with pytest.raises(ValueError):
-        project.store.move_folder("Personagens", "Personagens/x")
-    # índice é regenerável a partir de _meta.json
+        project.store.move_folder("Characters", "Characters/x")
+    # index is regenerable from _meta.json
     project.store.reindex()
-    assert {r["slug"] for r in project.store.search(folder="Personagens", recursive=True)} == {"a", "b"}
+    assert {r["slug"] for r in project.store.search(folder="Characters", recursive=True)} == {"a", "b"}
 
 
 def test_api(tmp_path):
@@ -95,21 +95,21 @@ def test_api(tmp_path):
         assert any(x["id"] == "character" for x in cats)
         for name in ("k1", "k2", "s1"):
             c.post("/api/projects/demo/assets", files={"file": (f"{name}.png", _png(), "image/png")}, data={"asset": name})
-        assert c.post("/api/projects/demo/folders", json={"path": "Vazia"}).status_code == 201
-        r = c.post("/api/projects/demo/assets/organize", json={"slugs": ["k1", "k2"], "folder": "Personagens/K", "category": "character"})
+        assert c.post("/api/projects/demo/folders", json={"path": "Empty"}).status_code == 201
+        r = c.post("/api/projects/demo/assets/organize", json={"slugs": ["k1", "k2"], "folder": "Characters/K", "category": "character"})
         assert r.json()["updated"] == ["k1", "k2"]
         tree = c.get("/api/projects/demo/folders").json()
         paths = {f["path"]: f for f in tree["folders"]}
-        assert paths["Personagens"]["total"] == 2 and paths["Personagens/K"]["count"] == 2 and "Vazia" in paths
+        assert paths["Characters"]["total"] == 2 and paths["Characters/K"]["count"] == 2 and "Empty" in paths
         assert tree["root_count"] == 1
-        rows = c.get("/api/projects/demo/assets", params={"folder": "Personagens", "recursive": True}).json()
+        rows = c.get("/api/projects/demo/assets", params={"folder": "Characters", "recursive": True}).json()
         assert {r["slug"] for r in rows} == {"k1", "k2"} and rows[0]["category"] == "character"
-        assert c.get("/api/projects/demo/assets/k1/1").json()["folder"] == "Personagens/K"
-        c.post("/api/projects/demo/folders/rename", json={"old": "Personagens/K", "new": "Herois/K"})
-        assert {r["slug"] for r in c.get("/api/projects/demo/assets", params={"folder": "Herois/K"}).json()} == {"k1", "k2"}
-        c.delete("/api/projects/demo/folders", params={"path": "Herois"})
+        assert c.get("/api/projects/demo/assets/k1/1").json()["folder"] == "Characters/K"
+        c.post("/api/projects/demo/folders/rename", json={"old": "Characters/K", "new": "Heroes/K"})
+        assert {r["slug"] for r in c.get("/api/projects/demo/assets", params={"folder": "Heroes/K"}).json()} == {"k1", "k2"}
+        c.delete("/api/projects/demo/folders", params={"path": "Heroes"})
         assert len(c.get("/api/projects/demo/assets", params={"folder": ""}).json()) == 3
-        assert "Herois" not in c.get("/api/projects/demo").json()["folders"]
+        assert "Heroes" not in c.get("/api/projects/demo").json()["folders"]
 
 
 def _png() -> bytes:

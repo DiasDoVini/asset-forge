@@ -1,6 +1,6 @@
-"""Legendas opcionais (modelo de visão local via Ollama) para referências sem nome útil no catálogo.
+"""Optional captions (local vision model via Ollama) for references without a useful name in the catalog.
 
-Retomável: grava o índice a cada lote; entradas já legendadas são puladas.
+Resumable: writes the index after each batch; entries already captioned are skipped.
 """
 from __future__ import annotations
 
@@ -49,6 +49,6 @@ def caption_entries(soul: Soul, *, limit: int | None = None, only_missing: bool 
         if done % batch_save == 0:
             soul.write_entries(entries)
         if on_progress:
-            on_progress(done / max(1, len(todo)), f"legendas {done}/{len(todo)}")
+            on_progress(done / max(1, len(todo)), tr("captions {done}/{total}", done=done, total=len(todo)))
     soul.write_entries(entries)
     return done

@@ -1,4 +1,4 @@
-"""Rotas e executor da geração avançada no servidor (ações rodam como jobs da fila)."""
+"""Routes and executor of advanced generation on the server (actions run as queue jobs)."""
 from __future__ import annotations
 
 import asyncio
@@ -8,6 +8,8 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from .i18n import tr
+from .i18n import localize, tr
 from .jobs import JobManager, JobRequest
 from .project import ProjectRegistry
 from .refine import (Action, Brief, RefineEngine, RefineSession, Review, get_refiner, list_sessions, load_session,
@@ -71,7 +73,7 @@ class RefineManager:
         self.jobs.emit({"type": "refine", "project": project, "id": s.id, "status": s.status, "message": s.message})
 
     def drive(self, project: str, sid: str) -> None:
-        """Roda a sessão em segundo plano até precisar de revisão (manual) ou terminar."""
+        """Runs the session in the background until it needs a (manual) review or finishes."""
         if sid in self.tasks and not self.tasks[sid].done():
             return
         loop = asyncio.get_running_loop()
@@ -85,7 +87,7 @@ class RefineManager:
             try:
                 s = await asyncio.to_thread(eng.run_until_pause, sid, progress)
             except Exception as e:  # noqa: BLE001
-                log.exception("refine %s falhou", sid)
+                log.exception(tr("refine %s failed"), sid)
                 p = self.projects.resolve(project)
                 s = load_session(p, sid)
                 s.status, s.error = "failed", f"{type(e).__name__}: {e}"
@@ -100,7 +102,7 @@ class RefineManager:
                 if s.driver == "server" and s.status in ("ready", "running"):
                     if s.status == "running" and s.iterations and s.iterations[-1].finished is None:
                         it = s.iterations[-1]
-                        it.error = it.error or "interrompido (servidor reiniciado)"
+                        it.error = it.error or tr("interrupted (server restarted)")
                         s.pending_action = s.pending_action or it.action
                     s.status = "ready"
                     save_session(p, s)
@@ -114,7 +116,7 @@ def build_router(projects: ProjectRegistry, mgr: RefineManager) -> APIRouter:
         try:
             return projects.resolve(slug)
         except FileNotFoundError:
-            raise HTTPException(404, f"projeto não encontrado: {slug}")
+            raise HTTPException(404, tr("project not found: {slug}", slug=slug))
 
     def view(p, s: RefineSession) -> dict[str, Any]:
         return session_view(p, s, url_prefix=f"/files/{p.slug}")
@@ -125,7 +127,7 @@ def build_router(projects: ProjectRegistry, mgr: RefineManager) -> APIRouter:
         from .pipeline import get_registry
 
         ok, why = api_available()
-        return {"refiners": [x.describe() for x in get_registry().refiners.values()],
+        return {"refiners": localize([x.describe() for x in get_registry().refiners.values()]),
                 "api_critic": {"available": ok, "detail": why}}
 
     @r.get("/api/projects/{slug}/refine")
@@ -170,7 +172,7 @@ def build_router(projects: ProjectRegistry, mgr: RefineManager) -> APIRouter:
             s = RefineEngine(p).review(sid, Review(**body.model_dump()))
         except FileNotFoundError as e:
             raise HTTPException(404, str(e))
-        except Exception as e:  # noqa: BLE001 - ação inválida
+        except Exception as e:  # noqa: BLE001 - invalid action
             raise HTTPException(400, str(e))
         if s.status == "ready":
             mgr.drive(p.slug, s.id)
@@ -179,7 +181,7 @@ def build_router(projects: ProjectRegistry, mgr: RefineManager) -> APIRouter:
 
     @r.post("/api/projects/{slug}/refine/{sid}/resume")
     async def resume(slug: str, sid: str, body: ResumeBody | None = None) -> dict[str, Any]:
-        """Continua uma sessão (ex.: trocar para crítico automático e pedir avaliação da última iteração)."""
+        """Continues a session (e.g. switch to the automatic critic and request a review of the last iteration)."""
         p = proj(slug)
         s = load_session(p, sid)
         if body and body.critic:
@@ -202,7 +204,7 @@ def build_router(projects: ProjectRegistry, mgr: RefineManager) -> APIRouter:
                     mgr.emit(p.slug, s2)
                 except Exception as e:  # noqa: BLE001
                     s3 = load_session(p, sid)
-                    s3.message = f"crítico automático falhou: {type(e).__name__}: {e}"
+                    s3.message = tr("automatic critic failed: {name}: {e}", name=type(e).__name__, e=e)
                     save_session(p, s3)
                     mgr.emit(p.slug, s3)
 

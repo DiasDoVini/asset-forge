@@ -1,19 +1,19 @@
-"""Especificações de asset (canvas, pivô, área segura, contorno, paleta) e conjuntos de paleta.
+"""Asset specifications (canvas, pivot, safe area, outline, palette) and palette sets.
 
-Convenção de coordenadas (igual ao `.meta` do Unity): pivô e área segura em px a partir do canto
-**inferior esquerdo**. Um pivô (x, y) é um ponto da grade (canto de pixel); o pixel (x, y) ocupa o
-quadrado [x, x+1] x [y, y+1]. As funções `*_rows()` convertem para linhas da imagem (topo = 0).
+Coordinate convention (same as Unity's `.meta`): pivot and safe area in px from the **bottom left**
+corner. A pivot (x, y) is a grid point (pixel corner); pixel (x, y) occupies the
+square [x, x+1] x [y, y+1]. The `*_rows()` functions convert to image rows (top = 0).
 
-Configuração por projeto (project.yaml):
+Per-project configuration (project.yaml):
 
     pixel:
-      palette:                      # ou "palette: team/art/paletas.json" (caminho relativo ao projeto)
+      palette:                      # or "palette: team/art/paletas.json" (path relative to the project)
         core: ["#0b0a12", ...]
         groups:
-          personagem/chest: {cores: ["#7e1a2f", ...]}   # também aceita lista simples
+          personagem/chest: {cores: ["#7e1a2f", ...]}   # also accepts a plain list
       specs:
-        torso: {safe_area: [2, 0, 12, 16]}            # sobrescreve campos de um preset
-        sword: {kind: weapon, canvas: [8, 30], pivot: [4, 30], outline: required}  # spec nova
+        torso: {safe_area: [2, 0, 12, 16]}            # overrides fields of a preset
+        sword: {kind: weapon, canvas: [8, 30], pivot: [4, 30], outline: required}  # new spec
 """
 from __future__ import annotations
 
@@ -22,33 +22,35 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from forge_core.i18n import tr
+
 OUTLINE_COLOR = "#0b0a12"
 _HEX = re.compile(r"^#?([0-9a-fA-F]{6})$")
 
 Kind = Literal["part", "tile", "icon", "enemy", "ui", "fx", "weapon", "wall", "bg", "npc"]
-# formas de bloco (spec-blocos-11px.md §3): cheio, ladeira "\" e "/", pico/telhado e meio-bloco
+# block shapes (spec-blocos-11px.md §3): full, slope "\" and "/", peak/roof and half block
 Shape = Literal["full", "slope_down", "slope_up", "peak", "half"]
 SHAPES: tuple[str, ...] = ("full", "slope_down", "slope_up", "peak", "half")
 
 
 def norm_hex(c: str) -> str:
-    """'#ABCDEF' / 'abcdef' -> '#abcdef'. Levanta ValueError para formato inválido."""
+    """'#ABCDEF' / 'abcdef' -> '#abcdef'. Raises ValueError for an invalid format."""
     m = _HEX.match(str(c).strip())
     if not m:
-        raise ValueError(f"cor inválida: {c!r} (use #rrggbb)")
+        raise ValueError(tr("invalid color: {c!r} (use #rrggbb)", c=c))
     return "#" + m.group(1).lower()
 
 
-# ---------------------------------------------------------------- paleta
+# ---------------------------------------------------------------- palette
 
 class PaletteSet(BaseModel):
-    """Paleta travada: cores do núcleo + grupos nomeados (personagem/chest, tile/stone, ...)."""
+    """Locked palette: core colors + named groups (personagem/chest, tile/stone, ...)."""
 
     model_config = ConfigDict(extra="forbid")
 
     core: list[str] = Field(default_factory=list)
     groups: dict[str, list[str]] = Field(default_factory=dict)
-    # True quando o projeto não declarou paleta (só a cor do contorno): o cheque de paleta é ignorado
+    # True when the project did not declare a palette (only the outline color): the palette check is ignored
     fallback: bool = False
 
     @field_validator("core")
@@ -63,7 +65,7 @@ class PaletteSet(BaseModel):
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "PaletteSet":
-        """Aceita o formato do paletas.json: {core: [...], groups: {nome: {cores: [...]}}} (ou listas simples)."""
+        """Accepts the paletas.json format: {core: [...], groups: {name: {cores: [...]}}} (or plain lists)."""
         groups: dict[str, list[str]] = {}
         for name, g in (d.get("groups") or {}).items():
             if isinstance(g, dict):
@@ -77,15 +79,15 @@ class PaletteSet(BaseModel):
         return cls(core=[color], fallback=True)
 
     def allowed(self, group: str | None = None) -> set[str]:
-        """Núcleo ∪ cores do grupo (group=None: só o núcleo). Grupo desconhecido levanta KeyError.
-        Grupo composto "a+b" = união de grupos aprovados (inimigo novo cujo grupo próprio ainda não foi
-        aprovado: usa os grupos mais próximos, ex. "inimigo/esqueleto+personagem/legs")."""
+        """Core ∪ group colors (group=None: core only). Unknown group raises KeyError.
+        Composite group "a+b" = union of approved groups (new enemy whose own group has not been
+        approved yet: uses the closest groups, e.g. "inimigo/esqueleto+personagem/legs")."""
         out = set(self.core)
         if group:
             names = [group] if group in self.groups else [g.strip() for g in group.split("+") if g.strip()]
             for g in names:
                 if g not in self.groups:
-                    raise KeyError(f"grupo de paleta desconhecido: {g!r}. Disponíveis: {sorted(self.groups)}")
+                    raise KeyError(tr("unknown palette group: {g!r}. Available: {groups}", g=g, groups=sorted(self.groups)))
                 out |= set(self.groups[g])
         return out
 
@@ -93,52 +95,52 @@ class PaletteSet(BaseModel):
 # ---------------------------------------------------------------- spec
 
 class AssetSpec(BaseModel):
-    """Regras de um tipo de asset. Tudo em px; pivô e área segura com origem no canto inferior esquerdo."""
+    """Rules for an asset type. Everything in px; pivot and safe area with origin at the bottom-left corner."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str
     kind: Kind = "part"
-    canvas: tuple[int, int]                                   # (largura, altura)
-    pivot: tuple[float, float] | None = None                  # (x, y) a partir do canto inferior esquerdo
-    safe_area: tuple[int, int, int, int] | None = None        # (x, y, l, a), origem inferior esquerda
+    canvas: tuple[int, int]                                   # (width, height)
+    pivot: tuple[float, float] | None = None                  # (x, y) from the bottom-left corner
+    safe_area: tuple[int, int, int, int] | None = None        # (x, y, w, h), bottom-left origin
     outline: Literal["required", "none", "optional"] = "optional"
     outline_color: str = OUTLINE_COLOR
-    # borda do canvas conta como "fora" para o contorno? (False: juntas abertas no pivô, como o pescoço)
+    # does the canvas edge count as "outside" for the outline? (False: open joints at the pivot, like the neck)
     outline_edges: bool = False
     alpha: Literal["binary", "allow", "translucent"] = "binary"
-    # alpha="translucent" (água, aceite §8): nenhum pixel 100% transparente, alfa dentro de alpha_range e no
-    # máximo alpha_levels valores distintos
+    # alpha="translucent" (water, acceptance §8): no 100% transparent pixel, alpha within alpha_range and at most
+    # alpha_levels distinct values
     alpha_range: tuple[int, int] = (160, 192)
     alpha_levels: int = 4
     palette_group: str | None = None
     max_colors: int | None = None
     tileable: bool = False
     tile_axes: Literal["both", "x", "y"] = "both"
-    tile_tolerance: float = Field(1.5, description="emenda ≤ tolerância × diferença média entre colunas internas")
-    opaque: bool = False                                      # sem nenhum pixel transparente (tiles sólidos)
-    coverage: tuple[int, int] | None = None                   # maior dimensão do objeto (min, max), ícones
+    tile_tolerance: float = Field(1.5, description="seam ≤ tolerance × mean difference between inner columns")
+    opaque: bool = False                                      # no transparent pixel at all (solid tiles)
+    coverage: tuple[int, int] | None = None                   # largest dimension of the object (min, max), icons
     min_island: int = 2
     island_connectivity: Literal[4, 8] = 8
-    sparkle_colors: list[str] = Field(default_factory=list)   # brilhos declarados: ilhas só dessas cores passam
-    anchor: Literal["bottom", "top", "center", "floor", "none"] = "center"   # regra de encaixe do fit
+    sparkle_colors: list[str] = Field(default_factory=list)   # declared highlights: islands of only these colors pass
+    anchor: Literal["bottom", "top", "center", "floor", "none"] = "center"   # fit rule for the fit
     anchor_x: Literal["center", "left", "right"] = "center"
-    check_anchor: bool = False                                # validar pixel opaco a ≤ tolerância do pivô
+    check_anchor: bool = False                                # validate that an opaque pixel is within ≤ tolerance of the pivot
     anchor_tolerance: int = 1
     name_pattern: str | None = None
-    # cor por material (copper, iron, soul, wood, leather; outros nomes não têm regra) e tags de cor
-    # (danger, blood, castle, vania, life liberam carmim; soul, reward, noble, fire, light liberam ouro).
-    # Os parâmetros `material`/`tags` do validate() têm precedência / somam-se a estes.
+    # color by material (copper, iron, soul, wood, leather; other names have no rule) and color tags
+    # (danger, blood, castle, vania, life unlock crimson; soul, reward, noble, fire, light unlock gold).
+    # The `material`/`tags` parameters of validate() take precedence / are added to these.
     material: str | None = None
     tags: list[str] = Field(default_factory=list)
-    # 9-slice (UI): margens (L, B, R, T) como no Border do Unity; o validate() roda o check_nine_slice
+    # 9-slice (UI): margins (L, B, R, T) as in Unity's Border; validate() runs check_nine_slice
     nine_slice: tuple[int, int, int, int] | None = None
-    # hitbox lógica do jogo (l, a) em px, centrada no x do pivô e com a base no y do pivô (EnemyData w×h).
-    # Só informativa: a arte mostra, o colisor é do código; vai para o sheet.json e para as pranchas.
+    # logical hitbox of the game (w, h) in px, centered on the pivot x and with its base at the pivot y (EnemyData w×h).
+    # Informational only: the art shows it, the collider belongs to the code; it goes into sheet.json and the boards.
     hitbox: tuple[int, int] | None = None
-    # forma do bloco (tiles de 11 px): o alfa 0 tem de formar exatamente a máscara canônica (check_shape)
+    # block shape (11 px tiles): alpha 0 must form exactly the canonical mask (check_shape)
     shape: Shape | None = None
-    # espessura (aceite §7): mínimo de blocos 2x2 sólidos; None = 3 (o tile de 11 px aceita 2)
+    # thickness (acceptance §7): minimum number of solid 2x2 blocks; None = 3 (the 11 px tile accepts 2)
     min_blocks: int | None = None
     description: str = ""
 
@@ -161,10 +163,10 @@ class AssetSpec(BaseModel):
     @classmethod
     def _canvas(cls, v: tuple[int, int]) -> tuple[int, int]:
         if v[0] < 1 or v[1] < 1 or v[0] > 4096 or v[1] > 4096:
-            raise ValueError(f"canvas inválido: {v}")
+            raise ValueError(tr("invalid canvas: {v}", v=v))
         return v
 
-    # ---- helpers de coordenadas --------------------------------------
+    # ---- coordinate helpers --------------------------------------
     @property
     def width(self) -> int:
         return self.canvas[0]
@@ -174,15 +176,15 @@ class AssetSpec(BaseModel):
         return self.canvas[1]
 
     def pivot_xy(self) -> tuple[float, float]:
-        """Pivô efetivo (centro do canvas quando não declarado)."""
+        """Effective pivot (center of the canvas when not declared)."""
         return self.pivot if self.pivot is not None else (self.width / 2, self.height / 2)
 
     def safe_rect(self) -> tuple[int, int, int, int]:
-        """Área segura (x, y, l, a) com origem inferior esquerda; o canvas todo quando não declarada."""
+        """Safe area (x, y, w, h) with bottom-left origin; the whole canvas when not declared."""
         return self.safe_area if self.safe_area is not None else (0, 0, self.width, self.height)
 
     def safe_box_rows(self) -> tuple[int, int, int, int]:
-        """Área segura em coordenadas de imagem: (x0, linha0, x1, linha1) exclusivos, linha 0 = topo."""
+        """Safe area in image coordinates: (x0, row0, x1, row1) exclusive, row 0 = top."""
         x, y, w, h = self.safe_rect()
         return x, self.height - (y + h), x + w, self.height - y
 
@@ -190,20 +192,20 @@ class AssetSpec(BaseModel):
         return self.name_pattern if self.name_pattern is not None else NAME_PATTERNS.get(self.kind)
 
 
-# padrões de nome por tipo (aceite §2): tipo_bioma_nome_vNN.png, part_<conjunto>_<parte>[_L|_R]_vNN.png
+# name patterns by type (acceptance §2): type_biome_name_vNN.png, part_<set>_<part>[_L|_R]_vNN.png
 NAME_PATTERNS: dict[str, str] = {
     "part": r"^part_[a-z0-9]+(?:_[a-z0-9]+)+?(?:_[LR])?_v\d{2}\.png$",
     "tile": r"^tile_[a-z0-9]+_[a-z0-9]+(?:_[a-z0-9]+)*_v\d{2}\.png$",
     "wall": r"^wall_[a-z0-9]+_[a-z0-9]+(?:_[a-z0-9]+)*_v\d{2}\.png$",
-    # enemy_<bioma>_<nome>_vNN[_<pose>][_hit] (o _hit é a silhueta branca do flash de dano)
+    # enemy_<biome>_<name>_vNN[_<pose>][_hit] (_hit is the white silhouette of the damage flash)
     "enemy": r"^enemy_[a-z0-9]+_[a-z0-9]+_v\d{2}(?:_[a-z0-9]+)?(?:_hit)?\.png$",
     "icon": r"^icon_[a-z0-9]+(?:_[a-z0-9]+)*_v\d{2}\.png$",
-    "weapon": r"^(?:weapon|tool)_[a-z0-9]+(?:_[a-z0-9]+)*_v\d{2}\.png$",   # tool_: ferramentas (picareta)
+    "weapon": r"^(?:weapon|tool)_[a-z0-9]+(?:_[a-z0-9]+)*_v\d{2}\.png$",   # tool_: tools (pickaxe)
     "ui": r"^ui_[a-z0-9]+(?:_[a-z0-9]+)*_v\d{2}\.png$",
-    # fx_<nome>_vNN[_<quadro>][_hit] (o _hit é a silhueta branca, como nos inimigos: eco da investida)
+    # fx_<name>_vNN[_<frame>][_hit] (_hit is the white silhouette, as with enemies: dash echo)
     "fx": r"^fx_[a-z0-9]+(?:_[a-z0-9]+)*_v\d{2}(?:_[a-z0-9]+)?(?:_hit)?\.png$",
     "bg": r"^bg_[a-z0-9]+_[a-z0-9]+(?:_[a-z0-9]+)*_v\d{2}\.png$",      # bg_<bioma>_<far|mid|near>_vNN
-    # npc_<nome>_vNN[_<quadro>][_hit] (refugiados da vila: parado/falando)
+    # npc_<name>_vNN[_<frame>][_hit] (village refugees: idle/talking)
     "npc": r"^npc_[a-z0-9]+_v\d{2}(?:_[a-z0-9]+)?(?:_hit)?\.png$",
 }
 
@@ -213,128 +215,128 @@ def _part(name: str, canvas, pivot, safe, anchor, anchor_x="center", check_ancho
                 anchor=anchor, anchor_x=anchor_x, check_anchor=check_anchor, description=desc)
 
 
-# tabela do guia-de-partes.md / aceite-assetforge.md (jogo de referência, 16 PPU).
-# Inimigos já levam a tag "danger" (carmim = perigo, telegrafia do ataque).
+# table from guia-de-partes.md / aceite-assetforge.md (reference game, 16 PPU).
+# Enemies already carry the "danger" tag (crimson = danger, attack telegraphing).
 DEFAULT_SPEC_DATA: dict[str, dict[str, Any]] = {
-    "head": _part("head", (20, 20), (10, 0), (2, 0, 16, 15), "bottom", desc="cabeça: o pescoço termina no pivô"),
+    "head": _part("head", (20, 20), (10, 0), (2, 0, 16, 15), "bottom", desc="head: the neck ends at the pivot"),
     "hair": _part("hair", (20, 20), (10, 0), (2, 0, 16, 15), "bottom", check_anchor=False,
-                  desc="cabelo: sobrepõe a cabeça, mesmo canvas"),
+                  desc="hair: overlaps the head, same canvas"),
     "hat": _part("hat", (20, 20), (10, 0), (2, 0, 16, 15), "bottom", check_anchor=False,
-                 desc="chapéu/capuz: cobre a cabeça sem mudar o canvas"),
+                 desc="hat/hood: covers the head without changing the canvas"),
     "torso": _part("torso", (16, 18), (8, 0), (2, 0, 12, 16), "bottom",
-                   desc="do quadril ao pescoço (a gola dos casacos chega a y=15)"),
-    "pelvis": _part("pelvis", (14, 8), (7, 4), (2, 0, 10, 8), "center", desc="cintura e topo das pernas"),
+                   desc="from the hips to the neck (the coat collar reaches y=15)"),
+    "pelvis": _part("pelvis", (14, 8), (7, 4), (2, 0, 10, 8), "center", desc="waist and top of the legs"),
     "limb": _part("limb", (8, 12), (4, 10), (1, 2, 6, 9), "top",
-                  desc="braço alto/baixo, coxa, canela: segmento de 6 px pendurado no pivô (topo)"),
+                  desc="upper/lower arm, thigh, shin: 6 px segment hanging from the pivot (top)"),
     "limb_metal": _part("limb_metal", (8, 12), (4, 10), (1, 2, 7, 10), "top",
-                        desc="braço alto de armadura de metal (ombreira): como limb, área segura 1 px maior à direita e no topo"),
-    "hand": _part("hand", (8, 8), (4, 6), (2, 1, 5, 6), "top", desc="punho; soquete da arma 1 px abaixo do pivô"),
+                        desc="upper arm of metal armor (pauldron): like limb, safe area 1 px larger on the right and at the top"),
+    "hand": _part("hand", (8, 8), (4, 6), (2, 1, 5, 6), "top", desc="fist; weapon socket 1 px below the pivot"),
     "boot": _part("boot", (12, 12), (4, 10), (1, 0, 10, 8), "floor", check_anchor=False,
-                  desc="bota: pé para a direita, sola em y=1; o cano cobre o fim da canela"),
+                  desc="boot: foot pointing right, sole at y=1; the shaft covers the end of the shin"),
     "cape": _part("cape", (12, 14), (9, 12), (2, 0, 9, 13), "top", anchor_x="right",
-                  desc="capa: pendura no pivô (ombro, canto superior direito), cai para a esquerda"),
-    "back": _part("back", (12, 16), (8, 8), (2, 1, 6, 15), "center", desc="item de costas (aljava)"),
+                  desc="cape: hangs from the pivot (shoulder, top right corner), falls to the left"),
+    "back": _part("back", (12, 16), (8, 8), (2, 1, 6, 15), "center", desc="back item (quiver)"),
     "sword": dict(name="sword", kind="weapon", canvas=(8, 30), pivot=(4, 30), outline="required", anchor="top",
-                  description="espada na mão: pivô na empunhadura, lâmina para baixo"),
+                  description="sword in hand: pivot at the grip, blade pointing down"),
     "dagger": dict(name="dagger", kind="weapon", canvas=(6, 16), pivot=(3, 16), outline="required", anchor="top",
-                   description="adaga na mão: pivô na empunhadura"),
+                   description="dagger in hand: pivot at the grip"),
     "pickaxe": dict(name="pickaxe", kind="weapon", canvas=(16, 30), pivot=(8, 30), outline="required", anchor="top",
-                    description="picareta na mão: pivô no topo do cabo"),
+                    description="pickaxe in hand: pivot at the top of the handle"),
     "icon": dict(name="icon", kind="icon", canvas=(16, 16), pivot=(8, 8), outline="required", coverage=(11, 16),
-                 max_colors=8, palette_group="icons", anchor="center", description="ícone de item 16x16"),
+                 max_colors=8, palette_group="icons", anchor="center", description="16x16 item icon"),
     "tile": dict(name="tile", kind="tile", canvas=(16, 16), pivot=(8, 8), outline="none", tileable=True,
-                 opaque=True, max_colors=8, anchor="center", description="tile sólido tileável 16x16"),
+                 opaque=True, max_colors=8, anchor="center", description="16x16 tileable solid tile"),
     "tile_top": dict(name="tile_top", kind="tile", canvas=(16, 16), pivot=(8, 8), outline="none", tileable=True,
                      tile_axes="x", opaque=True, max_colors=12, anchor="center",
-                     description="borda de topo: tileável só na horizontal, até 12 cores (grama/musgo + material)"),
+                     description="top edge: tileable only horizontally, up to 12 colors (grass/moss + material)"),
     "tile_edge": dict(name="tile_edge", kind="tile", canvas=(16, 16), pivot=(8, 8), outline="none", tileable=False,
                       opaque=True, max_colors=12, anchor="center",
-                      description="variante de autotile com lado exposto (top_l, top_r, _m00.._m13): não repete no "
-                                  "lado exposto (a coerência é do check_autotile), até 12 cores"),
+                      description="autotile variant with an exposed side (top_l, top_r, _m00.._m13): does not repeat "
+                                  "on the exposed side (coherence is up to check_autotile), up to 12 colors"),
     "tile_open": dict(name="tile_open", kind="tile", canvas=(16, 16), pivot=(8, 8), outline="optional",
                       tileable=True, tile_axes="x", opaque=False, max_colors=8, anchor="center",
-                      description="tile com transparência declarada (plataforma, espinho, tocha, água de superfície)"),
+                      description="tile with declared transparency (platform, spike, torch, surface water)"),
     "tile_water": dict(name="tile_water", kind="tile", canvas=(16, 16), pivot=(8, 8), outline="none",
                        tileable=True, opaque=False, alpha="translucent", max_colors=8, anchor="center",
-                       description="água (aceite §8): translúcida, alfa 160..192 em até 4 níveis, sem pixel vazio"),
+                       description="water (acceptance §8): translucent, alpha 160..192 in up to 4 levels, no empty pixel"),
     "tile_water_surface": dict(name="tile_water_surface", kind="tile", canvas=(16, 16), pivot=(8, 8),
                                outline="none", tileable=True, tile_axes="x", opaque=False, alpha="translucent",
                                max_colors=8, anchor="center",
-                               description="superfície da água (aceite §8): como tile_water, repete só em x"),
+                               description="water surface (acceptance §8): like tile_water, repeats only in x"),
     "wall": dict(name="wall", kind="wall", canvas=(16, 16), pivot=(8, 8), outline="none", tileable=True,
                  opaque=True, max_colors=8, palette_group="parede/catacumba", anchor="center",
-                 description="parede de fundo tileável, mais escura e com pouco contraste"),
+                 description="tileable background wall, darker and with low contrast"),
     "enemy": dict(name="enemy", kind="enemy", canvas=(40, 60), pivot=(10, 0), outline="required", anchor="bottom",
                   tags=["danger"],
-                  description="inimigo de solo (esqueleto): pés no chão"),
-    # esqueleto da Catacumba: pivô do .meta (0.25, 0) = (10, 0) px; o pé mais
-    # baixo toca y=0 e algum pixel opaco fica a ≤ 1 px do pivô em toda pose. Área segura: 1 px livre nas
-    # laterais e no topo (o contorno não encosta na borda do canvas; o ataque alcança até x=38).
+                  description="ground enemy (skeleton): feet on the ground"),
+    # Catacomb skeleton: .meta pivot (0.25, 0) = (10, 0) px; the lowest foot touches y=0 and some opaque pixel is
+    # within ≤ 1 px of the pivot in every pose. Safe area: 1 px free on the sides and top (the outline does not touch
+    # the canvas edge; the attack reaches x=38).
     "enemy_skeleton": dict(name="enemy_skeleton", kind="enemy", canvas=(40, 60), pivot=(10, 0),
                            safe_area=(1, 0, 38, 59), outline="required", anchor="bottom", check_anchor=True,
                            palette_group="inimigo/esqueleto", tags=["danger"],
-                           description="esqueleto da Catacumba 40x60: pivô (10, 0) = (0.25, 0) do .meta, pés em y=0, "
-                                       "olha para a direita; poses por classe (locomoção, ataque, dano, morte)"),
+                           description="Catacomb skeleton 40x60: pivot (10, 0) = (0.25, 0) of the .meta, feet at "
+                                       "y=0, faces right; poses by class (locomotion, attack, damage, death)"),
     "enemy_flyer":dict(name="enemy_flyer", kind="enemy", canvas=(32, 24), pivot=(16, 12), outline="required",
                         tags=["danger"],
-                        anchor="center", description="inimigo voador (morcego): pivô no centro"),
-    # inimigos da 1ª ala (briefing dos inimigos): canvas e pivô sugeridos,
-    # hitbox do EnemyData, ≤ 13 cores por quadro. Os grupos inimigo/<nome> ainda não foram aprovados:
-    # o palette_group é a união dos grupos aprovados mais próximos (ver PROVISIONAL_ENEMY_GROUPS).
+                        anchor="center", description="flying enemy (bat): pivot at the center"),
+    # enemies of the 1st wing (enemy briefing): suggested canvas and pivot,
+    # EnemyData hitbox, ≤ 13 colors per frame. The inimigo/<name> groups have not been approved yet:
+    # the palette_group is the union of the closest approved groups (see PROVISIONAL_ENEMY_GROUPS).
     **{k: dict(name=k, kind="enemy", canvas=cv, pivot=pv, safe_area=(1, 0, cv[0] - 2, cv[1] - 1), outline="required",
-               # cão: quadrúpede com o corpo centrado no pivô (12, 0) = meio da hitbox 24x16; o pivô cai entre
-               # as patas no galope, então só a linha do chão (check_pose_set) vale como âncora
+               # hound: quadruped with the body centered on the pivot (12, 0) = middle of the 24x16 hitbox; the pivot falls between
+               # the paws in the gallop, so only the ground line (check_pose_set) counts as an anchor
                anchor="bottom", check_anchor=(k != "enemy_hound"), palette_group=grp, max_colors=13, tags=tg,
                hitbox=hb,
                description=desc)
        for k, cv, pv, hb, grp, tg, desc in (
            ("enemy_zombie", (40, 60), (10, 0), (12, 32), "inimigo/esqueleto+personagem/legs", ["danger"],
-            "zumbi da Catacumba 40x60, pivô (10, 0), hitbox 12x32; carne cinza-esverdeada, trapo e osso do esqueleto"),
+            "Catacomb zombie 40x60, pivot (10, 0), hitbox 12x32; gray-green flesh, rags and skeleton bone"),
            ("enemy_hound", (48, 32), (12, 0), (24, 16), "inimigo/esqueleto+personagem/back", ["danger"],
-            "cão da Catacumba 48x32, pivô (12, 0), hitbox 24x16; corpo baixo e comprido, couro e osso"),
+            "Catacomb hound 48x32, pivot (12, 0), hitbox 24x16; low, long body, leather and bone"),
            ("enemy_archer", (40, 60), (10, 0), (10, 32), "inimigo/esqueleto+personagem/back", ["danger"],
-            "arqueiro esqueleto 40x60, pivô (10, 0), hitbox 10x32; capuz de couro e arco (flecha à parte)"),
+            "skeleton archer 40x60, pivot (10, 0), hitbox 10x32; leather hood and bow (arrow separate)"),
            ("enemy_armor", (48, 64), (12, 0), (14, 36), "personagem/gloves", ["danger"],
-            "armadura vazia 48x64, pivô (12, 0), hitbox 14x36; aço escurecido, brilho carmim fraco no elmo"),
+            "empty armor 48x64, pivot (12, 0), hitbox 14x36; darkened steel, faint crimson glow in the helm"),
            ("enemy_knight", (56, 64), (14, 0), (14, 38), "personagem/chest", ["danger", "vania", "noble"],
-            "cavaleiro de Vânia 56x64, pivô (14, 0), hitbox 14x38; aço + casaco carmim e dourado de Vânia"),
+            "Vania knight 56x64, pivot (14, 0), hitbox 14x38; steel + crimson and gold Vania coat"),
        )},
-    # projétil inimigo (flecha do arqueiro, ~8x3 + contorno): branco brilhante com ponta carmim (tag danger)
+    # enemy projectile (archer's arrow, ~8x3 + outline): bright white with a crimson tip (danger tag)
     "fx_projectile": dict(name="fx_projectile", kind="fx", canvas=(10, 5), pivot=(5, 2.5), outline="required",
                           palette_group="fx", tags=["danger"], anchor="center", max_colors=6, hitbox=(8, 3),
-                          description="projétil inimigo 8x3 + contorno (10x5), pivô no centro; aponta para a direita"),
+                          description="enemy projectile 8x3 + outline (10x5), pivot at the center; points right"),
     "crack": dict(name="crack", kind="fx", canvas=(16, 16), pivot=(8, 8), outline="optional", palette_group="fx",
                   anchor="center",
-                  description="rachadura de mineração (núcleo escuro acumulativo entre estágios; o reflexo claro pode mudar; "
-                              "núcleo escuro de 1 px não é contorno)"),
-    # alerta de ataque (aceite do esqueleto v02, 13/10/2026): o "!" sai do sprite do inimigo e vira efeito
-    # separado, ligado pelo jogo no quadro de "preparando". Carmim do núcleo (tag danger), contorno de 1 px.
+                  description="mining crack (cumulative dark core between stages; the light reflection may change; a "
+                              "1 px dark core is not an outline)"),
+    # attack alert (skeleton v02 acceptance, 13 Oct 2026): the "!" leaves the enemy sprite and becomes a separate
+    # effect, hooked up by the game on the "preparing" frame. Core crimson (danger tag), 1 px outline.
     "fx_alert": dict(name="fx_alert", kind="fx", canvas=(5, 10), pivot=(2.5, 0), outline="required",
                      palette_group="fx", tags=["danger"], anchor="bottom",
-                     description="alerta \"!\" 3x8 + contorno (5x10), pivô no centro da base; o jogo posiciona "
-                                 "acima da cabeça do inimigo"),
-    # fundos de parallax (entrega 6): a janela da câmera inteira (640x360 @ 16 PPU), repete só em x,
-    # sem contorno. A distante (céu) é opaca; a média e a próxima têm transparência binária.
+                     description="alert \"!\" 3x8 + outline (5x10), pivot at the center of the base; the game "
+                                 "positions it above the enemy's head"),
+    # parallax backgrounds (delivery 6): the whole camera window (640x360 @ 16 PPU), repeats only in x,
+    # no outline. The far one (sky) is opaque; the middle and near ones have binary transparency.
     "parallax": dict(name="parallax", kind="bg", canvas=(640, 360), pivot=(320, 0), outline="none", tileable=True,
                      tile_axes="x", opaque=True, max_colors=24, anchor="none",
-                     description="camada de parallax opaca 640x360 (a distante, com o céu), repete na horizontal"),
+                     description="opaque 640x360 parallax layer (the far one, with the sky), repeats horizontally"),
     "parallax_open": dict(name="parallax_open", kind="bg", canvas=(640, 360), pivot=(320, 0), outline="none",
                           tileable=True, tile_axes="x", opaque=False, max_colors=24, anchor="none",
-                          description="camada de parallax 640x360 com transparência binária (média/próxima), repete em x"),
-    # NPCs da vila: quadro inteiro 32x48 (2x3 tiles), pivô (16, 0) = sola no
-    # chão, olha para a direita. Cabe o jogador montado pelo rig (42 px de altura, x −11..8 em volta da raiz)
-    # com folga para chapéu/capuz e adereços. 1 px livre nas laterais e no topo (o contorno não encosta).
+                          description="640x360 parallax layer with binary transparency (middle/near), repeats in x"),
+    # village NPCs: full 32x48 frame (2x3 tiles), pivot (16, 0) = sole on the
+    # ground, faces right. Fits the player assembled by the rig (42 px tall, x −11..8 around the root)
+    # with room for hat/hood and accessories. 1 px free on the sides and top (the outline does not touch).
     "npc": dict(name="npc", kind="npc", canvas=(32, 48), pivot=(16, 0), safe_area=(1, 0, 30, 47),
                 outline="required", anchor="bottom", check_anchor=True, palette_group="personagem/npc",
-                description="NPC da vila 32x48, pivô (16, 0) = sola; poses parado/falando com chão estável"),
+                description="village NPC 32x48, pivot (16, 0) = sole; idle/talking poses with a stable ground"),
     "cursor": dict(name="cursor", kind="ui", canvas=(18, 18), pivot=(9, 9), outline="none", anchor="center",
                    sparkle_colors=["#ffffff"],
-                   description="cursor de mineração 18x18, branco puro (anel tracejado: traços brancos declarados)"),
+                   description="mining cursor 18x18, pure white (dashed ring: declared white strokes)"),
 }
 
 
 def _ui(name: str, canvas, border: int | None = None, outline: str = "optional", desc: str = "", **kw) -> dict[str, Any]:
-    """Peça de UI (lote 2 da Vera): grupo de paleta "ui", pivô no centro; `border` = 9-slice simétrico."""
+    """UI piece (Vera's batch 2): palette group "ui", pivot at the center; `border` = symmetric 9-slice."""
     d = dict(name=name, kind="ui", canvas=canvas, outline=outline, palette_group="ui", anchor="center",
              description=desc, **kw)
     if border is not None:
@@ -342,93 +344,93 @@ def _ui(name: str, canvas, border: int | None = None, outline: str = "optional",
     return d
 
 
-# UI, lote 2 (especificação da Vera, entrega 7): 9-slices com borda simétrica, estados como arquivos separados
+# UI, batch 2 (Vera's specification, delivery 7): 9-slices with a symmetric border, states as separate files
 UI_SPEC_DATA: dict[str, dict[str, Any]] = {
-    "ui_row": _ui("ui_row", (16, 16), 2, desc="linha de menu 9-slice (normal/focus/pressed)"),
+    "ui_row": _ui("ui_row", (16, 16), 2, desc="9-slice menu row (normal/focus/pressed)"),
     "ui_slot_icon": _ui("ui_slot_icon", (16, 16), outline="required", max_colors=4, coverage=(9, 16),
-                        desc="silhueta monocromática de slot de equipamento vazio"),
-    "ui_heal_ring": _ui("ui_heal_ring", (22, 22), max_colors=4, desc="anel de recarga (Image radial, tingido)"),
+                        desc="monochrome silhouette of an empty equipment slot"),
+    "ui_heal_ring": _ui("ui_heal_ring", (22, 22), max_colors=4, desc="cooldown ring (radial Image, tinted)"),
     "ui_cooldown_fill": _ui("ui_cooldown_fill", (16, 16), opaque=True, max_colors=1,
-                            desc="quadrado branco para preenchimento radial de recarga"),
-    "ui_minimap_frame": _ui("ui_minimap_frame", (16, 16), 2, desc="moldura 9-slice do minimapa (64x40)"),
-    "ui_mapcell": _ui("ui_mapcell", (6, 4), min_island=1, desc="célula do minimapa (com 1 px de vão à direita/embaixo)"),
-    "ui_mapcell_lg": _ui("ui_mapcell_lg", (12, 8), min_island=1, desc="célula da tela de Mapa"),
-    "ui_room_icon": _ui("ui_room_icon", (8, 8), outline="required", max_colors=6, desc="ícone de sala 8x8"),
-    "ui_boss_frame": _ui("ui_boss_frame", (8, 8), 2, desc="moldura 9-slice da barra do chefe (200x8)"),
-    "ui_boss_poise_fill": _ui("ui_boss_poise_fill", (1, 2), opaque=True, desc="postura do chefe (âmbar, 1x2)"),
-    "ui_slider": _ui("ui_slider", (8, 6), 2, desc="trilho/preenchimento de slider 9-slice"),
-    "ui_slider_knob": _ui("ui_slider_knob", (8, 12), desc="botão do slider"),
-    "ui_toggle": _ui("ui_toggle", (24, 12), desc="chave liga/desliga"),
-    "ui_toast": _ui("ui_toast", (16, 16), 3, desc="aviso (toast) 9-slice"),
-    "ui_tooltip": _ui("ui_tooltip", (16, 16), 2, desc="dica (tooltip) 9-slice"),
-    "ui_scroll": _ui("ui_scroll", (6, 6), 2, desc="barra de rolagem (trilho/polegar) 9-slice"),
-    "ui_stepper": _ui("ui_stepper", (16, 16), desc="botão −/+ do stepper"),
-    "ui_cursor_pointer": _ui("ui_cursor_pointer", (12, 12), outline="required", desc="cursor do mouse (seta/mão)"),
-    "ui_divider": _ui("ui_divider", (3, 3), 1, desc="divisor 9-slice (linha)"),
-    # lote 3 (§12.7 da Vera, modo Plataforma)
-    "ui_panel_stone": _ui("ui_panel_stone", (16, 16), 4, desc="painel de pedra 9-slice (modo Plataforma), miolo escuro"),
-    "ui_slot_tall": _ui("ui_slot_tall", (40, 88), desc="slot alto das mãos (arma), normal/focus/locked"),
-    "ui_preset_tab": _ui("ui_preset_tab", (40, 40), desc="aba de preset (normal/focus/active) e o \"+\""),
+                            desc="white square for the radial cooldown fill"),
+    "ui_minimap_frame": _ui("ui_minimap_frame", (16, 16), 2, desc="9-slice minimap frame (64x40)"),
+    "ui_mapcell": _ui("ui_mapcell", (6, 4), min_island=1, desc="minimap cell (with a 1 px gap on the right/bottom)"),
+    "ui_mapcell_lg": _ui("ui_mapcell_lg", (12, 8), min_island=1, desc="Map screen cell"),
+    "ui_room_icon": _ui("ui_room_icon", (8, 8), outline="required", max_colors=6, desc="8x8 room icon"),
+    "ui_boss_frame": _ui("ui_boss_frame", (8, 8), 2, desc="9-slice frame of the boss bar (200x8)"),
+    "ui_boss_poise_fill": _ui("ui_boss_poise_fill", (1, 2), opaque=True, desc="boss poise (amber, 1x2)"),
+    "ui_slider": _ui("ui_slider", (8, 6), 2, desc="9-slice slider track/fill"),
+    "ui_slider_knob": _ui("ui_slider_knob", (8, 12), desc="slider knob"),
+    "ui_toggle": _ui("ui_toggle", (24, 12), desc="on/off switch"),
+    "ui_toast": _ui("ui_toast", (16, 16), 3, desc="9-slice notice (toast)"),
+    "ui_tooltip": _ui("ui_tooltip", (16, 16), 2, desc="9-slice hint (tooltip)"),
+    "ui_scroll": _ui("ui_scroll", (6, 6), 2, desc="9-slice scrollbar (track/thumb)"),
+    "ui_stepper": _ui("ui_stepper", (16, 16), desc="stepper −/+ button"),
+    "ui_cursor_pointer": _ui("ui_cursor_pointer", (12, 12), outline="required", desc="mouse cursor (arrow/hand)"),
+    "ui_divider": _ui("ui_divider", (3, 3), 1, desc="9-slice divider (line)"),
+    # batch 3 (Platform mode)
+    "ui_panel_stone": _ui("ui_panel_stone", (16, 16), 4, desc="9-slice stone panel (Platform mode), dark center"),
+    "ui_slot_tall": _ui("ui_slot_tall", (40, 88), desc="tall hands slot (weapon), normal/focus/locked"),
+    "ui_preset_tab": _ui("ui_preset_tab", (40, 40), desc="preset tab (normal/focus/active) and the \"+\""),
 }
 DEFAULT_SPEC_DATA.update(UI_SPEC_DATA)
 
 
 def _fx_soul(name: str, canvas, pivot, outline: str = "none", sparkle: tuple[str, ...] = (), desc: str = "",
              **kw) -> dict[str, Any]:
-    """Efeito de alma ofensiva (fx-almas-ofensivas.md): grupo de paleta fx/alma (contorno,
-    carmim escuro/médio, núcleo quente, branco), tag soul (libera o carmim), no máximo 6 cores, alfa binário
-    (aceite §2/§8: o "translúcido" é feito com tons, não com alfa). `sparkle`: faíscas declaradas (ilhas de 1 px)."""
+    """Offensive soul effect (fx-almas-ofensivas.md): palette group fx/alma (outline,
+    dark/medium crimson, hot core, white), soul tag (unlocks crimson), at most 6 colors, binary alpha
+    (acceptance §2/§8: "translucent" is done with tones, not with alpha). `sparkle`: declared sparks (1 px islands)."""
     return dict(name=name, kind="fx", canvas=canvas, pivot=pivot, outline=outline, palette_group="fx/alma",
                 tags=["soul"], max_colors=6, anchor="center", sparkle_colors=list(sparkle), description=desc, **kw)
 
 
 _SPARK = ("#ffffff", "#ff8a96")
-# efeitos das 6 almas ofensivas + 3 peças comuns (fx-almas-ofensivas.md). Projéteis (corpo
-# que o jogador precisa ler pela silhueta) levam contorno 1 px; rastros, auras e estouros não (aceite §2: efeito
-# sem contorno). Rastros: pivô na ponta da direita (encosta no projétil, que voa para a direita).
+# effects of the 6 offensive souls + 3 common pieces (fx-almas-ofensivas.md). Projectiles (body
+# that the player must read by its silhouette) get a 1 px outline; trails, auras and bursts do not (acceptance §2:
+# effect without outline). Trails: pivot at the right tip (touches the projectile, which flies to the right).
 FX_SOUL_SPEC_DATA: dict[str, dict[str, Any]] = {
     "fx_alma_conjuracao": _fx_soul("fx_alma_conjuracao", (24, 24), (12, 12), sparkle=_SPARK,
-                                   desc="aura de conjuração na mão (cresce, pulsa, solta), 6 quadros"),
+                                   desc="casting aura on the hand (grows, pulses, releases), 6 frames"),
     "fx_alma_impacto": _fx_soul("fx_alma_impacto", (32, 32), (16, 16), sparkle=_SPARK,
-                                desc="estouro carmim no ponto de acerto, 5 quadros"),
+                                desc="crimson burst at the hit point, 5 frames"),
     "fx_alma_brasa": _fx_soul("fx_alma_brasa", (3, 3), (1.5, 1.5), min_island=1,
-                              desc="brasa solta: atlas de 3 tamanhos (1, 2 e 3 px)"),
+                              desc="loose ember: atlas of 3 sizes (1, 2 and 3 px)"),
     "fx_alma_morcego_voo": _fx_soul("fx_alma_morcego_voo", (16, 12), (8, 6), outline="required",
-                                    desc="morcego carmim (projétil), 3 quadros de batida de asa"),
+                                    desc="crimson bat (projectile), 3 wing-flap frames"),
     "fx_alma_morcego_rastro": _fx_soul("fx_alma_morcego_rastro", (8, 6), (8, 3), sparkle=_SPARK,
-                                       desc="cauda de 8 px atrás do morcego"),
+                                       desc="8 px tail behind the bat"),
     "fx_alma_flecha": _fx_soul("fx_alma_flecha", (16, 5), (8, 2.5), outline="required",
-                               desc="flecha espectral 16x5 (haste e pena fantasma), 2 quadros de brilho"),
+                               desc="spectral arrow 16x5 (ghost shaft and feather), 2 glow frames"),
     "fx_alma_flecha_rastro": _fx_soul("fx_alma_flecha_rastro", (24, 3), (24, 1.5),
-                                      desc="linha que se apaga atrás da flecha, 24x3"),
+                                      desc="line that fades out behind the arrow, 24x3"),
     "fx_alma_investida_eco": _fx_soul("fx_alma_investida_eco", (36, 40), (18, 5), outline="required",
-                                      desc="eco carmim do jogador na pose do dash (rig, capa a -60°); pivô = raiz "
-                                           "do personagem (pés)"),
+                                      desc="crimson echo of the player in the dash pose (rig, cape at -60°); pivot = "
+                                           "character root (feet)"),
     "fx_alma_investida_vento": _fx_soul("fx_alma_investida_vento", (24, 16), (12, 8),
-                                        desc="3 linhas de velocidade da investida, 3 quadros em laço"),
+                                        desc="3 speed lines of the charge, 3 frames in a loop"),
     "fx_alma_machado": _fx_soul("fx_alma_machado", (16, 16), (8, 8), outline="required",
-                                desc="machado duplo girando (projétil), 4 quadros de giro"),
+                                desc="spinning double axe (projectile), 4 spin frames"),
     "fx_alma_machado_arco": _fx_soul("fx_alma_machado_arco", (32, 32), (16, 16),
-                                     desc="rastro curvo do machado, 4 quadros"),
+                                     desc="curved trail of the axe, 4 frames"),
     "fx_alma_fatuo": _fx_soul("fx_alma_fatuo", (12, 12), (6, 6), outline="required",
-                              desc="fogo-fátuo (esfera teleguiada), 4 quadros de chama"),
+                              desc="will-o'-the-wisp (homing sphere), 4 flame frames"),
     "fx_alma_fatuo_explosao": _fx_soul("fx_alma_fatuo_explosao", (48, 48), (24, 24), sparkle=_SPARK,
-                                       desc="explosão de 24 px de raio (nível III), 6 quadros"),
+                                       desc="explosion with a 24 px radius (level III), 6 frames"),
     "fx_alma_corte_onda": _fx_soul("fx_alma_corte_onda", (96, 24), (48, 12), outline="required",
-                                   desc="onda de lâmina crescente 96x24 (6 tiles), 5 quadros: nasce, abre, afina"),
+                                   desc="crescent blade wave 96x24 (6 tiles), 5 frames: emerges, opens, thins out"),
     "fx_alma_corte_centelha": _fx_soul("fx_alma_corte_centelha", (8, 8), (4, 4), sparkle=_SPARK,
-                                       desc="centelha na borda da onda"),
+                                       desc="spark at the edge of the wave"),
 }
 DEFAULT_SPEC_DATA.update(FX_SOUL_SPEC_DATA)
 
-# ---------------------------------------------------------------- blocos de 11 px (spec-blocos-11px.md)
-# Tile = 11x11, PPU 16, pivô no centro (5.5, 5.5). Base ≤ 8 cores, topo ≤ 10; espessura ≥ 2 blocos 2x2.
-# Nomes: tile_<bioma>_<mat>_<forma>[_<var>]_vNN.png; autotile só do full (_full_mNN, _full_top[_l|_r|_b]).
+# ---------------------------------------------------------------- 11 px blocks (spec-blocos-11px.md)
+# Tile = 11x11, PPU 16, pivot at the center (5.5, 5.5). Base ≤ 8 colors, top ≤ 10; thickness ≥ 2 blocks of 2x2.
+# Names: tile_<biome>_<mat>_<shape>[_<var>]_vNN.png; autotile only for full (_full_mNN, _full_top[_l|_r|_b]).
 TILE11 = 11
 _T11 = (TILE11, TILE11)
 _P11 = (TILE11 / 2, TILE11 / 2)
-_MAT = r"[a-z0-9]+(?:_[a-z0-9]+)*?"            # material (pode ter _: ore_copper)
-_VAR = r"(?:_[bcd])?"                           # variação b/c (d = pedra calma dos minérios)
+_MAT = r"[a-z0-9]+(?:_[a-z0-9]+)*?"            # material (may contain _: ore_copper)
+_VAR = r"(?:_[bcd])?"                           # variation b/c (d = calm stone of the ores)
 SHAPE_PATTERN = re.compile(r"_(full|slope_down|slope_up|peak|half)(?:_|$)")
 
 
@@ -440,69 +442,70 @@ def _tile11(name: str, desc: str, **kw: Any) -> dict[str, Any]:
 
 
 TILE11_SPEC_DATA: dict[str, dict[str, Any]] = {
-    "tile11": _tile11("tile11", "bloco cheio 11x11 tileável (base, _b/_c, máscara 15), até 8 cores",
+    "tile11": _tile11("tile11", "11x11 tileable full block (base, _b/_c, mask 15), up to 8 colors",
                       tileable=True, opaque=True, max_colors=8, shape="full",
                       name_pattern=rf"^tile_[a-z0-9]+_{_MAT}_full{_VAR}(?:_m15)?_v\d{{2}}\.png$"),
-    "tile11_top": _tile11("tile11_top", "topo do bloco cheio 11x11 (_full_top, _full_top_b, máscara 14): tileável só "
-                                        "na horizontal, até 10 cores (crosta + material)",
+    "tile11_top": _tile11("tile11_top", "top of the 11x11 full block (_full_top, _full_top_b, mask 14): tileable "
+                                        "only horizontally, up to 10 colors (crust + material)",
                           tileable=True, tile_axes="x", opaque=True, max_colors=10, shape="full",
                           name_pattern=rf"^tile_[a-z0-9]+_{_MAT}_full{_VAR}(?:_top(?:_b)?|_m14)_v\d{{2}}\.png$"),
-    "tile11_edge": _tile11("tile11_edge", "variante de autotile 11x11 com lado exposto (_full_top_l/_r, _full_mNN): "
-                                          "não repete no lado exposto (coerência no check_autotile), até 10 cores",
+    "tile11_edge": _tile11("tile11_edge", "11x11 autotile variant with an exposed side (_full_top_l/_r, _full_mNN): "
+                                          "does not repeat on the exposed side (coherence in check_autotile), up to "
+                                          "10 colors",
                            tileable=False, opaque=True, max_colors=10,
                            name_pattern=rf"^tile_[a-z0-9]+_{_MAT}_full{_VAR}(?:_top_[lr]|_m\d{{2}})_v\d{{2}}\.png$"),
-    "wall11": _tile11("wall11", "parede de fundo 11x11 tileável, mais escura e com pouco contraste",
+    "wall11": _tile11("wall11", "11x11 tileable background wall, darker and with low contrast",
                       kind="wall", tileable=True, opaque=True, max_colors=8, palette_group="parede/catacumba"),
     **{f"tile11_{s}": _tile11(f"tile11_{s}", desc, tileable=False, opaque=False, max_colors=10, shape=s,
                               name_pattern=rf"^tile_[a-z0-9]+_{_MAT}_{s}(?:_[bc])?_v\d{{2}}\.png$")
        for s, desc in (
-           ("slope_down", "ladeira descendo à direita (\\) 11x11: ângulo reto embaixo à esquerda, crosta na hipotenusa"),
-           ("slope_up", "ladeira subindo à direita (/) 11x11: ângulo reto embaixo à direita, crosta na hipotenusa"),
-           ("peak", "pico/telhado 11x11: vértice em cima no centro (coluna 5), base inteira, crosta nas 2 hipotenusas"),
-           ("half", "meio-bloco 11x11: retângulo nas linhas de baixo (ver HALF_ROWS), crosta no topo"),
+           ("slope_down", "slope descending to the right (\\) 11x11: right angle at the bottom left, crust on the hypotenuse"),
+           ("slope_up", "slope rising to the right (/) 11x11: right angle at the bottom right, crust on the hypotenuse"),
+           ("peak", "peak/roof 11x11: vertex at the top center (column 5), full base, crust on the 2 hypotenuses"),
+           ("half", "half block 11x11: rectangle in the bottom rows (see HALF_ROWS), crust on top"),
        )},
 }
 DEFAULT_SPEC_DATA.update(TILE11_SPEC_DATA)
 
 
-# ---------------------------------------------------------------- madeira e árvores (spec-blocos-11px.md §6)
-# Decisão de arte: a árvore é montada com TILES de 11x11 (tronco da largura de 1 bloco), como o
-# mundo por semente já põe os blocos de tronco (id 17), folha (id 18) e madeira (id 9). Sem contorno, alfa
-# binário (a folha "translúcida" é feita de furos alfa 0 entre os cachos), sem carmim e sem dourado.
+# ---------------------------------------------------------------- wood and trees (spec-blocos-11px.md §6)
+# Art decision: the tree is assembled from 11x11 TILES (trunk 1 block wide), as the seeded
+# world already places the trunk (id 17), leaf (id 18) and wood (id 9) blocks. No outline, binary alpha
+# (the "translucent" leaf is made of alpha 0 holes between the clusters), no crimson and no gold.
 TREE11_SPEC_DATA: dict[str, dict[str, Any]] = {
-    "tile11_trunk": _tile11("tile11_trunk", "tronco 11x11 (_b/_c): casca que repete na vertical; margem "
-                                            "transparente dos lados (o tronco não ocupa o bloco inteiro)",
+    "tile11_trunk": _tile11("tile11_trunk", "11x11 trunk (_b/_c): bark that repeats vertically; transparent margin "
+                                            "on the sides (the trunk does not fill the whole block)",
                             tileable=True, tile_axes="y", opaque=False, max_colors=8,
                             name_pattern=rf"^tile_[a-z0-9]+_trunk(?:_[bc])?_v\d{{2}}\.png$"),
-    "tile11_tree": _tile11("tile11_tree", "peça de árvore 11x11 que não repete: base com raízes, topo do tronco, "
-                                          "galhos _l/_r (ponta dentro do tile)",
+    "tile11_tree": _tile11("tile11_tree", "11x11 tree piece that does not repeat: base with roots, top of the trunk, "
+                                          "branches _l/_r (tip inside the tile)",
                            tileable=False, opaque=False, max_colors=8,
                            name_pattern=rf"^tile_[a-z0-9]+_(?:trunk_base|trunk_top|branch_[lr])_v\d{{2}}\.png$"),
-    "tile11_leaf": _tile11("tile11_leaf", "folha 11x11 (_b/_c): cachos com furos alfa 0; repete nas 4 direções "
-                                          "(copas de vários tiles)",
+    "tile11_leaf": _tile11("tile11_leaf", "11x11 leaf (_b/_c): clusters with alpha 0 holes; repeats in all 4 "
+                                          "directions (canopies of several tiles)",
                            tileable=True, opaque=False, max_colors=8,
                            name_pattern=rf"^tile_[a-z0-9]+_leaf(?:_[bc])?_v\d{{2}}\.png$"),
-    "tile11_platform": _tile11("tile11_platform", "plataforma de madeira 11x4, atravessável por baixo; repete em x",
+    "tile11_platform": _tile11("tile11_platform", "11x4 wooden platform, passable from below; repeats in x",
                                canvas=(TILE11, 4), pivot=(TILE11 / 2, 2), tileable=True, tile_axes="x",
                                opaque=False, max_colors=8,
                                name_pattern=rf"^tile_[a-z0-9]+_{_MAT}_platform(?:_[bc])?_v\d{{2}}\.png$"),
-    # tiles com transparência e água em 11 px (redesenho dos de 16: areia/cascalho são tile11 comuns)
-    "tile11_open": _tile11("tile11_open", "tile 11x11 com transparência declarada (tocha, espinho)", outline="optional",
+    # tiles with transparency and water at 11 px (redraw of the 16 px ones: sand/gravel are plain tile11)
+    "tile11_open": _tile11("tile11_open", "11x11 tile with declared transparency (torch, spike)", outline="optional",
                            tileable=True, tile_axes="x", opaque=False, max_colors=8),
-    "tile11_water": _tile11("tile11_water", "água 11x11 (aceite §8): translúcida, alfa 160..192 em até 4 níveis, "
-                                            "sem pixel vazio", tileable=True, opaque=False, alpha="translucent",
+    "tile11_water": _tile11("tile11_water", "11x11 water (acceptance §8): translucent, alpha 160..192 in up to 4 "
+                                            "levels, no empty pixel", tileable=True, opaque=False, alpha="translucent",
                             max_colors=8),
-    "tile11_water_surface": _tile11("tile11_water_surface", "superfície da água 11x11 (aceite §8): como tile11_water, "
-                                                            "repete só em x", tileable=True, tile_axes="x",
+    "tile11_water_surface": _tile11("tile11_water_surface", "11x11 water surface (acceptance §8): like tile11_water, "
+                                                            "repeats only in x", tileable=True, tile_axes="x",
                                     opaque=False, alpha="translucent", max_colors=8),
-    "tile11_door": _tile11("tile11_door", "porta 11x33 (1x3 blocos), fechada ou aberta (_open); pivô na base central",
+    "tile11_door": _tile11("tile11_door", "11x33 door (1x3 blocks), closed or open (_open); pivot at the bottom center",
                            canvas=(TILE11, 33), pivot=(TILE11 / 2, 0), tileable=False, opaque=False, max_colors=10,
                            anchor="bottom",
                            name_pattern=rf"^tile_[a-z0-9]+_{_MAT}_door(?:_open)?_v\d{{2}}\.png$"),
 }
 DEFAULT_SPEC_DATA.update(TREE11_SPEC_DATA)
 
-# prefixo do nome do arquivo -> preset de UI (o mais longo primeiro)
+# file name prefix -> UI preset (longest first)
 UI_FILE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("ui_slot_empty_", "ui_slot_icon"), ("ui_heal_ring", "ui_heal_ring"), ("ui_cooldown_fill", "ui_cooldown_fill"),
     ("ui_minimap_frame", "ui_minimap_frame"), ("ui_mapcell_lg_", "ui_mapcell_lg"), ("ui_mapcell_", "ui_mapcell"),
@@ -521,11 +524,11 @@ PART_SPEC_ALIASES: dict[str, str] = {
 
 
 def make_specs(overrides: dict[str, Any] | None = None, base: dict[str, dict[str, Any]] | None = None) -> dict[str, AssetSpec]:
-    """Presets + sobrescritas do projeto. Uma chave existente mescla campos; uma nova cria spec."""
+    """Presets + project overrides. An existing key merges fields; a new one creates a spec."""
     data = {k: dict(v) for k, v in (base or DEFAULT_SPEC_DATA).items()}
     for name, ov in (overrides or {}).items():
         if not isinstance(ov, dict):
-            raise ValueError(f"spec {name!r} deve ser um objeto")
+            raise ValueError(tr("spec {name!r} must be an object", name=name))
         merged = {**data.get(name, {}), **ov}
         merged.setdefault("name", name)
         data[name] = merged
@@ -538,19 +541,19 @@ def default_specs() -> dict[str, AssetSpec]:
 
 def resolve_spec(spec: str | dict[str, Any] | AssetSpec | None, specs: dict[str, AssetSpec] | None = None,
                  canvas: tuple[int, int] | None = None) -> AssetSpec:
-    """Nome de preset, dict inline ({"base": "limb", ...} herda de um preset) ou AssetSpec.
-    None + canvas = spec genérica livre (contorno opcional, sem área segura)."""
+    """Preset name, inline dict ({"base": "limb", ...} inherits from a preset) or AssetSpec.
+    None + canvas = free generic spec (optional outline, no safe area)."""
     specs = specs or default_specs()
     if isinstance(spec, AssetSpec):
         return spec
     if spec is None:
         if canvas is None:
-            raise ValueError("spec ausente e sem canvas para uma spec genérica")
+            raise ValueError(tr("missing spec and no canvas for a generic spec"))
         return AssetSpec(name="custom", kind="ui", canvas=canvas, outline="optional")
     if isinstance(spec, str):
         key = PART_SPEC_ALIASES.get(spec, spec)
         if key not in specs:
-            raise KeyError(f"spec desconhecida: {spec!r}. Disponíveis: {sorted(specs)}")
+            raise KeyError(tr("unknown spec: {spec!r}. Available: {specs}", spec=spec, specs=sorted(specs)))
         return specs[key]
     d = dict(spec)
     base = d.pop("base", None)
@@ -561,24 +564,24 @@ def resolve_spec(spec: str | dict[str, Any] | AssetSpec | None, specs: dict[str,
     return AssetSpec.model_validate(d)
 
 
-# ---------------------------------------------------------------- inferência pelo nome do arquivo
+# ---------------------------------------------------------------- inference from the file name
 
-# inimigos da 1ª ala: nome no arquivo (enemy_catacumba_<nome>_vNN) -> preset
+# enemies of the 1st wing: name in the file (enemy_catacumba_<name>_vNN) -> preset
 ENEMY_FILE_PRESETS: dict[str, str] = {"zumbi": "enemy_zombie", "cao": "enemy_hound", "arqueiro": "enemy_archer",
                                       "armadura": "enemy_armor", "cavaleiro": "enemy_knight"}
-# grupo de paleta provisório enquanto a direção de arte não aprova inimigo/<nome> (briefing: "aprovo na primeira
-# entrega"): união dos grupos aprovados mais próximos. Ao aprovar, apague a linha e o preset passa a usar o grupo.
+# provisional palette group while art direction does not approve inimigo/<name> (briefing: "I approve in the first
+# delivery"): union of the closest approved groups. Once approved, delete the line and the preset uses the group.
 PROVISIONAL_ENEMY_GROUPS: dict[str, str] = {
-    "zumbi": "inimigo/esqueleto+personagem/legs",      # osso/trapo/couro do esqueleto + cinza-esverdeado das calças
-    "cao": "inimigo/esqueleto+personagem/back",        # osso do esqueleto + couro marrom da aljava
-    "arqueiro": "inimigo/esqueleto+personagem/back",   # esqueleto + capuz e aljava de couro
-    "armadura": "personagem/gloves",                   # aço escurecido (manoplas); carmim do núcleo
-    "cavaleiro": "personagem/chest",                   # aço + carmim/dourado do casaco de Vânia
+    "zumbi": "inimigo/esqueleto+personagem/legs",      # skeleton bone/rags/leather + gray-green of the pants
+    "cao": "inimigo/esqueleto+personagem/back",        # skeleton bone + brown leather of the quiver
+    "arqueiro": "inimigo/esqueleto+personagem/back",   # skeleton + leather hood and quiver
+    "armadura": "personagem/gloves",                   # darkened steel (gauntlets); core crimson
+    "cavaleiro": "personagem/chest",                   # steel + crimson/gold of the Vania coat
 }
 
 def tile11_spec_for_name(n: str) -> str | None:
-    """Nome novo com forma (tile_<bioma>_<mat>_<forma>[_<var>]_vNN, sem .png) -> preset de 11 px; None se o
-    nome não tem forma (nomes antigos de 16 px)."""
+    """New name with a shape (tile_<biome>_<mat>_<shape>[_<var>]_vNN, without .png) -> 11 px preset; None if the
+    name has no shape (old 16 px names)."""
     m = SHAPE_PATTERN.search(n)
     if not n.startswith("tile_") or not m:
         return None
@@ -596,9 +599,9 @@ def tile11_spec_for_name(n: str) -> str | None:
 
 
 def spec_name_for_file(filename: str, canvas: tuple[int, int] | None = None) -> str | None:
-    """Preset da tabela a partir do nome no padrão do jogo (part_body_arm_up_R_v01.png -> 'limb').
-    Tiles com forma no nome (`_full`, `_slope_down`...) são os de 11 px; `canvas` (l, a) desempata o que o
-    nome não diz (wall_<bioma>_<mat>_v01 de 11x11 -> 'wall11')."""
+    """Preset from the table based on the name in the game's pattern (part_body_arm_up_R_v01.png -> 'limb').
+    Tiles with a shape in the name (`_full`, `_slope_down`...) are the 11 px ones; `canvas` (w, h) breaks ties where the
+    name does not say (wall_<biome>_<mat>_v01 of 11x11 -> 'wall11')."""
     n = filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1].lower()
     n = re.sub(r"\.png$", "", n)
     if n.startswith("tile_") and re.search(r"_platform(_[bc])?_v\d{2}$", n):
@@ -606,11 +609,11 @@ def spec_name_for_file(filename: str, canvas: tuple[int, int] | None = None) -> 
     if n.startswith("tile_") and re.search(r"_door(_open)?_v\d{2}$", n):
         return "tile11_door"
     is11 = canvas is not None and tuple(canvas) == _T11
-    if n.startswith("tile_") and "_water" in n and ("_full" in n or is11):   # água de 11 px (aceite §8)
+    if n.startswith("tile_") and "_water" in n and ("_full" in n or is11):   # 11 px water (acceptance §8)
         return "tile11_water_surface" if "_surface" in n else "tile11_water"
     if n.startswith("tile_") and is11 and re.search(r"_(plank|spike|torch)", n):
         return "tile11_open"
-    if n.startswith("tile_"):                           # árvore em tiles de 11 px (spec-blocos-11px.md §6)
+    if n.startswith("tile_"):                           # tree in 11 px tiles (spec-blocos-11px.md §6)
         if re.search(r"_(trunk_base|trunk_top|branch_[lr])_v\d{2}$", n):
             return "tile11_tree"
         if re.search(r"_trunk(_[bc])?_v\d{2}$", n):
@@ -632,7 +635,7 @@ def spec_name_for_file(filename: str, canvas: tuple[int, int] | None = None) -> 
             return "boot"
         if body.startswith("hat_"):
             return "hat"
-        if body.endswith("_arm_up") and "steelplate" in body:   # ombreira de metal: área segura maior
+        if body.endswith("_arm_up") and "steelplate" in body:   # metal pauldron: larger safe area
             return "limb_metal"
         for suffix, spec in (("arm_up", "limb"), ("arm_low", "limb"), ("thigh", "limb"), ("shin", "limb"),
                              ("hand", "hand"), ("boot", "boot"), ("torso", "torso"), ("pelvis", "pelvis"),
@@ -645,16 +648,16 @@ def spec_name_for_file(filename: str, canvas: tuple[int, int] | None = None) -> 
             if f"_{w}" in n:
                 return w
         return None
-    # ferramentas na mão (gen-mining.js): picareta, e machado/martelo da spec-blocos-11px.md §7, que usam o mesmo
-    # canvas 16x30 com pivô no topo do cabo
+    # tools in hand (gen-mining.js): pickaxe, and axe/hammer of spec-blocos-11px.md §7, which use the same
+    # 16x30 canvas with the pivot at the top of the handle
     if n.startswith("tool_") and re.search(r"_(picareta|pickaxe|machado|axe|martelo|hammer)", n):
         return "pickaxe"
     if n.startswith("tile_"):
-        if "_water" in n:                                 # água translúcida (aceite §8)
+        if "_water" in n:                                 # translucent water (acceptance §8)
             return "tile_water_surface" if "_surface" in n else "tile_water"
         if re.search(r"_(plank|spike|torch)", n):
             return "tile_open"
-        m = re.search(r"_m(\d{2})_v\d{2}$", n)          # autotile: máscara cardinal (ver autotile.py)
+        m = re.search(r"_m(\d{2})_v\d{2}$", n)          # autotile: cardinal mask (see autotile.py)
         if m:
             return {15: "tile", 14: "tile_top"}.get(int(m.group(1)), "tile_edge")
         if re.search(r"_top_[lr](_[bc])?_v\d{2}$", n):
@@ -664,14 +667,14 @@ def spec_name_for_file(filename: str, canvas: tuple[int, int] | None = None) -> 
         return "wall"
     if n.startswith("icon_"):
         return "icon"
-    if n.startswith("fx_alma_"):                        # almas ofensivas: fx_alma_<peça>_vNN[_<quadro>][_hit]
+    if n.startswith("fx_alma_"):                        # offensive souls: fx_alma_<part>_vNN[_<frame>][_hit]
         piece = "fx_alma_" + re.sub(r"_v\d{2}(_[a-z0-9]+)?(_hit)?$", "", n[8:])
         return piece if piece in FX_SOUL_SPEC_DATA else None
     if n.startswith("fx_") and "crack" in n:
         return "crack"
     if n.startswith("fx_") and ("alerta" in n or "alert" in n):
         return "fx_alert"
-    if n.startswith("fx_") and ("flecha" in n or "arrow" in n):      # projétil do arqueiro
+    if n.startswith("fx_") and ("flecha" in n or "arrow" in n):      # archer's projectile
         return "fx_projectile"
     if n.startswith("ui_"):
         for prefix, spec in UI_FILE_PREFIXES:
@@ -680,23 +683,23 @@ def spec_name_for_file(filename: str, canvas: tuple[int, int] | None = None) -> 
     if n.startswith("ui_") and "cursor" in n:
         return "cursor"
     if n.startswith("bg_"):
-        return "parallax" if "_far" in n else "parallax_open"     # só a distante é opaca (o céu)
+        return "parallax" if "_far" in n else "parallax_open"     # only the far one is opaque (the sky)
     if n.startswith("enemy_"):
         if "_esqueleto_" in n:
             return "enemy_skeleton"
         if "_morcego_" in n:
             return "enemy_flyer"
-        for nome, preset in ENEMY_FILE_PRESETS.items():
-            if f"_{nome}_" in n:
+        for name_part, preset in ENEMY_FILE_PRESETS.items():
+            if f"_{name_part}_" in n:
                 return preset
         return "enemy"
-    if n.startswith("npc_"):                            # refugiados da vila (entrega 9)
+    if n.startswith("npc_"):                            # village refugees (delivery 9)
         return "npc"
     return None
 
 
 def palette_group_for_file(filename: str) -> str | None:
-    """Grupo de paleta no padrão do art/tools/gen-palettes.js (personagem/<conjunto>, tile/<material>, ...)."""
+    """Palette group following the art/tools/gen-palettes.js pattern (personagem/<set>, tile/<material>, ...)."""
     n = filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
     if n.startswith("part_"):
         m = re.match(r"^part_([a-z]+)_", n)
@@ -706,23 +709,23 @@ def palette_group_for_file(filename: str) -> str | None:
     if n.startswith("tool_"):
         return "personagem/tool"
     if n.startswith("tile_") and re.search(r"_branch_[lr]_v\d{2}\.png$", n):
-        return "tile/wood+tile/leaves"                  # galho: madeira com o tufo de folhas na ponta
+        return "tile/wood+tile/leaves"                  # branch: wood with the leaf tuft at the tip
     if n.startswith("tile_") and re.search(r"_(platform|door|trunk|trunk_base|trunk_top)"
                                            r"(_[a-z0-9]+)?_v\d{2}\.png$", n):
-        return "tile/wood"                              # tronco, plataforma e porta: grupo tile/wood
+        return "tile/wood"                              # trunk, platform and door: tile/wood group
     if n.startswith("tile_") and re.search(r"_leaf(_[bc])?_v\d{2}\.png$", n):
-        return "tile/leaves"                            # grupo PROPOSTO (3 verdes da grama), a aprovar
+        return "tile/leaves"                            # PROPOSED group (3 grass greens), pending approval
     if n.startswith("tile_"):
         g = re.sub(r"^tile_[a-z0-9]+?_", "", n)
-        # nome novo (11 px): tudo a partir da forma sai (tile_hesperia_ore_copper_full_v01 -> tile/ore_copper)
+        # new name (11 px): everything comes from the shape (tile_hesperia_ore_copper_full_v01 -> tile/ore_copper)
         g = re.sub(r"_(full|slope_down|slope_up|peak|half)(_[a-z0-9]+)*_v\d{2}\.png$", "", g)
-        # variação (_b/_c/_d) antes ou depois da máscara/topo: stone_b_m03, stone_b_top_l, dirt_top_b, stone_d
+        # variation (_b/_c/_d) before or after the mask/top: stone_b_m03, stone_b_top_l, dirt_top_b, stone_d
         g = re.sub(r"(_[bcd])?(_m\d{2})?(_top)?(_[lrb])?(_[bcd])?_v\d{2}\.png$", "", g)
         g = re.sub(r"_surface$", "", g)
         return "tile/" + g
     if n.startswith("enemy_"):
         parts = n.split("_")
-        if len(parts) > 2 and parts[2] in PROVISIONAL_ENEMY_GROUPS:     # grupo próprio ainda não aprovado
+        if len(parts) > 2 and parts[2] in PROVISIONAL_ENEMY_GROUPS:     # own group not yet approved
             return PROVISIONAL_ENEMY_GROUPS[parts[2]]
         return "inimigo/" + parts[2] if len(parts) > 2 else None
     if n.startswith("wall_"):
@@ -730,17 +733,17 @@ def palette_group_for_file(filename: str) -> str | None:
     if n.startswith("npc_"):
         return "personagem/npc"
     m = re.match(r"^icon_(vania_brick|spikes|platform|sand|gravel|wood|trunk|leaf|door)_v\d{2}\.png$", n)
-    if m:                                               # ícone de bloco = cores do tile do material (entrega 13)
+    if m:                                               # block icon = colors of the material's tile (delivery 13)
         return {"vania_brick": "tile/brick", "spikes": "tile/spike", "sand": "tile/sand", "gravel": "tile/gravel",
                 "leaf": "tile/leaves"}.get(m.group(1), "tile/wood")
-    if n.startswith("icon_soul_"):                      # almas: cores finais por tipo (aceite 13/10)
+    if n.startswith("icon_soul_"):                      # souls: final colors by type (acceptance of 13 Oct)
         return "icons/almas"
     m = re.match(r"^icon_(hat|chest|legs|boots|gloves|cape|back)_", n)
-    if m:                                               # ícone de item = cores da peça aprovada do mesmo slot
+    if m:                                               # item icon = colors of the approved part of the same slot
         return "personagem/" + m.group(1)
     if n.startswith("icon_"):
         return "icons"
-    if n.startswith("fx_alma_"):                        # efeitos das almas ofensivas (carmim final)
+    if n.startswith("fx_alma_"):                        # effects of the offensive souls (final crimson)
         return "fx/alma"
     if n.startswith("fx_") or n.startswith("ui_"):
         return "fx"

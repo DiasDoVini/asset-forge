@@ -1,5 +1,5 @@
-"""Preferências da instalação editáveis pela tela de Opções (o que não é variável de ambiente): ficam em
-`<pasta dos projetos>/../settings.json`, ao lado de `projects/` e `souls/`. Variáveis de ambiente continuam ganhando.
+"""Installation preferences editable from the Options screen (what is not an environment variable): they live in
+`<projects folder>/../settings.json`, next to `projects/` and `souls/`. Environment variables still win.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import get_settings
+from .files import replace_file
 
 _lock = threading.Lock()
 
@@ -31,7 +32,7 @@ def get(section: str, key: str, default: Any = None) -> Any:
 
 
 def update(section: str, **values: Any) -> dict[str, Any]:
-    """Atualiza chaves de uma seção (None apaga a chave) e grava de forma atômica."""
+    """Updates keys of a section (None deletes the key) and writes atomically."""
     with _lock:
         data = load()
         sec = {**(data.get(section) or {})}
@@ -45,5 +46,5 @@ def update(section: str, **values: Any) -> dict[str, Any]:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, p)
+        replace_file(tmp, p)
         return sec

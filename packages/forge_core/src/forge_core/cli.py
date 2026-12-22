@@ -1,4 +1,4 @@
-"""CLI `forge`. Toda saída estruturada aceita --json (pensado para agentes)."""
+"""`forge` CLI. All structured output accepts --json (meant for agents)."""
 from __future__ import annotations
 
 import json
@@ -9,20 +9,40 @@ from typing import Any, Optional
 
 import typer
 
+from .i18n import localize, tr
 from .config import get_settings
 from .pipeline import get_registry
 from .project import ProjectRegistry, Style
 
-app = typer.Typer(help="Asset Forge — gerador local de assets 2D/3D", no_args_is_help=True)
-project_app = typer.Typer(help="Projetos (estilo global, referências)", no_args_is_help=True)
-asset_app = typer.Typer(help="Assets e versões", no_args_is_help=True)
+
+class LocalizedTyper(typer.Typer):
+    """Typer app whose help texts (written in English) are translated just before running."""
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        def walk(cmd: Any) -> None:
+            for obj in (cmd, *getattr(cmd, "params", ())):
+                for attr in ("help", "short_help"):
+                    text = getattr(obj, attr, None)
+                    if isinstance(text, str) and text:
+                        setattr(obj, attr, tr(text.strip()))
+            for sub in getattr(cmd, "commands", {}).values():
+                walk(sub)
+
+        command = typer.main.get_command(self)
+        walk(command)
+        return command(*args, **kwargs)
+
+
+app = LocalizedTyper(help="Asset Forge: local generator of game assets", no_args_is_help=True)
+project_app = typer.Typer(help="Projects (global style, references)", no_args_is_help=True)
+asset_app = typer.Typer(help="Assets and versions", no_args_is_help=True)
 comfy_app = typer.Typer(help="ComfyUI", no_args_is_help=True)
 app.add_typer(project_app, name="project")
 app.add_typer(asset_app, name="asset")
 app.add_typer(comfy_app, name="comfy")
 
-JsonOpt = typer.Option(False, "--json", help="saída em JSON")
-ProjOpt = typer.Option(None, "--project", "-p", envvar="FORGE_PROJECT", help="slug ou caminho do projeto")
+JsonOpt = typer.Option(False, "--json", help="JSON output")
+ProjOpt = typer.Option(None, "--project", "-p", envvar="FORGE_PROJECT", help="project slug or path")
 
 
 def _registry() -> ProjectRegistry:
@@ -31,7 +51,7 @@ def _registry() -> ProjectRegistry:
 
 def _project(ref: str | None):
     if not ref:
-        _fail("informe o projeto com -p/--project ou FORGE_PROJECT")
+        _fail(tr("specify the project with -p/--project or FORGE_PROJECT"))
     try:
         return _registry().resolve(ref)
     except FileNotFoundError as e:
@@ -49,7 +69,7 @@ def _fail(msg: str, as_json: bool = False) -> None:
     if as_json:
         sys.stdout.write(json.dumps({"error": msg}, ensure_ascii=False) + "\n")
     else:
-        typer.secho(f"erro: {msg}", fg="red", err=True)
+        typer.secho(tr("error: {msg}", msg=msg), fg="red", err=True)
     raise typer.Exit(1)
 
 
@@ -64,7 +84,7 @@ def _parse_kv(pairs: list[str]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for pair in pairs:
         if "=" not in pair:
-            raise typer.BadParameter(f"esperado chave=valor: {pair}")
+            raise typer.BadParameter(tr("expected key=value: {pair}", pair=pair))
         k, v = pair.split("=", 1)
         out[k.strip()] = _parse_value(v)
     return out
@@ -79,13 +99,13 @@ def _asset_view(project, av) -> dict[str, Any]:
     return d
 
 
-# ---- projetos -------------------------------------------------------------
+# ---- projects -------------------------------------------------------------
 @project_app.command("new")
 def project_new(slug: str, name: Optional[str] = typer.Option(None), description: str = "",
-                style_prompt: str = typer.Option("", "--style", help="prompt de estilo global"),
+                style_prompt: str = typer.Option("", "--style", help="global style prompt"),
                 negative: str = typer.Option("", help="negative prompt global"),
-                system_prompt: str = typer.Option("", help="instruções para agentes/LLM ao escrever prompts"),
-                palette: Optional[str] = typer.Option(None, help="cores hex separadas por vírgula"),
+                system_prompt: str = typer.Option("", help="instructions for agents/LLMs when writing prompts"),
+                palette: Optional[str] = typer.Option(None, help="hex colors separated by commas"),
                 as_json: bool = JsonOpt) -> None:
     style = Style(prompt=style_prompt, negative=negative, system_prompt=system_prompt,
                   palette=[c.strip() for c in palette.split(",")] if palette else [])
@@ -93,13 +113,13 @@ def project_new(slug: str, name: Optional[str] = typer.Option(None), description
         p = _registry().create(slug, name=name, description=description, style=style)
     except FileExistsError as e:
         _fail(str(e), as_json)
-    _out(p.summary(), as_json, f"projeto criado: {p.root}")
+    _out(p.summary(), as_json, tr("project created: {root}", root=p.root))
 
 
 @project_app.command("list")
 def project_list(as_json: bool = JsonOpt) -> None:
     ps = [p.summary() for p in _registry().list()]
-    _out(ps, as_json, "\n".join(f"{p['slug']:24} {p['name']}" for p in ps) or "(nenhum projeto)")
+    _out(ps, as_json, "\n".join(f"{p['slug']:24} {p['name']}" for p in ps) or tr("(no projects)"))
 
 
 @project_app.command("show")
@@ -111,7 +131,7 @@ def project_show(project: Optional[str] = typer.Argument(None, envvar="FORGE_PRO
 @project_app.command("set")
 def project_set(assignments: list[str] = typer.Argument(..., help='ex.: style.prompt="pixel art 16-bit" 2d.pixel_size=2'),
                 project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
-    """Altera valores do project.yaml por caminho pontuado. Valores são lidos como JSON quando possível."""
+    """Changes project.yaml values by dotted path. Values are read as JSON when possible."""
     p = _project(project)
     for k, v in _parse_kv(assignments).items():
         p.set_value(k, v)
@@ -120,18 +140,18 @@ def project_set(assignments: list[str] = typer.Argument(..., help='ex.: style.pr
 
 @project_app.command("nsfw")
 def project_nsfw(state: str = typer.Argument(..., help="on | off"), project: Optional[str] = ProjOpt,
-                 i_am_18: bool = typer.Option(False, "--i-am-18", help="confirma que você tem 18 anos ou mais"),
+                 i_am_18: bool = typer.Option(False, "--i-am-18", help="confirms that you are 18 or older"),
                  as_json: bool = JsonOpt) -> None:
-    """Liga/desliga o modo +18 do projeto (conteúdo adulto; referências a menores são sempre recusadas)."""
+    """Turns the project's 18+ mode on/off (adult content; references to minors are always refused)."""
     p = _project(project)
     if state not in ("on", "off"):
-        raise typer.BadParameter("use on ou off")
+        raise typer.BadParameter(tr("use on or off"))
     try:
         p.set_nsfw(state == "on", confirm_adult=i_am_18)
     except PermissionError as e:
         typer.echo(f"{e} (use --i-am-18)", err=True)
         raise typer.Exit(1)
-    _out(p.summary(), as_json, f"modo +18: {state}")
+    _out(p.summary(), as_json, f"18+ mode: {state}")
 
 
 @project_app.command("add-ref")
@@ -144,26 +164,28 @@ def project_add_ref(files: list[Path], project: Optional[str] = ProjOpt, as_json
 # ---- pipelines ------------------------------------------------------------
 @app.command("pipelines")
 def pipelines(modality: Optional[str] = typer.Option(None, "--modality", "-m"), as_json: bool = JsonOpt) -> None:
-    """Lista pipelines disponíveis (com schema de parâmetros em --json)."""
+    """Lists the available pipelines (with the parameter schema in --json)."""
     reg = get_registry()
     items = [p.describe() for p in reg.pipelines.values() if not modality or p.modality == modality]
     human = "\n".join(f"{p['id']:24} [{','.join(p['resources'])}] {p['title']}" for p in items)
     if reg.errors:
-        human += "\n\nmodalidades com erro: " + json.dumps(reg.errors, ensure_ascii=False)
-    _out(items, as_json, human or "(nenhum pipeline registrado)")
+        human += tr("\n\nmodalities with errors: ") + json.dumps(reg.errors, ensure_ascii=False)
+    _out(items, as_json, human or tr("(no pipelines registered)"))
 
 
 @app.command("describe")
 def describe(pipeline_id: str, as_json: bool = JsonOpt) -> None:
-    """Mostra parâmetros de um pipeline."""
+    """Shows a pipeline's parameters."""
     try:
         d = get_registry().get(pipeline_id).describe()
     except KeyError as e:
         _fail(str(e), as_json)
+    if not as_json:
+        d = localize(d)
     if as_json:
         _out(d, True)
         return
-    typer.echo(f"{d['id']} — {d['title']}\n{d['description']}\nrecursos: {d['resources']}\n")
+    typer.echo(f"{d['id']} — {d['title']}\n{d['description']}\nresources: {d['resources']}\n")
     props = d["params_schema"].get("properties", {})
     required = set(d["params_schema"].get("required", []))
     for name, spec in props.items():
@@ -174,16 +196,16 @@ def describe(pipeline_id: str, as_json: bool = JsonOpt) -> None:
 
 @app.command("run")
 def run(pipeline_id: str,
-        param: list[str] = typer.Option([], "--param", "-P", help="chave=valor (valor em JSON quando possível)"),
-        params_json: Optional[str] = typer.Option(None, "--params", help="objeto JSON com todos os parâmetros"),
-        input_asset: Optional[str] = typer.Option(None, "--input", "-i", help="slug, slug@v003 ou arquivo"),
-        asset: Optional[str] = typer.Option(None, "--asset", "-a", help="slug de destino (nova versão)"),
+        param: list[str] = typer.Option([], "--param", "-P", help="key=value (value as JSON when possible)"),
+        params_json: Optional[str] = typer.Option(None, "--params", help="JSON object with all the parameters"),
+        input_asset: Optional[str] = typer.Option(None, "--input", "-i", help="slug, slug@v003 or file"),
+        asset: Optional[str] = typer.Option(None, "--asset", "-a", help="target slug (new version)"),
         name: Optional[str] = None,
         tag: list[str] = typer.Option([], "--tag"),
-        folder: Optional[str] = typer.Option(None, "--folder", "-f", help="pasta do asset (ex.: Personagens/Cavaleiro)"),
-        category: Optional[str] = typer.Option(None, "--category", "-c", help="id da categoria (character, item...)"),
+        folder: Optional[str] = typer.Option(None, "--folder", "-f", help="asset folder (e.g. Characters/Knight)"),
+        category: Optional[str] = typer.Option(None, "--category", "-c", help="category id (character, item...)"),
         project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
-    """Executa um pipeline e grava o resultado como nova versão de asset (registrado em `forge jobs`)."""
+    """Runs a pipeline and saves the result as a new asset version (recorded in `forge jobs`)."""
     p = _project(project)
     params: dict[str, Any] = json.loads(params_json) if params_json else {}
     params.update(_parse_kv(param))
@@ -227,12 +249,12 @@ def _run_and_report(p, pipeline_id: str, params: dict[str, Any], asset: str | No
 
 
 @app.command("export")
-def export(ref: str, exporter_id: Optional[str] = typer.Argument(None, help="ex.: 2d.gif (vazio = lista os aplicáveis)"),
-           param: list[str] = typer.Option([], "--param", "-P", help="chave=valor"),
+def export(ref: str, exporter_id: Optional[str] = typer.Argument(None, help="e.g. 2d.gif (empty = list the applicable ones)"),
+           param: list[str] = typer.Option([], "--param", "-P", help="key=value"),
            params_json: Optional[str] = typer.Option(None, "--params"),
-           out: Path = typer.Option(Path("."), "--out", "-o", help="pasta de saída"),
+           out: Path = typer.Option(Path("."), "--out", "-o", help="output folder"),
            project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
-    """Exporta uma versão de asset (GIF, sprite sheet, frames...) sem criar versão nova."""
+    """Exports an asset version (GIF, sprite sheet, frames...) without creating a new version."""
     from .export import run_export
     from .runner import PipelineError
 
@@ -243,7 +265,7 @@ def export(ref: str, exporter_id: Optional[str] = typer.Argument(None, help="ex.
         except (FileNotFoundError, ValueError) as e:
             _fail(str(e), as_json)
         items = [e.describe() for e in get_registry().exporters_for(av)]
-        _out(items, as_json, "\n".join(f"{e['id']:20} {e['title']}" for e in items) or "(nenhum exportador para este asset)")
+        _out(items, as_json, "\n".join(f"{e['id']:20} {e['title']}" for e in items) or tr("(no exporter for this asset)"))
         return
     params: dict[str, Any] = json.loads(params_json) if params_json else {}
     params.update(_parse_kv(param))
@@ -256,11 +278,11 @@ def export(ref: str, exporter_id: Optional[str] = typer.Argument(None, help="ex.
 
 
 @app.command("jobs")
-def jobs_cmd(project: Optional[str] = typer.Option(None, "--project", "-p", help="filtra por projeto"),
-             failed: bool = typer.Option(False, "--failed", help="só erros/cancelados"),
+def jobs_cmd(project: Optional[str] = typer.Option(None, "--project", "-p", help="filter by project"),
+             failed: bool = typer.Option(False, "--failed", help="only errors/cancelled"),
              status: Optional[str] = typer.Option(None, help="ex.: error,cancelled"),
              limit: int = 30, as_json: bool = JsonOpt) -> None:
-    """Histórico de jobs (servidor, CLI e MCP)."""
+    """Job history (server, CLI and MCP)."""
     from .jobstore import default_store
 
     rows = default_store().list(project=project, status="error,cancelled" if failed else status, limit=limit)
@@ -269,19 +291,19 @@ def jobs_cmd(project: Optional[str] = typer.Option(None, "--project", "-p", help
     human = "\n".join(
         f"{r['id']}  {r['created'][:19]}  {r['status']:9} {r['pipeline']:16} {r['project']:12} "
         f"{(r['result'] or r['error'] or '')[:70]}" for r in rows)
-    _out(rows, as_json, human or "(histórico vazio)")
+    _out(rows, as_json, human or tr("(empty history)"))
 
 
 @app.command("retry")
-def retry_cmd(job_id: str, param: list[str] = typer.Option([], "--param", "-P", help="sobrescreve parâmetros"),
-              new_seed: bool = typer.Option(False, "--new-seed", help="variação: descarta a seed"),
+def retry_cmd(job_id: str, param: list[str] = typer.Option([], "--param", "-P", help="overrides parameters"),
+              new_seed: bool = typer.Option(False, "--new-seed", help="variation: discards the seed"),
               as_json: bool = JsonOpt) -> None:
-    """Repete um job do histórico (mesmo pipeline/parâmetros), opcionalmente alterando parâmetros."""
+    """Repeats a job from the history (same pipeline/parameters), optionally changing parameters."""
     from .jobstore import default_store
 
     old = default_store().get(job_id)
     if not old:
-        _fail(f"job não encontrado: {job_id}", as_json)
+        _fail(tr("job not found: {job_id}", job_id=job_id), as_json)
     req = old["request"]
     params = {**req.get("params", {}), **_parse_kv(param)}
     if new_seed:
@@ -292,23 +314,23 @@ def retry_cmd(job_id: str, param: list[str] = typer.Option([], "--param", "-P", 
 
 # ---- assets ---------------------------------------------------------------
 @asset_app.command("list")
-def asset_list(q: str = typer.Option("", "--q", help="busca em nome/prompt/tags"),
+def asset_list(q: str = typer.Option("", "--q", help="search in name/prompt/tags"),
                modality: Optional[str] = typer.Option(None, "--modality", "-m"),
                kind: Optional[str] = None, tag: Optional[str] = None,
-               base: Optional[str] = typer.Option(None, help="só derivados deste asset (ex.: animações de um personagem)"),
-               folder: Optional[str] = typer.Option(None, "--folder", "-f", help="pasta ('' = raiz)"),
-               recursive: bool = typer.Option(False, "--recursive", "-r", help="inclui subpastas"),
+               base: Optional[str] = typer.Option(None, help="only derivatives of this asset (e.g. a character's animations)"),
+               folder: Optional[str] = typer.Option(None, "--folder", "-f", help="folder ('' = root)"),
+               recursive: bool = typer.Option(False, "--recursive", "-r", help="includes subfolders"),
                category: Optional[str] = typer.Option(None, "--category", "-c"),
                project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
     p = _project(project)
     rows = p.store.search(q=q, modality=modality, kind=kind, tag=tag, base=base, folder=folder,
                           recursive=recursive, category=category)
     human = "\n".join(f"{r['ref']:32} {r['modality']:3} {r['kind']:9} {('/' + r['folder']):24} {r['category'] or '':10} {r['prompt'][:40]}" for r in rows)
-    _out(rows, as_json, human or "(nenhum asset)")
+    _out(rows, as_json, human or tr("(no assets)"))
 
 
 @asset_app.command("show")
-def asset_show(ref: str, versions: bool = typer.Option(False, "--versions", help="todas as versões"),
+def asset_show(ref: str, versions: bool = typer.Option(False, "--versions", help="all versions"),
                project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
     p = _project(project)
     try:
@@ -323,18 +345,18 @@ def asset_show(ref: str, versions: bool = typer.Option(False, "--versions", help
 
 @asset_app.command("import")
 def asset_import(file: Path, asset: Optional[str] = typer.Option(None, "--asset", "-a"),
-                 modality: Optional[str] = typer.Option(None, "--modality", "-m", help="padrão: pela extensão"),
-                 kind: Optional[str] = typer.Option(None, help="padrão: pela extensão"), parent: Optional[str] = None,
+                 modality: Optional[str] = typer.Option(None, "--modality", "-m", help="default: by extension"),
+                 kind: Optional[str] = typer.Option(None, help="default: by extension"), parent: Optional[str] = None,
                  tag: list[str] = typer.Option([], "--tag"),
                  folder: Optional[str] = typer.Option(None, "--folder", "-f"),
                  category: Optional[str] = typer.Option(None, "--category", "-c"),
-                 option: list[str] = typer.Option([], "--option", "-O", help="opção do formato chave=valor (JSON), ex.: -O columns=8"),
+                 option: list[str] = typer.Option([], "--option", "-O", help="format option as key=value (JSON), e.g. -O columns=8"),
                  project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
-    """Importa um arquivo como asset (novo ou nova versão de --asset). Formatos com importer (.aseprite, gif
-    animado, folha de sprites, áudio, vídeo...) são convertidos; `forge asset formats` lista todos."""
+    """Imports a file as an asset (new or a new version of --asset). Formats with an importer (.aseprite, animated
+    gif, sprite sheet, audio, video...) are converted; `forge asset formats` lists them all."""
     p = _project(project)
     if not file.exists():
-        _fail(f"arquivo não existe: {file}", as_json)
+        _fail(tr("file does not exist: {file}", file=file), as_json)
     opts: dict = {}
     for kv in option:
         k, _, v = kv.partition("=")
@@ -349,7 +371,7 @@ def asset_import(file: Path, asset: Optional[str] = typer.Option(None, "--asset"
 
 @asset_app.command("formats")
 def asset_formats(as_json: bool = JsonOpt) -> None:
-    """Lista os formatos importáveis (com importer) e as opções de cada um."""
+    """Lists the importable formats (with an importer) and each one's options."""
     data = [i.describe() for i in get_registry().importers.values()]
     lines = [f"{i['id']:<22} {', '.join(i['exts'])}  — {i['title']}" for i in data]
     _out(data, as_json, "\n".join(lines))
@@ -357,10 +379,10 @@ def asset_formats(as_json: bool = JsonOpt) -> None:
 
 
 @asset_app.command("move")
-def asset_move(slugs: list[str], folder: Optional[str] = typer.Option(None, "--folder", "-f", help="pasta destino ('' = raiz)"),
-               category: Optional[str] = typer.Option(None, "--category", "-c", help="categoria ('' remove)"),
+def asset_move(slugs: list[str], folder: Optional[str] = typer.Option(None, "--folder", "-f", help="destination folder ('' = root)"),
+               category: Optional[str] = typer.Option(None, "--category", "-c", help="category ('' removes)"),
                project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
-    """Organiza assets: move para uma pasta e/ou define a categoria."""
+    """Organizes assets: moves them to a folder and/or sets the category."""
     p = _project(project)
     out = []
     for s in slugs:
@@ -381,7 +403,7 @@ def _remember_folder(p, folder: str) -> None:
         p.save()
 
 
-folder_app = typer.Typer(help="Pastas do projeto", no_args_is_help=True)
+folder_app = typer.Typer(help="Project folders", no_args_is_help=True)
 app.add_typer(folder_app, name="folder")
 
 
@@ -418,12 +440,12 @@ def folder_rename(old: str, new: str, project: Optional[str] = ProjOpt, as_json:
     p.config.folders = sorted({(n + f[len(o):]) if (f == o or f.startswith(o + "/")) else f
                                for f in p.config.folders} | {n})
     p.save()
-    _out({"moved": moved, "path": n}, as_json, f"{moved} assets movidos para /{n}")
+    _out({"moved": moved, "path": n}, as_json, tr("{moved} assets moved to /{n}", moved=moved, n=n))
 
 
 @folder_app.command("remove")
 def folder_remove(path: str, project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
-    """Remove a pasta; os assets sobem para a pasta-mãe (nada é apagado)."""
+    """Removes the folder; the assets move up to the parent folder (nothing is deleted)."""
     from .project import normalize_folder
 
     p = _project(project)
@@ -437,7 +459,7 @@ def folder_remove(path: str, project: Optional[str] = ProjOpt, as_json: bool = J
             moved += 1
     p.config.folders = [x for x in p.config.folders if not (x == f or x.startswith(f + "/"))]
     p.save()
-    _out({"moved": moved, "to": parent}, as_json, f"{moved} assets movidos para /{parent}")
+    _out({"moved": moved, "to": parent}, as_json, tr("{moved} assets moved to /{parent}", moved=moved, parent=parent))
 
 
 @asset_app.command("tag")
@@ -450,10 +472,10 @@ def asset_tag(ref: str, tags: list[str], project: Optional[str] = ProjOpt, as_js
 
 @asset_app.command("delete")
 def asset_delete(ref: str, project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
-    """Move para .forge/trash (recuperável)."""
+    """Moves to .forge/trash (recoverable)."""
     p = _project(project)
     p.store.delete(ref)
-    _out({"deleted": ref}, as_json, f"movido para lixeira: {ref}")
+    _out({"deleted": ref}, as_json, tr("moved to trash: {ref}", ref=ref))
 
 
 @asset_app.command("reindex")
@@ -462,21 +484,21 @@ def asset_reindex(project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> 
     _out({"indexed": p.store.reindex()}, as_json)
 
 
-# ---- comfy / servidores ---------------------------------------------------
+# ---- comfy / servers ---------------------------------------------------
 @comfy_app.command("instances")
 def comfy_instances(as_json: bool = JsonOpt) -> None:
-    """Estado de todas as instâncias do ComfyUI (desktop :8188, 3d :8189, trellis :8190)."""
+    """State of all ComfyUI instances (desktop :8188, 3d :8189, trellis :8190)."""
     from .comfy_supervisor import status
 
     rows = status()
-    human = "\n".join(f"{r['name']:8} :{r['port']}  {'ONLINE ' if r['ready'] else ('subindo' if r['listening'] else 'offline')}"
-                      f"  {'' if r['installed'] else '(não instalada) '}{r['title']}" for r in rows)
+    human = "\n".join(f"{r['name']:8} :{r['port']}  {'ONLINE ' if r['ready'] else (tr("starting") if r['listening'] else 'offline')}"
+                      f"  {'' if r['installed'] else tr("(not installed) ")}{r['title']}" for r in rows)
     _out(rows, as_json, human)
 
 
 @comfy_app.command("up")
-def comfy_up(only: list[str] = typer.Option([], "--only", help="desktop, 3d, trellis (padrão: todas)")) -> None:
-    """Sobe e monitora as instâncias do ComfyUI (adota as que já estão rodando; reinicia se caírem). Ctrl+C sai."""
+def comfy_up(only: list[str] = typer.Option([], "--only", help="desktop, 3d, trellis (default: all)")) -> None:
+    """Starts and monitors the ComfyUI instances (adopts those already running; restarts them if they go down). Ctrl+C exits."""
     from .comfy_supervisor import ComfySupervisor
 
     sup = ComfySupervisor(names=only or None, log=lambda m: typer.echo(m, err=True))
@@ -488,17 +510,17 @@ def comfy_up(only: list[str] = typer.Option([], "--only", help="desktop, 3d, tre
 
 @comfy_app.command("start")
 def comfy_start(name: str) -> None:
-    """Inicia uma instância em segundo plano (sem supervisão)."""
+    """Starts an instance in the background (unsupervised)."""
     from .comfy_supervisor import INSTANCES, port_open, start
 
     inst = next((i for i in INSTANCES if i.name == name), None)
     if inst is None:
-        _fail(f"instância desconhecida: {name} ({[i.name for i in INSTANCES]})")
+        _fail(tr("unknown instance: {name} ({INSTANCES})", name=name, INSTANCES=[i.name for i in INSTANCES]))
     if port_open(inst.port):
-        typer.echo(f"{name} já está rodando em :{inst.port}")
+        typer.echo(tr("{name} is already running on :{port}", name=name, port=inst.port))
         return
     start(inst, detached=True)
-    typer.echo(f"{name} iniciando em :{inst.port} (log em .logs/comfy-{name}.log)")
+    typer.echo(tr("{name} starting on :{port} (log in .logs/comfy-{name2}.log)", name=name, port=inst.port, name2=name))
 
 
 @comfy_app.command("status")
@@ -523,14 +545,14 @@ def comfy_models(folder: str = typer.Argument("checkpoints"), as_json: bool = Js
     _out(ms, as_json, "\n".join(ms))
 
 
-RELOAD_EXIT_CODE = 75  # o servidor sai com este código para pedir ao supervisor que o reinicie
+RELOAD_EXIT_CODE = 75  # the server exits with this code to ask the supervisor to restart it
 
 
 @app.command("serve")
 def serve(host: Optional[str] = None, port: Optional[int] = None,
           supervise: bool = typer.Option(True, "--supervise/--no-supervise",
-                                         help="roda sob um supervisor que reinicia o servidor em `forge reload`")) -> None:
-    """Sobe API + UI web (padrão http://127.0.0.1:8765). Uma instância única para todas as modalidades."""
+                                         help="runs under a supervisor that restarts the server on `forge reload`")) -> None:
+    """Starts API + web UI (default http://127.0.0.1:8765). A single instance for all modalities."""
     import os
     import subprocess
 
@@ -554,18 +576,18 @@ def serve(host: Optional[str] = None, port: Optional[int] = None,
             proc.wait(10)
             return
         if code == RELOAD_EXIT_CODE:
-            typer.secho("recarregando o servidor com o código atual…", fg="cyan", err=True)
+            typer.secho(tr("reloading the server with the current code…"), fg="cyan", err=True)
             continue
         raise typer.Exit(code)
 
 
 @app.command("reload")
-def reload_cmd(force: bool = typer.Option(False, "--force", help="não espera os jobs em andamento (eles são interrompidos)"),
-               build_web: bool = typer.Option(False, "--build-web", help="recompila a UI (npm run build) antes"),
-               url: Optional[str] = typer.Option(None, help="URL do servidor (padrão FORGE_HOST/FORGE_PORT)"),
-               timeout: float = typer.Option(900, help="segundos esperando jobs terminarem"),
+def reload_cmd(force: bool = typer.Option(False, "--force", help="does not wait for running jobs (they are interrupted)"),
+               build_web: bool = typer.Option(False, "--build-web", help="rebuilds the UI (npm run build) first"),
+               url: Optional[str] = typer.Option(None, help="server URL (default FORGE_HOST/FORGE_PORT)"),
+               timeout: float = typer.Option(900, help="seconds to wait for jobs to finish"),
                as_json: bool = JsonOpt) -> None:
-    """Recarrega o servidor único com o código atual (depois de um commit). Espera jobs ativos terminarem."""
+    """Reloads the single server with the current code (after a commit). Waits for active jobs to finish."""
     import shutil
     import subprocess
     import time
@@ -577,34 +599,34 @@ def reload_cmd(force: bool = typer.Option(False, "--force", help="não espera os
         web = Path(__file__).resolve().parents[4] / "web"
         npm = shutil.which("npm") or shutil.which("npm.cmd")
         if not npm:
-            _fail("npm não encontrado no PATH", as_json)
+            _fail(tr("npm not found in PATH"), as_json)
         r = subprocess.run([npm, "run", "build", "--prefix", str(web)], capture_output=True, text=True)
         if r.returncode != 0:
-            _fail(f"build da UI falhou:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}", as_json)
+            _fail(tr("UI build failed:\n{stdout}\n{stderr}", stdout=r.stdout[-2000:], stderr=r.stderr[-2000:]), as_json)
     try:
         before = httpx.get(f"{base}/api/health", timeout=5).json().get("boot_id")
         r = httpx.post(f"{base}/api/admin/reload", json={"force": force, "timeout": timeout}, timeout=timeout + 30)
     except httpx.HTTPError as e:
-        _fail(f"servidor não respondeu em {base}: {e}", as_json)
+        _fail(tr("server did not respond at {base}: {e}", base=base, e=e), as_json)
     if r.status_code != 200:
-        _fail(f"reload recusado ({r.status_code}): {r.text[:500]}", as_json)
-    for _ in range(120):  # espera o servidor voltar com outro boot_id
+        _fail(tr("reload refused ({status_code}): {text}", status_code=r.status_code, text=r.text[:500]), as_json)
+    for _ in range(120):  # waits for the server to come back with another boot_id
         time.sleep(1)
         try:
             h = httpx.get(f"{base}/api/health", timeout=3).json()
             if h.get("boot_id") and h["boot_id"] != before:
                 _out({"reloaded": True, "boot_id": h["boot_id"], "pipelines": h.get("pipelines")}, as_json,
-                     f"servidor recarregado ({h.get('pipelines')} pipelines)")
+                     tr("server reloaded ({pipelines} pipelines)", pipelines=h.get('pipelines')))
                 return
         except httpx.HTTPError:
             continue
-    _fail("o servidor não voltou em 2 min (rodando sem supervisor? reinicie manualmente)", as_json)
+    _fail(tr("the server did not come back within 2 min (running without a supervisor? restart manually)"), as_json)
 
 
 @app.command("up")
 def up(host: Optional[str] = None, port: Optional[int] = None,
-       comfy: bool = typer.Option(True, "--comfy/--no-comfy", help="também sobe/monitora os ComfyUI")) -> None:
-    """Um comando para tudo: ComfyUI (desktop/3d/trellis, supervisionados) + servidor Asset Forge supervisionado."""
+       comfy: bool = typer.Option(True, "--comfy/--no-comfy", help="also starts/monitors ComfyUI")) -> None:
+    """One command for everything: ComfyUI (desktop/3d/trellis, supervised) + supervised Asset Forge server."""
     sup = None
     if comfy:
         from .comfy_supervisor import ComfySupervisor
@@ -621,7 +643,7 @@ def up(host: Optional[str] = None, port: Optional[int] = None,
 
 @app.command("mcp")
 def mcp() -> None:
-    """Servidor MCP via stdio (para Claude Code e outros agentes)."""
+    """MCP server over stdio (for Claude Code and other agents)."""
     from .mcp_server import main
 
     main()
@@ -632,7 +654,7 @@ if __name__ == "__main__":
 
 
 # ---------------------------------------------------------------- creator souls
-soul_app = typer.Typer(help="Creator Souls: pacotes de referência (RAG + estilo derivado) anexáveis a projetos",
+soul_app = typer.Typer(help="Creator Souls: reference packs (RAG + derived style) attachable to projects",
                        no_args_is_help=True)
 app.add_typer(soul_app, name="soul")
 
@@ -652,13 +674,13 @@ def _bar(v: float, msg: str) -> None:
 
 
 @soul_app.command("create")
-def soul_create(name: str, source: Path = typer.Option(..., "--from", help="pasta com as imagens de referência"),
-                catalog: Optional[Path] = typer.Option(None, help="CATALOG.md/CSV com nomes (detectado sozinho)"),
-                include: list[str] = typer.Option([], help='padrões glob, ex.: --include "Item_*"'),
+def soul_create(name: str, source: Path = typer.Option(..., "--from", help="folder with the reference images"),
+                catalog: Optional[Path] = typer.Option(None, help="CATALOG.md/CSV with names (detected automatically)"),
+                include: list[str] = typer.Option([], help="glob patterns, e.g. --include \"Item_*\""),
                 exclude: list[str] = typer.Option([]), description: str = "", license: str = "",
-                no_describe: bool = typer.Option(False, help="não usar o modelo de visão para descrever o estilo"),
+                no_describe: bool = typer.Option(False, help="do not use the vision model to describe the style"),
                 as_json: bool = JsonOpt) -> None:
-    """Cria uma Soul a partir de uma pasta (miniaturas, índice de busca, paleta, estatísticas e estilo)."""
+    """Creates a Soul from a folder (thumbnails, search index, palette, statistics and style)."""
     from .souls import get_library
     from .souls.ingest import build
 
@@ -667,7 +689,7 @@ def soul_create(name: str, source: Path = typer.Option(..., "--from", help="past
           describe=not no_describe, on_progress=None if as_json else _bar)
     if not as_json:
         typer.echo()
-    _out(s.summary(), as_json, f"soul '{s.id}': {s.manifest.count} referências\nestilo: {s.manifest.style.prompt}")
+    _out(s.summary(), as_json, tr("soul '{id}': {count} references\nstyle: {prompt}", id=s.id, count=s.manifest.count, prompt=s.manifest.style.prompt))
 
 
 @soul_app.command("list")
@@ -683,8 +705,8 @@ def soul_list(as_json: bool = JsonOpt) -> None:
 def soul_show(sid: str, as_json: bool = JsonOpt) -> None:
     s = _soul(sid)
     m = s.manifest
-    _out(s.summary(), as_json, f"{m.name} ({m.status}, {m.count} refs)\ncategorias: {m.categories}\n"
-                               f"pixel: {m.pixel.model_dump(exclude={'sizes'})}\nestilo: {m.style.prompt}")
+    _out(s.summary(), as_json, tr("{name} ({status}, {count} refs)\ncategories: {categories}\npixel: "
+                                  "{model_dump}\nstyle: {prompt}", name=m.name, status=m.status, count=m.count, categories=m.categories, model_dump=m.pixel.model_dump(exclude={'sizes'}), prompt=m.style.prompt))
 
 
 @soul_app.command("search")
@@ -701,16 +723,16 @@ def soul_rebuild(sid: str) -> None:
     src = s.manifest.source
     build(s, Path(src["folder"]), include=src.get("include") or None, exclude=src.get("exclude") or None,
           catalog=src.get("catalog"), on_progress=_bar)
-    typer.echo(f"\nok: {s.manifest.count} referências")
+    typer.echo(tr("\nok: {count} references", count=s.manifest.count))
 
 
 @soul_app.command("caption")
 def soul_caption(sid: str, limit: Optional[int] = None) -> None:
-    """Legenda (modelo de visão local) as referências sem nome no catálogo."""
+    """Captions (local vision model) the references without a name in the catalog."""
     from .souls.captions import caption_entries
 
     n = caption_entries(_soul(sid), limit=limit, on_progress=_bar)
-    typer.echo(f"\n{n} legendas")
+    typer.echo(tr("\n{n} captions", n=n))
 
 
 @soul_app.command("export")
@@ -726,7 +748,7 @@ def soul_import(file: Path, name: Optional[str] = None) -> None:
     from .souls.package import import_soul
 
     s = import_soul(get_library(), file, name)
-    typer.echo(f"importada como '{s.id}'")
+    typer.echo(tr("imported as '{id}'", id=s.id))
 
 
 @soul_app.command("delete")
@@ -738,7 +760,7 @@ def soul_delete(sid: str) -> None:
     for p in ProjectRegistry(get_settings().projects_dir).list():
         if any(x.id == sid for x in p.config.souls):
             p.detach_soul(sid)
-    typer.echo(f"movida para a lixeira: {get_library().delete(sid)}")
+    typer.echo(tr("moved to trash: {delete}", delete=get_library().delete(sid)))
 
 
 @soul_app.command("attach")
@@ -749,38 +771,38 @@ def soul_attach(sid: str, project: Optional[str] = ProjOpt, strength: float = 0.
     except (KeyError, PermissionError) as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1)
-    typer.echo(f"'{sid}' anexada a {p.slug} (força {strength})")
+    typer.echo(tr("'{sid}' attached to {slug} (strength {strength})", sid=sid, slug=p.slug, strength=strength))
 
 
 @soul_app.command("detach")
 def soul_detach(sid: str, project: Optional[str] = ProjOpt) -> None:
     p = _project(project)
     p.detach_soul(sid)
-    typer.echo(f"'{sid}' removida de {p.slug}")
+    typer.echo(tr("'{sid}' removed from {slug}", sid=sid, slug=p.slug))
 
 
 @soul_app.command("add-lora")
-def soul_add_lora(sid: str, file: Path, name: str = typer.Option(..., help="ex.: item, projectile, npc"),
-                  categories: list[str] = typer.Option(..., "--category", help="categorias da Soul cobertas (repetível)"),
-                  template: str = typer.Option("{prompt}", help='formato do prompt de treino, ex.: "trrsprite, item, {prompt}"'),
-                  base: str = typer.Option("sd_xl_base_1.0.safetensors", help="checkpoint base"),
-                  cell_px: int = typer.Option(32, help="px por pixel de arte no canvas 1024 de treino"),
-                  guide: bool = typer.Option(False, help="partir da silhueta da ref mais parecida (img2img)")) -> None:
-    """Anexa uma LoRA treinada à Soul (copiada para a Soul e exposta ao ComfyUI)."""
+def soul_add_lora(sid: str, file: Path, name: str = typer.Option(..., help="e.g. item, projectile, npc"),
+                  categories: list[str] = typer.Option(..., "--category", help="Soul categories covered (repeatable)"),
+                  template: str = typer.Option("{prompt}", help="training prompt format, e.g. \"mysprite, item, {prompt}\""),
+                  base: str = typer.Option("sd_xl_base_1.0.safetensors", help="base checkpoint"),
+                  cell_px: int = typer.Option(32, help="px per art pixel on the 1024 training canvas"),
+                  guide: bool = typer.Option(False, help="start from the silhouette of the most similar ref (img2img)")) -> None:
+    """Attaches a trained LoRA to the Soul (copied into the Soul and exposed to ComfyUI)."""
     from .souls.loras import add_lora
 
     e = add_lora(_soul(sid), file, name=name, categories=categories, template=template, base=base,
                  cell_px=cell_px, guide=guide)
-    typer.echo(f"LoRA '{name}' ({e['installed']}) cobre {categories}")
+    typer.echo(tr("LoRA '{name}' ({installed}) covers {categories}", name=name, installed=e['installed'], categories=categories))
 
 
 @soul_app.command("import-captions")
-def soul_import_captions(sid: str, file: Path, category: list[str] = typer.Option([], help="restringe a categorias"),
+def soul_import_captions(sid: str, file: Path, category: list[str] = typer.Option([], help="limit to these categories"),
                          overwrite: bool = False) -> None:
-    """Mescla legendas {nome: descrição} (JSON) no índice da Soul."""
+    """Merges captions {name: description} (JSON) into the Soul's index."""
     import json
 
     from .souls.loras import import_captions
 
     n = import_captions(_soul(sid), json.loads(file.read_text(encoding="utf-8")), category or None, overwrite)
-    typer.echo(f"{n} entradas legendadas")
+    typer.echo(tr("{n} captioned entries", n=n))

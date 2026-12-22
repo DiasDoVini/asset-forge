@@ -1,7 +1,7 @@
 [project]
 name = "forge-2d"
 version = "0.1.0"
-description = "Asset Forge 2D: text→2D, image→2D, edição, enhancement e pixelizer"
+description = "Asset Forge 2D: text→2D, image→2D, editing, enhancement and pixelizer"
 requires-python = ">=3.12"
 dependencies = ["forge-core", "numpy>=2.0", "pillow>=10", "scipy>=1.11"]
 

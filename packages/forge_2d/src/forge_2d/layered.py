@@ -1,8 +1,9 @@
-"""Arquivos de outros editores em camadas, no servidor (CLI/MCP): Pixelorama (.pxo) e Krita (.kra).
+"""Files from other layered editors, on the server (CLI/MCP): Pixelorama (.pxo) and Krita (.kra).
 
-Pela galeria, o navegador já converte .pxo/.psd/.kra para .aseprite com as camadas (o editor de sprite abre). Aqui o
-caminho é o achatado: .pxo vira animação (camadas compostas com opacidade e modo de mistura, quadros e tags) e .kra
-vira imagem a partir do mergedimage.png que o Krita grava dentro do arquivo. O original fica guardado como fonte.
+Through the gallery, the browser already converts .pxo/.psd/.kra to .aseprite with the layers (the sprite editor
+opens it). Here the flattened path applies: .pxo becomes an animation (layers composited with opacity and blend
+mode, frames and tags) and .kra becomes an image from the mergedimage.png that Krita writes inside the file.
+The original is kept as the source.
 """
 from __future__ import annotations
 
@@ -15,11 +16,12 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from forge_core.i18n import tr
 from forge_core import ImportContext, Importer, OutputFile
 
 from .aseprite import BLEND_NAMES, _blend
 
-# BaseLayer.BlendModes do Pixelorama (NORMAL = 0) -> nome do Aseprite (o mesmo mapa de web/.../formats/layered.ts)
+# Pixelorama BaseLayer.BlendModes (NORMAL = 0) -> Aseprite name (the same map as web/.../formats/layered.ts)
 _PXO_BLEND = ["normal", "darken", "multiply", "color_burn", "color_burn", "lighten", "screen", "color_dodge", "addition",
               "overlay", "overlay", "hard_light", "difference", "exclusion", "subtract", "divide"]
 
@@ -33,16 +35,16 @@ def _godot_color(s: str | None) -> str:
 
 
 def read_pxo(data: bytes) -> tuple[list[Image.Image], list[int], list[dict[str, Any]], dict[str, Any]]:
-    """Lê um .pxo (Pixelorama 1.x) e devolve (quadros compostos, durações em ms, tags, info)."""
+    """Reads a .pxo (Pixelorama 1.x) and returns (composited frames, durations in ms, tags, info)."""
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as e:
-        raise ValueError(".pxo antigo (antes do Pixelorama 1.0) não é suportado; salve de novo numa versão recente") from e
+        raise ValueError(tr("Old .pxo (before Pixelorama 1.0) is not supported; save it again in a recent version")) from e
     with zf:
         try:
             j = json.loads(zf.read("data.json").decode("utf-8"))
         except KeyError as e:
-            raise ValueError(".pxo sem data.json") from e
+            raise ValueError(tr(".pxo without data.json")) from e
         w, h = int(j["size_x"]), int(j["size_y"])
         fps = float(j.get("fps") or 6)
         layers: list[dict[str, Any]] = j.get("layers", [])
@@ -69,7 +71,7 @@ def read_pxo(data: bytes) -> tuple[list[Image.Image], list[int], list[dict[str, 
             canvas = np.zeros((h, w, 4), np.float32)
             clip_base: np.ndarray | None = None
             for c, ly in enumerate(layers):
-                if ly.get("type", 0) not in (0, 3):   # grupos, 3D e áudio não têm pixels
+                if ly.get("type", 0) not in (0, 3):   # groups, 3D and audio have no pixels
                     continue
                 name = f"image_data/frames/{f + 1}/layer_{c + 1}"
                 raw = zf.read(name) if name in names else b""
@@ -105,9 +107,9 @@ def read_pxo(data: bytes) -> tuple[list[Image.Image], list[int], list[dict[str, 
 class PixeloramaImporter(Importer):
     id = "2d.pixelorama"
     title = "Pixelorama (.pxo)"
-    description = ("Lê o projeto do Pixelorama 1.x: camadas (opacidade, modo de mistura, grupos, máscara de recorte), "
-                   "quadros com duração e tags. Vira animação (ou imagem, com 1 quadro); o .pxo fica como fonte. "
-                   "Pela galeria do navegador as camadas são preservadas (vira .aseprite editável).")
+    description = ("Reads the Pixelorama 1.x project: layers (opacity, blend mode, groups, clipping mask), frames "
+                   "with duration and tags. Becomes an animation (or an image, with 1 frame); the .pxo is kept as "
+                   "the source. Through the browser gallery the layers are preserved (becomes an editable .aseprite).")
     exts = {".pxo"}
     kind = "animation"
 
@@ -129,8 +131,9 @@ class PixeloramaImporter(Importer):
 class KritaImporter(Importer):
     id = "2d.krita"
     title = "Krita (.kra)"
-    description = ("Usa a imagem composta que o Krita grava no arquivo (mergedimage.png) e guarda o .kra como fonte. "
-                   "Pela galeria do navegador as camadas e a animação são preservadas (vira .aseprite editável).")
+    description = ("Uses the composite image that Krita writes in the file (mergedimage.png) and keeps the .kra as "
+                   "the source. Through the browser gallery the layers and animation are preserved (becomes an "
+                   "editable .aseprite).")
     exts = {".kra"}
     kind = "image"
 
@@ -140,7 +143,7 @@ class KritaImporter(Importer):
                 im = Image.open(io.BytesIO(zf.read("mergedimage.png")))
                 im.load()
         except (zipfile.BadZipFile, KeyError) as e:
-            raise ValueError("arquivo .kra inválido (sem mergedimage.png)") from e
+            raise ValueError(tr("invalid .kra file (no mergedimage.png)")) from e
         out = ctx.version_dir / "image.png"
         im.convert("RGBA").save(out)
         keep = ctx.version_dir / "source.kra"

@@ -1,7 +1,7 @@
-"""Importadores de VFX: shader GLSL (`vec4 effect(vec2 uv)`), shader.json e particles.json.
+"""VFX importers: GLSL shader (`vec4 effect(vec2 uv)`), shader.json and particles.json.
 
-Gravam o mesmo que os pipelines de VFX (definição + prévia renderizada), então viewer, edição e exportação para
-Godot/Unity/XNA funcionam. O shader é compilado na GPU na importação: erro de compilação recusa o arquivo.
+They write the same as the VFX pipelines (definition + rendered preview), so the viewer, editing and export to
+Godot/Unity/XNA work. The shader is compiled on the GPU on import: a compile error rejects the file.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import re
 
 from pydantic import ValidationError
 
+from forge_core.i18n import tr
 from forge_core import ImportContext, Importer, NotApplicable, OutputFile
 
 from . import render
@@ -18,7 +19,7 @@ from .pipelines import write_particles, write_shader
 from .shaders import RESERVED, ShaderDef, Uniform
 
 def _read_text(path) -> str:
-    """UTF-8 (com ou sem BOM); arquivos salvos no Windows em cp1252 também são aceitos."""
+    """UTF-8 (with or without BOM); files saved on Windows in cp1252 are also accepted."""
     raw = path.read_bytes()
     try:
         return raw.decode("utf-8-sig")
@@ -49,15 +50,15 @@ def _shader_from_glsl(code: str, name: str) -> ShaderDef:
 
     body = _UNIFORM_RE.sub(take, code).strip() + "\n"
     uses_tex = "sampleTex" in body
-    return ShaderDef(name=name, description=f"importado de {name}", code=body, uniforms=uniforms, uses_texture=uses_tex,
+    return ShaderDef(name=name, description=tr("imported from {name}", name=name), code=body, uniforms=uniforms, uses_texture=uses_tex,
                      mode="sprite" if uses_tex else "overlay", one_shot="uProgress" in body)
 
 
 class ShaderImporter(Importer):
     id = "vfx.shader_import"
-    title = "Shader GLSL (effect) ou shader.json"
-    description = ("Arquivo .glsl/.frag com `vec4 effect(vec2 uv)` (uniforms declarados viram controles) ou um shader.json "
-                   "do Asset Forge. Compila na GPU e renderiza a prévia.")
+    title = "GLSL shader (effect) or shader.json"
+    description = ("A .glsl/.frag file with `vec4 effect(vec2 uv)` (declared uniforms become controls) or an Asset "
+                   "Forge shader.json. Compiles on the GPU and renders the preview.")
     exts = {".glsl", ".frag", ".json"}
     kind = "shader"
 
@@ -73,22 +74,22 @@ class ShaderImporter(Importer):
             try:
                 sd = ShaderDef(**data)
             except ValidationError as e:
-                raise ValueError(f"shader.json inválido: {e}") from e
+                raise ValueError(tr("invalid shader.json: {e}", e=e)) from e
         else:
             sd = _shader_from_glsl(text, ctx.src.stem)
         ok, why = render.available()
         if not ok:
-            raise ValueError(f"não dá para compilar o shader aqui: {why}")
+            raise ValueError(tr("cannot compile the shader here: {why}", why=why))
         try:
             return write_shader(ctx, sd, None)
         except Exception as e:
-            raise ValueError(f"o shader não compilou: {e}") from e
+            raise ValueError(tr("the shader did not compile: {e}", e=e)) from e
 
 
 class ParticlesImporter(Importer):
     id = "vfx.particles_import"
-    title = "Partículas (particles.json)"
-    description = "Definição JSON de sistema de partículas do Asset Forge (emissores, gradientes, texturas embutidas)."
+    title = "Particles (particles.json)"
+    description = "Asset Forge particle system JSON definition (emitters, gradients, embedded textures)."
     exts = {".json"}
     kind = "particles"
 
@@ -102,7 +103,7 @@ class ParticlesImporter(Importer):
         try:
             ps = ParticleSystem(**data)
         except ValidationError as e:
-            raise ValueError(f"particles.json inválido: {e}") from e
+            raise ValueError(tr("invalid particles.json: {e}", e=e)) from e
         return write_particles(ctx, ps)
 
 

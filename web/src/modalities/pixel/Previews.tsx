@@ -1,4 +1,4 @@
-// Prévias em tamanho real (1x e 2x) sobre fundos escuro e claro de "slot".
+// Actual-size previews (1x and 2x) over dark and light "slot" backgrounds.
 import { useEffect, useRef } from 'react'
 import { gridCanvas, SLOT_DARK, SLOT_LIGHT } from './draw'
 import type { Grid } from './render'

@@ -1,12 +1,12 @@
-// Transformações de imagem para pixel art: Scale2x (EPX), RotSprite (girar/escalar sem borrar), espelhar e girar 90°.
+// Image transformations for pixel art: Scale2x (EPX), RotSprite (rotate/scale without blurring), flip and rotate 90°.
 //
-// RotSprite (Xenowhirl): amplia 8× com Scale2x três vezes — que suaviza as diagonais sem inventar cores — e amostra o
-// resultado pelo vizinho mais próximo na posição girada/escalada. Só aparecem cores que já existiam na imagem.
+// RotSprite (Xenowhirl): enlarges 8× with Scale2x three times — which smooths diagonals without inventing colors — and samples
+// the result by nearest neighbor at the rotated/scaled position. Only colors that already existed in the image appear.
 import type { Img } from './selection'
 
 const u32 = (d: Uint8ClampedArray) => new Uint32Array(d.buffer, d.byteOffset, d.byteLength >> 2)
 
-/** Scale2x / EPX: dobra o tamanho, arredondando degraus diagonais. */
+/** Scale2x / EPX: doubles the size, rounding diagonal steps. */
 export function scale2x(src: Img): Img {
   const { w, h } = src
   const s = u32(src.data)
@@ -37,17 +37,17 @@ export function scale2x(src: Img): Img {
 
 export type Algo = 'rotsprite' | 'nearest'
 
-export type TransformParams = { sx: number; sy: number; angle: number; algo: Algo } // angle em graus, horário
+export type TransformParams = { sx: number; sy: number; angle: number; algo: Algo } // angle in degrees, clockwise
 
-/** Fator de ampliação prévia do RotSprite conforme o tamanho (evita estourar a memória em imagens grandes). */
+/** RotSprite pre-enlargement factor by size (avoids running out of memory on large images). */
 function upFactor(img: Img): number {
   const n = img.w * img.h
   return n <= 512 * 512 ? 8 : n <= 1024 * 1024 ? 4 : n <= 2048 * 2048 ? 2 : 1
 }
 
 /**
- * Imagem transformada e o deslocamento do seu canto em relação ao centro da original (para manter o centro no lugar).
- * Espelhar = escala negativa.
+ * Transformed image and the offset of its corner relative to the center of the original (to keep the center in place).
+ * Flip = negative scale.
  */
 export function transformImage(src: Img, p: TransformParams): Img & { dx: number; dy: number } {
   const rad = (p.angle * Math.PI) / 180
@@ -55,7 +55,7 @@ export function transformImage(src: Img, p: TransformParams): Img & { dx: number
   const sin = Math.sin(rad)
   const tw = src.w * Math.abs(p.sx)
   const th = src.h * Math.abs(p.sy)
-  // caixa da imagem girada
+  // bounding box of the rotated image
   const bw = Math.max(1, Math.round(Math.abs(tw * cos) + Math.abs(th * sin)))
   const bh = Math.max(1, Math.round(Math.abs(tw * sin) + Math.abs(th * cos)))
   const plain = p.angle % 360 === 0
@@ -72,7 +72,7 @@ export function transformImage(src: Img, p: TransformParams): Img & { dx: number
   const cyT = bh / 2
   for (let y = 0; y < bh; y++)
     for (let x = 0; x < bw; x++) {
-      // centro do pixel de destino → coordenadas da imagem original (gira de volta e desfaz a escala)
+      // center of the destination pixel → original image coordinates (rotates back and undoes the scale)
       const dx = x + 0.5 - cxT
       const dy = y + 0.5 - cyT
       const rx = dx * cos + dy * sin
@@ -100,7 +100,7 @@ export function flip(src: Img, axis: 'h' | 'v'): Img {
   return { w: src.w, h: src.h, data: out }
 }
 
-/** Gira 90° (dir 1 = horário, -1 = anti-horário). */
+/** Rotates 90° (dir 1 = clockwise, -1 = counterclockwise). */
 export function rotate90(src: Img, dir: 1 | -1): Img {
   const s = u32(src.data)
   const out = new Uint8ClampedArray(src.data.length)
@@ -115,7 +115,7 @@ export function rotate90(src: Img, dir: 1 | -1): Img {
   return { w: src.h, h: src.w, data: out }
 }
 
-/** Escala inteira ou fracionária pelo vizinho mais próximo (redimensionar sprite). */
+/** Integer or fractional nearest-neighbor scale (resize sprite). */
 export function resizeNearest(src: Img, w: number, h: number): Img {
   const s = u32(src.data)
   const out = new Uint8ClampedArray(w * h * 4)
@@ -127,7 +127,7 @@ export function resizeNearest(src: Img, w: number, h: number): Img {
   return { w, h, data: out }
 }
 
-/** Cola `img` em (x, y) sobre `dst` (W×H) com composição alfa normal. */
+/** Pastes `img` at (x, y) over `dst` (W×H) with normal alpha compositing. */
 export function stampOver(dst: Uint8ClampedArray, W: number, H: number, img: Img, x: number, y: number) {
   for (let yy = 0; yy < img.h; yy++) {
     const ty = y + yy

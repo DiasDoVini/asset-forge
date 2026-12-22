@@ -1,6 +1,6 @@
-// Editor de recorte de sprites: abre uma folha de sprites (PNG com grade), define a grade (colunas/linhas ou
-// tamanho da célula, margem, espaçamento), detecta grade e sprites sozinho ou desenha retângulos à mão,
-// escolhe quais células ficam e roda o pipeline 2d.slice (um asset por recorte e/ou uma animação).
+// Sprite slice editor: opens a sprite sheet (grid PNG), defines the grid (columns/rows or
+// cell size, margin, spacing), detects the grid and sprites automatically or draws rectangles by hand,
+// chooses which cells to keep and runs the 2d.slice pipeline (one asset per slice and/or an animation).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { contentMask, countIn, defaultGrid, detectGrid, detectSprites, gridCells, integral, resolveGrid, type GridParams, type Rect } from './sheet'
+import { tr } from '@/core/i18n'
 
 type Mode = 'grid' | 'auto' | 'manual'
 type By = 'count' | 'size'
@@ -46,7 +47,7 @@ export function SliceEditor({ asset, project }: PanelProps) {
   const base = useRef<HTMLCanvasElement>(null)
   const over = useRef<HTMLCanvasElement>(null)
   const preview = useRef<HTMLCanvasElement>(null)
-  const src = useRef<HTMLCanvasElement | null>(null) // imagem inteira (recortes da prévia)
+  const src = useRef<HTMLCanvasElement | null>(null) // whole image (preview crops)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [pixels, setPixels] = useState<{ rgba: Uint8ClampedArray; mask: Uint8Array; ii: Int32Array } | null>(null)
   const [zoom, setZoom] = useState(1)
@@ -58,7 +59,7 @@ export function SliceEditor({ asset, project }: PanelProps) {
   const [mergeGap, setMergeGap] = useState(0)
   const [autoRects, setAutoRects] = useState<Rect[]>([])
   const [manual, setManual] = useState<Rect[]>([])
-  const [active, setActive] = useState<number | null>(null) // retângulo manual selecionado
+  const [active, setActive] = useState<number | null>(null) // selected manual rectangle
   const [draft, setDraft] = useState<Rect | null>(null)
   const [on, setOn] = useState<Record<number, boolean>>({})
   const [names, setNames] = useState<Record<number, string>>({})
@@ -76,7 +77,7 @@ export function SliceEditor({ asset, project }: PanelProps) {
   const [anchor, setAnchor] = useState<'center' | 'bottom' | 'none'>('center')
   const [busy, setBusy] = useState<string | null>(null)
 
-  // ---- carrega a imagem ----------------------------------------------------
+  // ---- loads the image -----------------------------------------------------
   useEffect(() => {
     const img = new Image()
     img.crossOrigin = 'anonymous'
@@ -96,17 +97,17 @@ export function SliceEditor({ asset, project }: PanelProps) {
       const box = wrap.current?.getBoundingClientRect()
       if (box) {
         const k = Math.min((box.width - 32) / W, (box.height - 32) / H)
-        // pixel art pequena nunca abaixo de 100% (role a área se não couber)
+        // small pixel art never goes below 100% (scroll the area if it does not fit)
         setZoom(k >= 1 ? Math.max(1, Math.floor(k)) : Math.max(W <= 1024 && H <= 1024 ? 1 : 0.1, Math.round(k * 20) / 20))
       }
-      // primeira sugestão de grade
+      // first grid suggestion
       const guess = detectGrid(rgba, mask, W, H)
       if (guess.method !== 'none') setGrid(guess.grid)
     }
     img.src = file.url
   }, [file.url])
 
-  // ---- células -------------------------------------------------------------
+  // ---- cells ---------------------------------------------------------------
   const gridForCells: GridParams = useMemo(
     () => (by === 'count' ? { ...grid, cellW: undefined, cellH: undefined } : { ...grid, columns: undefined, rows: undefined }),
     [grid, by],
@@ -129,18 +130,18 @@ export function SliceEditor({ asset, project }: PanelProps) {
     setAutoRects(r)
     setOn({})
     setNames({})
-    toast.success(`${r.length} sprite(s) encontrado(s)`)
+    toast.success(tr('{count} sprite(s) found', { count: r.length }))
   }
   const guessGrid = () => {
     if (!pixels) return
     const g = detectGrid(pixels.rgba, pixels.mask, size.w, size.h)
     if (g.method === 'none') {
-      toast.info('Não encontrei uma grade clara. Ajuste manualmente.')
+      toast.info(tr('Couldn\'t find a clear grid. Adjust it manually.'))
       return
     }
     setGrid(g.grid)
     setBy('size')
-    toast.success(`Grade ${g.grid.cellW}×${g.grid.cellH} (${g.grid.columns}×${g.grid.rows}) — ${g.method === 'gaps' ? 'pelos vãos entre sprites' : 'pelas emendas'}`)
+    toast.success(tr('Grid {cellW}×{cellH} ({columns}×{rows}) — {tr}', { cellW: g.grid.cellW, cellH: g.grid.cellH, columns: g.grid.columns, rows: g.grid.rows, tr: g.method === 'gaps' ? tr('from the gaps between sprites') : tr('from the seams') }))
   }
   const switchMode = (m: Mode) => {
     setMode(m)
@@ -150,7 +151,7 @@ export function SliceEditor({ asset, project }: PanelProps) {
     if (m === 'auto' && !autoRects.length && pixels) setAutoRects(detectSprites(pixels.mask, size.w, size.h, minArea, mergeGap))
   }
 
-  // ---- desenho -------------------------------------------------------------
+  // ---- drawing -------------------------------------------------------------
   const cssW = Math.round(size.w * zoom)
   const cssH = Math.round(size.h * zoom)
   useEffect(() => {
@@ -193,7 +194,7 @@ export function SliceEditor({ asset, project }: PanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cells, on, zoom, hover, active, draft, cssW, cssH, pixels])
 
-  // ---- prévia da animação --------------------------------------------------
+  // ---- animation preview ---------------------------------------------------
   useEffect(() => {
     const c = preview.current
     if (!c || !src.current || !chosen.length) return
@@ -220,7 +221,7 @@ export function SliceEditor({ asset, project }: PanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chosen.map((c) => c.i).join(','), cells, fps, anchor, makeAnim])
 
-  // ---- ponteiro ------------------------------------------------------------
+  // ---- pointer -------------------------------------------------------------
   const toImg = (e: React.PointerEvent) => {
     const b = over.current!.getBoundingClientRect()
     return { x: Math.floor((e.clientX - b.left) / zoom), y: Math.floor((e.clientY - b.top) / zoom) }
@@ -261,7 +262,7 @@ export function SliceEditor({ asset, project }: PanelProps) {
       if (Math.abs(p.x - ds.x) + Math.abs(p.y - ds.y) >= 2) ds.moved = true
       if (ds.moved) setDraft(clampRect(ds, p))
     } else if (paint.current) {
-      // passa por todas as células entre o ponto anterior e o atual (movimentos rápidos pulam eventos)
+      // goes through all cells between the previous point and the current one (fast movements skip events)
       const prev = paint.current.last ?? p
       const steps = Math.max(1, Math.ceil(Math.hypot(p.x - prev.x, p.y - prev.y)))
       const hits = new Set<number>()
@@ -307,23 +308,23 @@ export function SliceEditor({ asset, project }: PanelProps) {
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  // ---- executar ------------------------------------------------------------
+  // ---- run -----------------------------------------------------------------
   const run = async () => {
-    if (!chosen.length) return toast.error('Nenhum recorte selecionado')
-    if (!makeSprites && !makeAnim) return toast.error('Marque “Um asset por recorte” e/ou “Criar animação”')
-    setBusy('na fila…')
+    if (!chosen.length) return toast.error(tr('No slice selected'))
+    if (!makeSprites && !makeAnim) return toast.error(tr('Check “One asset per slice” and/or “Create animation”'))
+    setBusy(tr('queued…'))
     try {
       const rects = chosen.map(({ r, i }) => ({ x: r[0], y: r[1], w: r[2], h: r[3], name: names[i]?.trim() || `${prefix || asset.slug}-${String(i + 1).padStart(2, '0')}` }))
       const ref = await runJob(
         project.slug,
         '2d.slice',
         { input_asset: asset.ref, mode: 'rects', rects, skip_empty: false, trim, pad, sprites: makeSprites, animation: makeAnim, fps, loop, anchor, prefix: prefix || undefined },
-        (j) => setBusy(`recortando ${Math.round((j.progress ?? 0) * 100)}%`),
+        (j) => setBusy(tr('slicing {pct}%', { pct: Math.round((j.progress ?? 0) * 100) })),
       )
       qc.invalidateQueries({ queryKey: ['assets', project.slug] })
       qc.invalidateQueries({ queryKey: ['folders', project.slug] })
       const { slug, version } = splitRef(ref)
-      toast.success(`${chosen.length} recorte(s) criados`, { action: { label: 'Abrir resultado', onClick: () => nav(`/p/${project.slug}/a/${slug}/${version}`) } })
+      toast.success(tr('{count} slice(s) created', { count: chosen.length }), { action: { label: tr('Open result'), onClick: () => nav(`/p/${project.slug}/a/${slug}/${version}`) } })
     } catch (e) {
       toast.error(String(e))
     } finally {
@@ -341,15 +342,14 @@ export function SliceEditor({ asset, project }: PanelProps) {
       {/* canvas */}
       <div className="relative flex min-h-[45%] min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-1 border-b px-2 py-1 text-xs">
-          <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(0.5)} title="Menos zoom"><Minus /></Button>
+          <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(0.5)} title={tr('Zoom out')}><Minus /></Button>
           <span className="w-12 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
-          <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(2)} title="Mais zoom"><Plus /></Button>
+          <Button size="icon-sm" variant="ghost" onClick={() => zoomBy(2)} title={tr('Zoom in')}><Plus /></Button>
           <span className="ml-2 truncate text-muted-foreground">
-            {size.w}×{size.h} px · {cells.length} célula(s) · {nOn} selecionada(s)
-            {mode === 'grid' && resolved ? ` · célula ${resolved.cw}×${resolved.ch}` : ''}
+            {tr('{w}×{h} px · {count} cell(s) · {nOn} selected {value}', { w: size.w, h: size.h, count: cells.length, nOn, value: mode === 'grid' && resolved ? tr(' · cell {cw}×{ch}', { cw: resolved.cw, ch: resolved.ch }) : '' })}
           </span>
           <span className="ml-auto hidden truncate text-muted-foreground 2xl:inline">
-            {mode === 'manual' ? 'Arraste para desenhar um retângulo; clique para selecionar; Delete remove.' : 'Clique ou arraste para marcar/desmarcar células.'}
+            {mode === 'manual' ? tr('Drag to draw a rectangle; click to select; Delete removes.') : tr('Click or drag to check/uncheck cells.')}
           </span>
         </div>
         <div ref={wrap} className={cn('min-h-0 flex-1 overflow-auto p-4', checker)}>
@@ -368,10 +368,10 @@ export function SliceEditor({ asset, project }: PanelProps) {
         </div>
       </div>
 
-      {/* painel */}
+      {/* panel */}
       <aside className="max-h-[55%] w-full shrink-0 space-y-4 overflow-y-auto border-t p-3 text-sm xl:max-h-none xl:w-80 xl:border-t-0 xl:border-l">
         <div className="grid grid-cols-3 gap-1">
-          {([['grid', 'Grade', Grid3x3], ['auto', 'Automático', ScanSearch], ['manual', 'Manual', SquareDashedMousePointer]] as const).map(([m, label, Icon]) => (
+          {([['grid', tr('Grid'), Grid3x3], ['auto', tr('Automatic'), ScanSearch], ['manual', 'Manual', SquareDashedMousePointer]] as const).map(([m, label, Icon]) => (
             <Button key={m} size="sm" variant={mode === m ? 'secondary' : 'outline'} onClick={() => switchMode(m)}>
               <Icon /> {label}
             </Button>
@@ -381,46 +381,46 @@ export function SliceEditor({ asset, project }: PanelProps) {
         {mode === 'grid' && (
           <section className="space-y-2">
             <div className="flex items-center gap-1 text-xs">
-              <Button size="xs" variant={by === 'count' ? 'secondary' : 'ghost'} onClick={() => setBy('count')}>Por colunas × linhas</Button>
-              <Button size="xs" variant={by === 'size' ? 'secondary' : 'ghost'} onClick={() => setBy('size')}>Por tamanho</Button>
+              <Button size="xs" variant={by === 'count' ? 'secondary' : 'ghost'} onClick={() => setBy('count')}>{tr('By columns × rows')}</Button>
+              <Button size="xs" variant={by === 'size' ? 'secondary' : 'ghost'} onClick={() => setBy('size')}>{tr('By size')}</Button>
             </div>
             {by === 'count' ? (
               <div className="grid grid-cols-2 gap-2">
-                <NumField label="Colunas" min={1} value={grid.columns} onChange={(n) => setG({ columns: n })} />
-                <NumField label="Linhas" min={1} value={grid.rows} onChange={(n) => setG({ rows: n })} />
+                <NumField label={tr('Columns')} min={1} value={grid.columns} onChange={(n) => setG({ columns: n })} />
+                <NumField label={tr('Rows')} min={1} value={grid.rows} onChange={(n) => setG({ rows: n })} />
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-2">
-                <NumField label="Largura da célula" min={1} value={grid.cellW ?? resolved?.cw} onChange={(n) => setG({ cellW: n })} />
-                <NumField label="Altura da célula" min={1} value={grid.cellH ?? resolved?.ch} onChange={(n) => setG({ cellH: n })} />
+                <NumField label={tr('Cell width')} min={1} value={grid.cellW ?? resolved?.cw} onChange={(n) => setG({ cellW: n })} />
+                <NumField label={tr('Cell height')} min={1} value={grid.cellH ?? resolved?.ch} onChange={(n) => setG({ cellH: n })} />
               </div>
             )}
             <div className="grid grid-cols-2 gap-2">
-              <NumField label="Margem X" value={grid.marginX} onChange={(n) => setG({ marginX: n })} title="Da borda esquerda da imagem até a 1ª célula" />
-              <NumField label="Margem Y" value={grid.marginY} onChange={(n) => setG({ marginY: n })} title="Da borda de cima até a 1ª célula" />
-              <NumField label="Espaço X" value={grid.spacingX} onChange={(n) => setG({ spacingX: n })} title="Vão entre colunas" />
-              <NumField label="Espaço Y" value={grid.spacingY} onChange={(n) => setG({ spacingY: n })} title="Vão entre linhas" />
+              <NumField label={tr('Margin X')} value={grid.marginX} onChange={(n) => setG({ marginX: n })} title={tr('From the left edge of the image to the 1st cell')} />
+              <NumField label={tr('Margin Y')} value={grid.marginY} onChange={(n) => setG({ marginY: n })} title={tr('From the top edge to the 1st cell')} />
+              <NumField label={tr('Spacing X')} value={grid.spacingX} onChange={(n) => setG({ spacingX: n })} title={tr('Gap between columns')} />
+              <NumField label={tr('Spacing Y')} value={grid.spacingY} onChange={(n) => setG({ spacingY: n })} title={tr('Gap between rows')} />
             </div>
-            <Button size="sm" variant="outline" className="w-full" onClick={guessGrid}><Wand2 /> Detectar grade</Button>
+            <Button size="sm" variant="outline" className="w-full" onClick={guessGrid}><Wand2 />{' '}{tr('Detect grid')}</Button>
           </section>
         )}
 
         {mode === 'auto' && (
           <section className="space-y-2">
-            <p className="text-xs text-muted-foreground">Cada ilha de pixels não transparentes vira um recorte (ordem de leitura).</p>
+            <p className="text-xs text-muted-foreground">{tr('Each island of non-transparent pixels becomes a slice (reading order).')}</p>
             <div className="grid grid-cols-2 gap-2">
-              <NumField label="Área mínima (px)" min={1} value={minArea} onChange={setMinArea} />
-              <NumField label="Juntar vão ≤ (px)" value={mergeGap} onChange={setMergeGap} title="Junta partes separadas por até N pixels (ex.: um olho solto)" />
+              <NumField label={tr('Minimum area (px)')} min={1} value={minArea} onChange={setMinArea} />
+              <NumField label={tr('Merge gap ≤ (px)')} value={mergeGap} onChange={setMergeGap} title={tr('Merges parts separated by up to N pixels (e.g. a loose eye)')} />
             </div>
-            <Button size="sm" variant="outline" className="w-full" onClick={detectAuto}><ScanSearch /> Detectar sprites</Button>
+            <Button size="sm" variant="outline" className="w-full" onClick={detectAuto}><ScanSearch />{' '}{tr('Detect sprites')}</Button>
           </section>
         )}
 
         {mode === 'manual' && (
           <section className="space-y-2">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>{manual.length} retângulo(s)</span>
-              <Button size="xs" variant="ghost" disabled={!manual.length} onClick={() => { setManual([]); setOn({}); setNames({}); setActive(null) }}>Limpar tudo</Button>
+              <span>{tr('{count} rectangle(s)', { count: manual.length })}</span>
+              <Button size="xs" variant="ghost" disabled={!manual.length} onClick={() => { setManual([]); setOn({}); setNames({}); setActive(null) }}>{tr('Clear all')}</Button>
             </div>
             {manualRect && (
               <div className="space-y-2 rounded-md border p-2">
@@ -429,7 +429,7 @@ export function SliceEditor({ asset, project }: PanelProps) {
                     <NumField key={l} label={l} min={k > 1 ? 1 : 0} value={manualRect[k]} onChange={(n) => setManual((m) => m.map((r, i) => (i === active ? (r.map((v, j) => (j === k ? n : v)) as Rect) : r)))} />
                   ))}
                 </div>
-                <Button size="xs" variant="outline" onClick={removeActive}><Trash2 /> Remover</Button>
+                <Button size="xs" variant="outline" onClick={removeActive}><Trash2 />{' '}{tr('Remove')}</Button>
               </div>
             )}
           </section>
@@ -437,12 +437,12 @@ export function SliceEditor({ asset, project }: PanelProps) {
 
         <section className="space-y-2">
           <div className="flex items-center justify-between">
-            <Label className="text-xs">Recortes ({nOn}/{cells.length})</Label>
+            <Label className="text-xs">{tr('Slices ({nOn}/{count})', { nOn, count: cells.length })}</Label>
             <div className="flex gap-1">
-              <Button size="xs" variant="ghost" onClick={() => setOn(Object.fromEntries(cells.map((_, i) => [i, true])))}>Todos</Button>
-              <Button size="xs" variant="ghost" onClick={() => setOn(Object.fromEntries(cells.map((_, i) => [i, false])))}>Nenhum</Button>
-              <Button size="xs" variant="ghost" onClick={() => setOn(Object.fromEntries(cells.map((_, i) => [i, !isOn(i)])))}>Inverter</Button>
-              <Button size="xs" variant="ghost" onClick={() => setOn({})} title="Desmarca as células vazias, marca o resto">Auto</Button>
+              <Button size="xs" variant="ghost" onClick={() => setOn(Object.fromEntries(cells.map((_, i) => [i, true])))}>{tr('All')}</Button>
+              <Button size="xs" variant="ghost" onClick={() => setOn(Object.fromEntries(cells.map((_, i) => [i, false])))}>{tr('None')}</Button>
+              <Button size="xs" variant="ghost" onClick={() => setOn(Object.fromEntries(cells.map((_, i) => [i, !isOn(i)])))}>{tr('Invert')}</Button>
+              <Button size="xs" variant="ghost" onClick={() => setOn({})} title={tr('Unchecks the empty cells, checks the rest')}>{tr('Auto')}</Button>
             </div>
           </div>
           <div className="max-h-56 space-y-1 overflow-y-auto rounded-md border p-1">
@@ -459,46 +459,46 @@ export function SliceEditor({ asset, project }: PanelProps) {
                 <span className="w-14 text-right text-[10px] tabular-nums text-muted-foreground">{r[2]}×{r[3]}</span>
               </div>
             ))}
-            {cells.length === 0 && <p className="p-2 text-xs text-muted-foreground">Nenhuma célula. Ajuste a grade, detecte os sprites ou desenhe retângulos.</p>}
-            {cells.length > 400 && <p className="p-1 text-[11px] text-muted-foreground">+{cells.length - 400} células (use Todos/Nenhum/Inverter)</p>}
+            {cells.length === 0 && <p className="p-2 text-xs text-muted-foreground">{tr('No cells. Adjust the grid, detect the sprites or draw rectangles.')}</p>}
+            {cells.length > 400 && <p className="p-1 text-[11px] text-muted-foreground">{tr('+{count} cells (use All/None/Invert)', { count: cells.length - 400 })}</p>}
           </div>
         </section>
 
         <section className="space-y-2">
-          <Label className="text-xs">Resultado</Label>
-          <label className="flex items-center gap-2 text-xs"><Switch size="sm" checked={makeSprites} onCheckedChange={setMakeSprites} /> Um asset por recorte</label>
-          <label className="flex items-center gap-2 text-xs"><Switch size="sm" checked={makeAnim} onCheckedChange={setMakeAnim} /> Criar animação com os recortes</label>
+          <Label className="text-xs">{tr('Result')}</Label>
+          <label className="flex items-center gap-2 text-xs"><Switch size="sm" checked={makeSprites} onCheckedChange={setMakeSprites} />{' '}{tr('One asset per slice')}</label>
+          <label className="flex items-center gap-2 text-xs"><Switch size="sm" checked={makeAnim} onCheckedChange={setMakeAnim} />{' '}{tr('Create animation from the slices')}</label>
           {makeAnim && (
             <div className="grid grid-cols-[96px_1fr] items-start gap-2">
               <div className={cn('flex size-24 items-center justify-center overflow-hidden rounded border', checker)}>
                 <canvas ref={preview} className="max-h-full max-w-full" style={{ imageRendering: 'pixelated' }} />
               </div>
               <div className="space-y-1.5">
-                <NumField label="FPS" min={1} value={fps} onChange={(n) => setFps(Math.min(60, n))} />
-                <label className="flex items-center gap-2 text-xs"><Switch size="sm" checked={loop} onCheckedChange={setLoop} /> Repetir</label>
-                <select className="h-7 w-full rounded-md border bg-transparent px-1 text-xs" value={anchor} onChange={(e) => setAnchor(e.target.value as typeof anchor)} title="Alinhamento de recortes de tamanhos diferentes">
-                  <option value="center">Alinhar ao centro</option>
-                  <option value="bottom">Alinhar pelos pés</option>
-                  <option value="none">Sem alinhamento</option>
+                <NumField label={tr('FPS')} min={1} value={fps} onChange={(n) => setFps(Math.min(60, n))} />
+                <label className="flex items-center gap-2 text-xs"><Switch size="sm" checked={loop} onCheckedChange={setLoop} />{' '}{tr('Loop')}</label>
+                <select className="h-7 w-full rounded-md border bg-transparent px-1 text-xs" value={anchor} onChange={(e) => setAnchor(e.target.value as typeof anchor)} title={tr('Alignment of slices of different sizes')}>
+                  <option value="center">{tr('Align to center')}</option>
+                  <option value="bottom">{tr('Align by feet')}</option>
+                  <option value="none">{tr('No alignment')}</option>
                 </select>
               </div>
             </div>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex items-center gap-2 text-xs"><Switch size="sm" checked={trim} onCheckedChange={setTrim} /> Aparar ao conteúdo</label>
-            <NumField label="Margem (px)" value={pad} onChange={(n) => setPad(Math.min(64, n))} />
+            <label className="flex items-center gap-2 text-xs"><Switch size="sm" checked={trim} onCheckedChange={setTrim} />{' '}{tr('Trim to content')}</label>
+            <NumField label={tr('Margin (px)')} value={pad} onChange={(n) => setPad(Math.min(64, n))} />
           </div>
           <label className="grid gap-0.5 text-[11px] text-muted-foreground">
-            Prefixo dos nomes
+            {tr('Name prefix')}
             <Input className="h-7 px-2 text-xs" value={prefix} onChange={(e) => setPrefix(e.target.value)} />
           </label>
         </section>
 
         <Button className="w-full" disabled={!!busy || !nOn} onClick={run}>
-          {busy ? <Loader2 className="animate-spin" /> : <Scissors />} {busy ?? `Recortar ${nOn} sprite(s)`}
+          {busy ? <Loader2 className="animate-spin" /> : <Scissors />} {busy ?? tr('Slice {nOn} sprite(s)', { nOn })}
         </Button>
         <p className="text-[11px] text-muted-foreground">
-          <Square className="mr-1 inline size-3" /> Os pixels não são reamostrados. Os novos assets ficam na pasta da folha, em uma subpasta com o nome do resultado.
+          <Square className="mr-1 inline size-3" />{' '}{tr('Pixels are not resampled. The new assets go in the sheet\'s folder, in a subfolder named after the result.')}
         </p>
       </aside>
     </div>

@@ -1,14 +1,14 @@
-"""2d.slice — recorta sprites de uma imagem (folha de sprites) por grade, detecção de ilhas ou retângulos.
+"""2d.slice — slices sprites out of an image (sprite sheet) by grid, island detection or rectangles.
 
-Grava, na versão do asset resultante (kind=spriteset):
-    overlay.png      primary — a folha com os recortes marcados
-    source.<ext>     source  — a imagem de entrada
-    slices.json      source  — retângulos, nomes, seleção e opções usadas
-    parts/NNN_nome.png  part — um PNG por recorte (RGBA, sem reamostrar)
+Writes, in the resulting asset version (kind=spriteset):
+    overlay.png      primary — the sheet with the slices marked
+    source.<ext>     source  — the input image
+    slices.json      source  — rectangles, names, selection and the options used
+    parts/NNN_name.png  part — one PNG per slice (RGBA, not resampled)
 
-E, conforme os parâmetros, cria ASSETS separados:
-    sprites=True     um asset (kind=sprite/image) por recorte, na pasta <pasta da folha>/<slug do resultado>
-    animation=True   uma animação (frames na ordem dos recortes) para usar nos exportadores e no editor de frames
+And, depending on the parameters, creates separate ASSETS:
+    sprites=True     one asset (kind=sprite/image) per slice, in the folder <sheet folder>/<result slug>
+    animation=True   an animation (frames in slice order) for use in the exporters and the frame editor
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from typing import Literal
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from forge_core.i18n import tr
 from forge_core import OutputFile, Pipeline, PipelineParams, slugify
 from forge_core.pipeline import Context
 
@@ -39,35 +40,35 @@ class SliceRect(BaseModel):
 
 class SliceParams(PipelineParams):
     mode: Literal["grid", "auto", "rects"] = Field(
-        "grid", description="grid: grade regular; auto: ilhas de conteúdo; rects: retângulos informados")
-    grid: ss.GridSpec | None = Field(None, description="mode=grid: colunas/linhas ou tamanho da célula, margem, espaçamento")
+        "grid", description="grid: regular grid; auto: content islands; rects: given rectangles")
+    grid: ss.GridSpec | None = Field(None, description="mode=grid: columns/rows or cell size, margin, spacing")
     rects: list[SliceRect] | None = Field(None, description="mode=rects: [{x, y, w, h, name?}]")
-    selected: list[int] | None = Field(None, description="índices (ordem de leitura) dos recortes a manter; vazio = todos")
-    names: list[str] | None = Field(None, description="nomes, na ordem dos recortes escolhidos")
-    prefix: str | None = Field(None, description="prefixo dos nomes (padrão: slug da folha)")
-    skip_empty: bool = Field(True, description="descartar recortes totalmente transparentes")
-    trim: bool = Field(False, description="aparar cada recorte ao conteúdo")
-    pad: int = Field(0, ge=0, le=64, description="margem transparente ao redor de cada recorte")
-    min_area: int = Field(4, ge=1, description="mode=auto: ignora ilhas com menos pixels que isto")
-    merge_gap: int = Field(0, ge=0, le=64, description="mode=auto: junta ilhas separadas por até N px")
-    sprites: bool = Field(True, description="criar um asset por recorte")
-    animation: bool = Field(False, description="criar também uma animação com os recortes, na ordem")
+    selected: list[int] | None = Field(None, description="indices (reading order) of the slices to keep; empty = all")
+    names: list[str] | None = Field(None, description="names, in the order of the chosen slices")
+    prefix: str | None = Field(None, description="name prefix (default: sheet slug)")
+    skip_empty: bool = Field(True, description="drop fully transparent slices")
+    trim: bool = Field(False, description="trim each slice to its content")
+    pad: int = Field(0, ge=0, le=64, description="transparent margin around each slice")
+    min_area: int = Field(4, ge=1, description="mode=auto: ignores islands with fewer pixels than this")
+    merge_gap: int = Field(0, ge=0, le=64, description="mode=auto: merges islands separated by up to N px")
+    sprites: bool = Field(True, description="create one asset per slice")
+    animation: bool = Field(False, description="also create an animation with the slices, in order")
     fps: int = Field(10, ge=1, le=60)
     loop: bool = True
     anchor: Literal["center", "bottom", "none"] = Field(
-        "center", description="como alinhar recortes de tamanhos diferentes na animação")
+        "center", description="how to align slices of different sizes in the animation")
 
     @model_validator(mode="after")
     def _check(self) -> "SliceParams":
         if self.mode == "grid" and self.grid is None:
-            raise ValueError("mode=grid precisa de `grid`")
+            raise ValueError(tr("mode=grid needs `grid`"))
         if self.mode == "rects" and not self.rects:
-            raise ValueError("mode=rects precisa de `rects`")
+            raise ValueError(tr("mode=rects needs `rects`"))
         return self
 
 
 def _safe_names(raw: list[str | None], prefix: str) -> list[str]:
-    """Nomes de arquivo únicos e seguros; sem nome: prefixo-01, prefixo-02…"""
+    """Unique, safe file names; without a name: prefix-01, prefix-02…"""
     out, seen = [], set()
     width = max(2, len(str(len(raw))))
     for i, n in enumerate(raw):
@@ -83,10 +84,10 @@ def _safe_names(raw: list[str | None], prefix: str) -> list[str]:
 
 class SliceSheet(Pipeline):
     id = "2d.slice"
-    title = "Recortar sprites"
-    description = ("Recorta sprites de uma imagem (folha de sprites): grade com colunas/linhas ou tamanho de célula, "
-                   "margem e espaçamento; detecção automática de ilhas; ou retângulos manuais. Cria um asset por recorte "
-                   "e/ou uma animação, sem reamostrar os pixels. O editor visual está na aba Recortar do asset.")
+    title = "Slice sprites"
+    description = ("Slices sprites out of an image (sprite sheet): grid with columns/rows or cell size, margin and "
+                   "spacing; automatic island detection; or manual rectangles. Creates an asset per slice and/or an "
+                   "animation, without resampling the pixels. The visual editor is in the asset's Slice tab.")
     resources = {"cpu"}
     kind = "spriteset"
     Params = SliceParams
@@ -101,12 +102,12 @@ class SliceSheet(Pipeline):
         files_in = ctx.input_files("primary") or ctx.input_files()
         imgs = [f for f in files_in if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")]
         if not imgs:
-            raise ValueError("2d.slice precisa de um input_asset de imagem (a folha de sprites)")
+            raise ValueError(tr("2d.slice needs an image input_asset (the sprite sheet)"))
         with Image.open(imgs[0]) as im:
             im.load()
             sheet = im.convert("RGBA")
         W, H = sheet.size
-        ctx.progress(0.1, "calculando recortes")
+        ctx.progress(0.1, tr("computing slices"))
 
         if p.mode == "grid":
             assert p.grid is not None
@@ -117,19 +118,19 @@ class SliceSheet(Pipeline):
             rects = [(r.x, r.y, r.w, r.h) for r in p.rects or []]
             for (x, y, w, h) in rects:
                 if x < 0 or y < 0 or x + w > W or y + h > H:
-                    raise ValueError(f"retângulo fora da imagem ({W}×{H}): {(x, y, w, h)}")
+                    raise ValueError(tr("rectangle outside the image ({W}×{H}): {value}", W=W, H=H, value=(x, y, w, h)))
         explicit_names = [r.name for r in p.rects] if (p.mode == "rects" and p.rects) else [None] * len(rects)
         indices = list(range(len(rects)))
         if p.selected:
             bad = [i for i in p.selected if not 0 <= i < len(rects)]
             if bad:
-                raise ValueError(f"índices fora do intervalo 0..{len(rects) - 1}: {bad}")
+                raise ValueError(tr("indices out of range 0..{count}: {bad}", count=len(rects) - 1, bad=bad))
             indices = list(dict.fromkeys(p.selected))
         mask = ss.content_mask(sheet)
         if p.skip_empty:
             indices = [i for i in indices if not ss.is_empty(mask, rects[i])]
         if not indices:
-            raise ValueError("nenhum recorte para criar (grade vazia, tudo transparente ou seleção vazia)")
+            raise ValueError(tr("no slices to create (empty grid, everything transparent or empty selection)"))
         chosen = [rects[i] for i in indices]
         if p.trim:
             chosen = [ss.content_bbox(mask, r) or r for r in chosen]
@@ -174,7 +175,7 @@ class SliceSheet(Pipeline):
         folder = f"{base_folder}/{ctx.slug}" if base_folder else ctx.slug
         child_kind = "sprite" if (ctx.input is not None and ctx.input.kind == "sprite") else "image"
         if p.sprites:
-            ctx.progress(0.5, "criando sprites")
+            ctx.progress(0.5, tr("creating sprites"))
             for k, (path, n) in enumerate(zip(part_paths, names)):
                 ctx.check_cancelled()
                 av = store.import_file(path, slug=store.unique_slug(f"{prefix}-{n}" if not n.startswith(prefix) else n),
@@ -183,7 +184,7 @@ class SliceSheet(Pipeline):
                 created.append(av.ref)
                 ctx.progress(0.5 + 0.4 * (k + 1) / len(part_paths))
         if p.animation:
-            ctx.progress(0.9, "criando animação")
+            ctx.progress(0.9, tr("creating animation"))
             frames = crops
             if any(f.size != frames[0].size for f in frames):
                 frames = ss.uniform_canvas(frames, "bottom" if p.anchor == "bottom" else "center")
@@ -194,7 +195,7 @@ class SliceSheet(Pipeline):
             try:
                 saved = anim.save(vd)
                 av = store.finalize(slug, n, [(o.path, o.role, o.mime) for o in saved], modality="2d", kind="animation",
-                                    name=f"{prefix} (animação)", parent=parent_ref, pipeline=self.id,
+                                    name=tr("{prefix} (animation)", prefix=prefix), parent=parent_ref, pipeline=self.id,
                                     extra={"frames": len(frames), "size": list(frames[0].size), "slice_of": ctx.slug})
                 store.set_meta(slug, folder=folder, category=category)
                 created.append(av.ref)
@@ -203,7 +204,7 @@ class SliceSheet(Pipeline):
                 raise
 
         ctx.meta.setdefault("extra", {}).update({"slice": {**info, "count": len(crops), "created": created}})
-        ctx.log(f"{len(crops)} recortes; criados: {len(created)} asset(s) em '{folder}'")
+        ctx.log(tr("{count} slices; created: {count2} asset(s) in '{folder}'", count=len(crops), count2=len(created), folder=folder))
         return out
 
 

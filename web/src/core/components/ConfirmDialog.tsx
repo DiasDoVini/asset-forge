@@ -1,10 +1,11 @@
-// Confirmação e pergunta com o diálogo do app (no lugar de window.confirm/prompt): tema escuro, foco, Esc cancela,
-// Enter confirma. Uso: const { confirm, prompt } = useConfirm(); if (!(await confirm({ title: '…' }))) return
+// Confirmation and prompt using the app's dialog (instead of window.confirm/prompt): dark theme, focus, Esc cancels,
+// Enter confirms. Usage: const { confirm, prompt } = useConfirm(); if (!(await confirm({ title: '…' }))) return
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { tr } from '@/core/i18n'
 
 type ConfirmOpts = { title: string; description?: ReactNode; confirmLabel?: string; cancelLabel?: string; destructive?: boolean }
 type PromptOpts = { title: string; label?: string; description?: ReactNode; defaultValue?: string; placeholder?: string; confirmLabel?: string }
@@ -64,7 +65,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               )}
               <DialogFooter>
                 <Button type="button" variant="ghost" onClick={() => finish(false)}>
-                  {state.kind === 'confirm' ? state.opts.cancelLabel ?? 'Cancelar' : 'Cancelar'}
+                  {state.kind === 'confirm' ? state.opts.cancelLabel ?? tr('Cancel') : tr('Cancel')}
                 </Button>
                 <Button
                   type="submit"
@@ -72,7 +73,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                   variant={state.kind === 'confirm' && state.opts.destructive ? 'destructive' : 'default'}
                   disabled={state.kind === 'prompt' && !value.trim()}
                 >
-                  {state.opts.confirmLabel ?? 'Confirmar'}
+                  {state.opts.confirmLabel ?? tr('Confirm')}
                 </Button>
               </DialogFooter>
             </form>
@@ -85,6 +86,6 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 
 export function useConfirm(): Api {
   const api = useContext(Ctx)
-  if (!api) throw new Error('useConfirm fora do ConfirmProvider')
+  if (!api) throw new Error(tr('useConfirm outside ConfirmProvider'))
   return api
 }

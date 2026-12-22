@@ -12,6 +12,7 @@ import json
 import numpy as np
 import trimesh
 
+from forge_core.i18n import tr
 from .geometry.anim import Attach, Clip, Key, Rig, Track
 
 MODEL = "claude-opus-5-5"
@@ -27,8 +28,8 @@ class MissingParts(ValueError):
     def __init__(self, parts: list[dict], notes: str):
         self.parts = parts
         names = ", ".join(f"{p['name']} ({p['description']})" for p in parts)
-        super().__init__(f"this animation needs parts that are not separated yet: {names}. "
-                         f"Split them off with 3d.rig (editor: Animar > Peças) and try again. {notes}".strip())
+        super().__init__(tr("this animation needs parts that are not separated yet: {names}. Split them off with "
+                            "3d.rig (editor: Animate > Parts) and try again. {notes}", names=names, notes=notes).strip())
 
 
 _VEC = {"type": "array", "items": {"type": "number"}}

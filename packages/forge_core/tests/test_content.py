@@ -55,7 +55,7 @@ def test_default_project_blocks_explicit(tmp_path):
     p = Project.create(tmp_path / "p")
     with pytest.raises(ContentPolicyError):
         run_pipeline(p, "t.echo", {"prompt": "nude elf"})
-    run_pipeline(p, "t.echo", {"prompt": "child knight sprite"})  # SFW: personagens jovens são ok
+    run_pipeline(p, "t.echo", {"prompt": "child knight sprite"})  # SFW: young characters are ok
 
 
 def test_nsfw_requires_confirmation_and_blocks_minors(tmp_path):

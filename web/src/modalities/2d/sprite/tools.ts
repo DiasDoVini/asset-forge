@@ -1,5 +1,5 @@
-// Ferramentas do editor de sprite: definição, opções (com preferência salva no navegador) e o cálculo puro do resultado
-// de cada traço/forma a partir da imagem de antes (`base`).
+// Sprite editor tools: definition, options (with preference saved in the browser) and the pure computation of the result
+// of each stroke/shape from the previous image (`base`).
 import { useEffect, useState } from 'react'
 import { linePoints, type Pt } from '@/modalities/pixel/tools'
 import {
@@ -9,6 +9,7 @@ import {
 import type { RGBA } from './raster'
 import type { SelMode } from './selection'
 import type { Algo } from './transform'
+import { tr } from '@/core/i18n'
 
 export type Tool =
   | 'pencil' | 'eraser' | 'fill' | 'gradient' | 'picker' | 'line' | 'curve' | 'rect' | 'ellipse' | 'polygon' | 'contour' | 'move'
@@ -19,26 +20,26 @@ export const SELECT_TOOLS: Tool[] = ['sel_rect', 'sel_ellipse', 'lasso', 'poly_l
 export type ToolDef = { id: Tool; label: string; key: string; shift?: boolean }
 
 export const TOOL_DEFS: ToolDef[] = [
-  { id: 'pencil', label: 'Lápis', key: 'b' },
-  { id: 'eraser', label: 'Borracha', key: 'e' },
-  { id: 'fill', label: 'Balde', key: 'g' },
-  { id: 'gradient', label: 'Gradiente', key: 'g', shift: true },
-  { id: 'picker', label: 'Conta-gotas', key: 'i' },
-  { id: 'line', label: 'Linha', key: 'l' },
-  { id: 'curve', label: 'Curva (arraste as pontas, depois os 2 controles)', key: 'l', shift: true },
-  { id: 'rect', label: 'Retângulo', key: 'u' },
-  { id: 'ellipse', label: 'Elipse', key: 'u', shift: true },
-  { id: 'polygon', label: 'Polígono (clique os vértices; duplo clique ou Enter fecha)', key: 'd', shift: true },
-  { id: 'contour', label: 'Contorno (desenhe à mão; ao soltar, preenche)', key: 'd' },
-  { id: 'move', label: 'Mover / transformar (com seleção: move, escala e gira a seleção)', key: 'v' },
-  { id: 'sel_rect', label: 'Seleção retangular', key: 'm' },
-  { id: 'sel_ellipse', label: 'Seleção elíptica', key: 'm', shift: true },
-  { id: 'lasso', label: 'Laço', key: 'q' },
-  { id: 'poly_lasso', label: 'Laço poligonal (cliques; Enter fecha)', key: 'q', shift: true },
-  { id: 'wand', label: 'Varinha mágica', key: 'w' },
-  { id: 'sel_color', label: 'Selecionar por cor (em todo o cel)', key: 'w', shift: true },
-  { id: 'slice', label: 'Fatia (arraste para criar; clique para selecionar e arrastar para mover)', key: 'c', shift: true },
-  { id: 'text', label: 'Texto (clique onde começa)', key: 't' },
+  { id: 'pencil', label: tr('Pencil'), key: 'b' },
+  { id: 'eraser', label: tr('Eraser'), key: 'e' },
+  { id: 'fill', label: tr('Paint bucket'), key: 'g' },
+  { id: 'gradient', label: tr('Gradient'), key: 'g', shift: true },
+  { id: 'picker', label: tr('Eyedropper'), key: 'i' },
+  { id: 'line', label: tr('Line'), key: 'l' },
+  { id: 'curve', label: tr('Curve (drag the endpoints, then the 2 controls)'), key: 'l', shift: true },
+  { id: 'rect', label: tr('Rectangle'), key: 'u' },
+  { id: 'ellipse', label: tr('Ellipse'), key: 'u', shift: true },
+  { id: 'polygon', label: tr('Polygon (click the vertices; double-click or Enter closes)'), key: 'd', shift: true },
+  { id: 'contour', label: tr('Contour (draw by hand; fills on release)'), key: 'd' },
+  { id: 'move', label: tr('Move / transform (with a selection: moves, scales and rotates the selection)'), key: 'v' },
+  { id: 'sel_rect', label: tr('Rectangular selection'), key: 'm' },
+  { id: 'sel_ellipse', label: tr('Elliptical selection'), key: 'm', shift: true },
+  { id: 'lasso', label: tr('Lasso'), key: 'q' },
+  { id: 'poly_lasso', label: tr('Polygonal lasso (clicks; Enter closes)'), key: 'q', shift: true },
+  { id: 'wand', label: tr('Magic wand'), key: 'w' },
+  { id: 'sel_color', label: tr('Select by color (across the whole cel)'), key: 'w', shift: true },
+  { id: 'slice', label: tr('Slice (drag to create; click to select and drag to move)'), key: 'c', shift: true },
+  { id: 'text', label: tr('Text (click where it starts)'), key: 't' },
 ]
 
 export type ToolOptions = {
@@ -46,15 +47,15 @@ export type ToolOptions = {
   size: number
   ink: Ink
   pixelPerfect: boolean
-  stabilizer: number // px de "corda"; 0 = desligado
+  stabilizer: number // px of "rope"; 0 = off
   symmetry: Symmetry
-  filled: boolean // retângulo, elipse
-  contiguous: boolean // balde
-  tolerance: number // balde 0..255
-  sampleAll: boolean // balde/conta-gotas: compara na composição de todas as camadas
+  filled: boolean // rectangle, ellipse
+  contiguous: boolean // bucket
+  tolerance: number // bucket 0..255
+  sampleAll: boolean // bucket/eyedropper: compares on the composite of all layers
   gradient: { kind: GradientOpts['kind']; dither: GradientOpts['dither']; onlyOpaque: boolean }
-  selMode: SelMode // seleção: substituir, somar (Shift), subtrair (Alt), intersectar (Shift+Alt)
-  algo: Algo // transformação: RotSprite ou vizinho mais próximo
+  selMode: SelMode // selection: replace, add (Shift), subtract (Alt), intersect (Shift+Alt)
+  algo: Algo // transformation: RotSprite or nearest neighbor
 }
 
 export const DEFAULT_OPTIONS: ToolOptions = {
@@ -67,14 +68,14 @@ export const DEFAULT_OPTIONS: ToolOptions = {
 
 const STORE = 'asset-forge.sprite-tools'
 
-/** Opções das ferramentas, lembradas entre sessões (só neste navegador; falha silenciosa sem storage). */
+/** Tool options, remembered between sessions (only in this browser; fails silently without storage). */
 export function useToolOptions() {
   const [opts, setOpts] = useState<ToolOptions>(() => {
     try {
       const raw = localStorage.getItem(STORE)
       if (raw) return { ...DEFAULT_OPTIONS, ...JSON.parse(raw), symmetry: DEFAULT_OPTIONS.symmetry }
     } catch {
-      /* sem storage */
+      /* no storage */
     }
     return DEFAULT_OPTIONS
   })
@@ -83,25 +84,25 @@ export function useToolOptions() {
       const { symmetry: _s, ...keep } = opts
       localStorage.setItem(STORE, JSON.stringify(keep))
     } catch {
-      /* sem storage */
+      /* no storage */
     }
   }, [opts])
   const set = <K extends keyof ToolOptions>(k: K, v: ToolOptions[K]) => setOpts((o) => ({ ...o, [k]: v }))
   return { opts, set, setOpts }
 }
 
-// ---------------------------------------------------------------- traços
+// ---------------------------------------------------------------- strokes
 
 export type StrokeState = {
   tool: Tool
   base: Uint8ClampedArray
-  points: Pt[] // pontos do mouse (à mão livre) ou [início, atual] nas formas
+  points: Pt[] // mouse points (freehand) or [start, current] for shapes
   color: RGBA | null
-  step: 1 | -1 // sombreamento: esquerdo +1, direito -1
-  shift: boolean // forma proporcional (quadrado/círculo)
+  step: 1 | -1 // shading: left +1, right -1
+  shift: boolean // proportional shape (square/circle)
 }
 
-/** Ponto final com Shift: mesma largura e altura (quadrado, círculo, linha a 45°). */
+/** End point with Shift: same width and height (square, circle, 45° line). */
 export function constrain(a: Pt, b: Pt, square: boolean): Pt {
   if (!square) return b
   const dx = b[0] - a[0]
@@ -112,7 +113,7 @@ export function constrain(a: Pt, b: Pt, square: boolean): Pt {
 
 export type Ctx = { w: number; h: number; opts: ToolOptions; ramp: RGBA[]; wrap?: 'none' | 'x' | 'y' | 'both' }
 
-/** Resultado do traço/forma: a imagem nova do cel. */
+/** Result of the stroke/shape: the cel's new image. */
 export function strokeResult(s: StrokeState, c: Ctx, extra?: { curve?: [Pt, Pt, Pt, Pt]; polygon?: Pt[]; gradTo?: RGBA }): Uint8ClampedArray {
   const { w, h, opts } = c
   const so = { w, h, brush: opts.brush, size: opts.size, symmetry: opts.symmetry, wrap: c.wrap }

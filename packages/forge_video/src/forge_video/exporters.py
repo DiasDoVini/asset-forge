@@ -1,4 +1,4 @@
-"""Exportadores de vídeo: MP4/WebM/GIF, quadros PNG e sprite sheet (com JSON Aseprite)."""
+"""Video exporters: MP4/WebM/GIF, PNG frames and sprite sheet (with Aseprite JSON)."""
 from __future__ import annotations
 
 import json
@@ -9,6 +9,7 @@ from typing import Literal
 from PIL import Image
 from pydantic import Field
 
+from forge_core.i18n import tr
 from forge_core import ExportContext, Exporter, ExportParams
 
 from . import ff
@@ -16,19 +17,19 @@ from . import ff
 
 class VideoFileParams(ExportParams):
     format: Literal["mp4", "webm", "gif", "frames", "sheet"] = Field(
-        "mp4", description="sheet/frames: para engines 2D (sprite sheet com JSON Aseprite)")
-    start: float = Field(0.0, ge=0, description="início (s)")
-    end: float | None = Field(None, ge=0, description="fim (s); vazio = até o final")
-    width: int | None = Field(None, ge=16, le=4096, description="largura (altura proporcional)")
-    fps: float | None = Field(None, ge=1, le=60, description="vazio = original (GIF/sheet: 12)")
-    columns: int | None = Field(None, ge=1, le=64, description="sheet: colunas (vazio = quadrado)")
-    quality: int = Field(23, ge=10, le=40, description="mp4/webm: CRF (menor = melhor)")
+        "mp4", description="sheet/frames: for 2D engines (sprite sheet with Aseprite JSON)")
+    start: float = Field(0.0, ge=0, description="start (s)")
+    end: float | None = Field(None, ge=0, description="end (s); empty = until the end")
+    width: int | None = Field(None, ge=16, le=4096, description="width (height proportional)")
+    fps: float | None = Field(None, ge=1, le=60, description="empty = original (GIF/sheet: 12)")
+    columns: int | None = Field(None, ge=1, le=64, description="sheet: columns (empty = square)")
+    quality: int = Field(23, ge=10, le=40, description="mp4/webm: CRF (lower = better)")
 
 
 class VideoFileExporter(Exporter):
     id = "video.file"
-    title = "Arquivo de vídeo"
-    description = "MP4 (H.264), WebM (VP9), GIF, quadros PNG ou sprite sheet, com recorte de tempo, tamanho e fps."
+    title = "Video file"
+    description = "MP4 (H.264), WebM (VP9), GIF, PNG frames or sprite sheet, with time slicing, size and fps."
     kinds = {"video"}
     Params = VideoFileParams
 
@@ -64,7 +65,7 @@ class VideoFileExporter(Exporter):
             ff.run([*cut, "-i", str(src), *vfa, str(td / "f_%05d.png")])
             frames = sorted(td.glob("f_*.png"))
             if not frames:
-                raise ValueError("nenhum quadro no intervalo")
+                raise ValueError(tr("no frames in the range"))
             if p.format == "frames":
                 d = out / f"{name}_frames"
                 d.mkdir(exist_ok=True)

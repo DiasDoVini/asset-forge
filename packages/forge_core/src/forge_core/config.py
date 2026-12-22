@@ -1,4 +1,4 @@
-"""Configuração global via variáveis de ambiente (sem arquivo obrigatório)."""
+"""Global configuration via environment variables (no mandatory file)."""
 from __future__ import annotations
 
 import os
@@ -18,7 +18,7 @@ class Settings:
 
     @property
     def souls_dir(self) -> Path:
-        """Biblioteca global de Creator Souls (padrão: irmã da pasta de projetos)."""
+        """Global Creator Souls library (default: sibling of the projects folder)."""
         return self.souls_root or self.projects_dir.parent / "souls"
 
     @property
@@ -27,7 +27,7 @@ class Settings:
 
 
 def _default_web_dist() -> Path | None:
-    # packages/forge_core/src/forge_core/config.py -> raiz do monorepo
+    # packages/forge_core/src/forge_core/config.py -> monorepo root
     root = Path(__file__).resolve().parents[4]
     dist = root / "web" / "dist"
     return dist if dist.is_dir() else None

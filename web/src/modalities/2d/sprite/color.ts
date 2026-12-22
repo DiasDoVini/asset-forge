@@ -1,11 +1,12 @@
-// Cor para o editor de sprite (Fase 4): conversões (HSV, OKLab, luminância), paleta mais próxima, quantização com
-// dithering ordenado, extração/redução de paleta, rampas, ordenação e ajustes (HSV, brilho/contraste, inverter,
-// dessaturar, posterizar, substituir cor, contorno, sombra, gradient map). Tudo puro: recebe RGBA e devolve RGBA novo.
+// Color for the sprite editor (Phase 4): conversions (HSV, OKLab, luminance), nearest palette color, quantization with
+// ordered dithering, palette extraction/reduction, ramps, sorting and adjustments (HSV, brightness/contrast, invert,
+// desaturate, posterize, replace color, outline, shadow, gradient map). All pure: takes RGBA and returns new RGBA.
 import type { RGBA } from './raster'
+import { tr } from '@/core/i18n'
 
 export type ColorMode = 'rgb' | 'indexed' | 'gray'
 
-// ---------------------------------------------------------------- conversões
+// ---------------------------------------------------------------- conversions
 
 export function rgbToHsv(r: number, g: number, b: number): [number, number, number] {
   const R = r / 255, G = g / 255, B = b / 255
@@ -32,7 +33,7 @@ export function hsvToRgb(h: number, s: number, v: number): [number, number, numb
   return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)]
 }
 
-/** Luminância perceptual (Rec. 601), 0..255. */
+/** Perceptual luminance (Rec. 601), 0..255. */
 export const luma = (r: number, g: number, b: number) => Math.round(0.299 * r + 0.587 * g + 0.114 * b)
 
 const lin = (c: number) => {
@@ -67,9 +68,9 @@ export function parseHex(h: string): RGBA | null {
   return [parseInt(m.slice(0, 2), 16), parseInt(m.slice(2, 4), 16), parseInt(m.slice(4, 6), 16), m.length === 8 ? parseInt(m.slice(6, 8), 16) : 255]
 }
 
-// ---------------------------------------------------------------- paleta mais próxima
+// ---------------------------------------------------------------- nearest palette color
 
-/** Índice da cor mais próxima (OKLab; cores transparentes só casam com transparente). Com cache por cor. */
+/** Index of the nearest color (OKLab; transparent colors only match transparent). Cached per color. */
 export function makeNearest(palette: RGBA[]) {
   const labs = palette.map(([r, g, b]) => rgbToOklab(r, g, b))
   const transparent = palette.findIndex((c) => c[3] === 0)
@@ -98,8 +99,8 @@ export function makeNearest(palette: RGBA[]) {
 const BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 
 /**
- * Leva os pixels para a paleta. Alfa vira binário (≥128 opaco), como no modo indexado do Aseprite.
- * `dither`: espalha o erro com a matriz de Bayer 4×4 (escolhe entre as duas cores mais próximas).
+ * Maps the pixels onto the palette. Alpha becomes binary (≥128 opaque), as in Aseprite's indexed mode.
+ * `dither`: spreads the error with a 4×4 Bayer matrix (chooses between the two nearest colors).
  */
 export function quantize(data: Uint8ClampedArray, w: number, palette: RGBA[], dither = false, mask?: Uint8Array | null): Uint8ClampedArray {
   const out = data.slice()
@@ -116,7 +117,7 @@ export function quantize(data: Uint8ClampedArray, w: number, palette: RGBA[], di
     }
     let k = nearest(data[i], data[i + 1], data[i + 2], 255)
     if (dither) {
-      // segunda mais próxima e a posição do pixel entre as duas
+      // second nearest and the pixel's position between the two
       const [L, A, B] = rgbToOklab(data[i], data[i + 1], data[i + 2])
       let k2 = -1
       let d2 = Infinity
@@ -155,9 +156,9 @@ export function toGray(data: Uint8ClampedArray, mask?: Uint8Array | null): Uint8
   return out
 }
 
-// ---------------------------------------------------------------- paletas
+// ---------------------------------------------------------------- palettes
 
-/** Cores distintas na ordem em que aparecem (até `max`). */
+/** Distinct colors in order of appearance (up to `max`). */
 export function uniqueColors(datas: Uint8ClampedArray[], max = 256): RGBA[] {
   const seen = new Set<number>()
   const out: RGBA[] = []
@@ -173,7 +174,7 @@ export function uniqueColors(datas: Uint8ClampedArray[], max = 256): RGBA[] {
   return out
 }
 
-/** Reduz as cores do sprite a `n` (median cut em OKLab, ponderado pela frequência). */
+/** Reduces the sprite's colors to `n` (median cut in OKLab, weighted by frequency). */
 export function reducePalette(datas: Uint8ClampedArray[], n: number): RGBA[] {
   const counts = new Map<number, number>()
   for (const d of datas)
@@ -190,7 +191,7 @@ export function reducePalette(datas: Uint8ClampedArray[], n: number): RGBA[] {
   if (items.length <= n) return items.map((it) => [...it.rgb, 255] as RGBA)
   let boxes: Item[][] = [items]
   while (boxes.length < n) {
-    // divide a caixa com maior (variação × população) no eixo mais longo
+    // splits the box with the largest (variance × population) along its longest axis
     let bi = -1
     let bestScore = -1
     let axis = 0
@@ -228,7 +229,7 @@ export function reducePalette(datas: Uint8ClampedArray[], n: number): RGBA[] {
   })
 }
 
-/** Rampa de `steps` cores entre a e b (interpolação em OKLab, inclui as pontas). */
+/** Ramp of `steps` colors between a and b (OKLab interpolation, endpoints included). */
 export function ramp(a: RGBA, b: RGBA, steps: number): RGBA[] {
   const la = rgbToOklab(a[0], a[1], a[2])
   const lb = rgbToOklab(b[0], b[1], b[2])
@@ -248,10 +249,10 @@ export function sortPalette(p: RGBA[], key: SortKey): RGBA[] {
   return [...p].sort((a, b) => (a[3] === 0 ? -1 : b[3] === 0 ? 1 : k(a) - k(b)))
 }
 
-// ---------------------------------------------------------------- ajustes
+// ---------------------------------------------------------------- adjustments
 
 export type Adjust =
-  | { kind: 'hsv'; hue: number; sat: number; val: number } // hue em graus; sat/val em -100..100
+  | { kind: 'hsv'; hue: number; sat: number; val: number } // hue in degrees; sat/val in -100..100
   | { kind: 'brightness'; brightness: number; contrast: number } // -100..100
   | { kind: 'invert' }
   | { kind: 'desaturate' }
@@ -263,14 +264,14 @@ export type Adjust =
   | { kind: 'fit_palette'; palette: RGBA[]; dither: boolean }
 
 export const ADJUST_TITLES: Record<Adjust['kind'], string> = {
-  hsv: 'Matiz / saturação / brilho', brightness: 'Brilho e contraste', invert: 'Inverter cores', desaturate: 'Dessaturar',
-  posterize: 'Posterizar', replace: 'Substituir cor', outline: 'Contorno', shadow: 'Sombra projetada', gradient_map: 'Gradient map',
-  fit_palette: 'Ajustar à paleta',
+  hsv: tr('Hue / saturation / brightness'), brightness: tr('Brightness and contrast'), invert: tr('Invert colors'), desaturate: tr('Desaturate'),
+  posterize: tr('Posterize'), replace: tr('Replace color'), outline: tr('Outline'), shadow: tr('Drop shadow'), gradient_map: tr('Gradient map'),
+  fit_palette: tr('Fit to palette'),
 }
 
 const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)))
 
-/** Aplica o ajuste a uma imagem w×h; com `mask`, só nos pixels selecionados (contorno/sombra só caem dentro dela). */
+/** Applies the adjustment to a w×h image; with `mask`, only to the selected pixels (outline/shadow only fall inside it). */
 export function adjust(data: Uint8ClampedArray, w: number, h: number, a: Adjust, mask?: Uint8Array | null): Uint8ClampedArray {
   if (a.kind === 'fit_palette') return quantize(data, w, a.palette, a.dither, mask)
   const out = data.slice()
@@ -351,7 +352,7 @@ export function adjust(data: Uint8ClampedArray, w: number, h: number, a: Adjust,
   return out
 }
 
-/** Troca uma cor exata por outra (editar uma entrada da paleta no modo indexado). */
+/** Swaps an exact color for another (edits a palette entry in indexed mode). */
 export function remapColor(data: Uint8ClampedArray, from: RGBA, to: RGBA): Uint8ClampedArray {
   let changed = false
   const out = data.slice()

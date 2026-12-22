@@ -1,5 +1,5 @@
-// Página "Nova pixel art": escolhe spec, nome, pasta e grupo de paleta; opcionalmente importa uma imagem
-// (convertida no navegador para o canvas e a paleta) e abre o editor. Salvar cria um asset novo.
+// "New pixel art" page: picks spec, name, folder and palette group; optionally imports an image
+// (converted in the browser to the canvas and palette) and opens the editor. Saving creates a new asset.
 import { useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -14,6 +14,7 @@ import { imageToGrid, loadImage } from './importImage'
 import { PixelEditor } from './PixelEditor'
 import { allowedColors, blankMap, buildLegend, gridToMap, normHex, safeAreaTopLeft } from './render'
 import { usePixelConfig, useSubmitNav } from './shared'
+import { tr } from '@/core/i18n'
 
 const parseRef = (v: string) => {
   const m = /^([a-z0-9][a-z0-9-]*)(?:@v?(\d+))?$/.exec(v)
@@ -24,7 +25,7 @@ export function NewPixelPage() {
   const { project = '' } = useParams()
   const q = useQuery({ queryKey: ['project', project], queryFn: () => api.project(project) })
   if (q.isError) return <div className="p-8 text-destructive">{String(q.error)}</div>
-  if (!q.data) return <div className="p-8 text-muted-foreground">Carregando…</div>
+  if (!q.data) return <div className="p-8 text-muted-foreground">{tr('Loading…')}</div>
   return <NewPixelInner project={q.data} />
 }
 
@@ -35,7 +36,7 @@ function NewPixelInner({ project }: { project: Project }) {
   const [specKey, setSpecKey] = useState<string | null>(search.get('spec'))
   const [name, setName] = useState('')
   const [folder, setFolder] = useState<string | undefined>(search.get('folder') ?? '')
-  const [group, setGroup] = useState<string | null | undefined>(undefined) // undefined = o da spec
+  const [group, setGroup] = useState<string | null | undefined>(undefined) // undefined = the spec's
   const [importRef, setImportRef] = useState<string | undefined>()
   const [start, setStart] = useState<{ map: PixelMap; n: number } | null>(null)
   const [importing, setImporting] = useState(false)
@@ -45,15 +46,15 @@ function NewPixelInner({ project }: { project: Project }) {
   const spec: PixelSpec | undefined = key ? cfg.data?.specs[key] : undefined
   const blank = useMemo(() => (spec ? blankMap(spec.canvas[0], spec.canvas[1], spec.outline_color) : null), [spec])
 
-  if (cfg.isError) return <div className="p-8 text-destructive">Config de pixel indisponível: {String(cfg.error)}</div>
-  if (!cfg.data) return <div className="p-8 text-muted-foreground">Carregando config…</div>
+  if (cfg.isError) return <div className="p-8 text-destructive">{tr('Pixel config unavailable: {error}', { error: String(cfg.error) })}</div>
+  if (!cfg.data) return <div className="p-8 text-muted-foreground">{tr('Loading config…')}</div>
   const config = cfg.data
   const grp = group === undefined ? (spec?.palette_group ?? null) : group
   const [cw, ch] = spec?.canvas ?? [16, 16]
   const initial = start?.map ?? blank
 
   const pickSpec = (k: string) => {
-    if (start && !window.confirm('Trocar a spec descarta o desenho atual. Continuar?')) return
+    if (start && !window.confirm(tr('Changing the spec discards the current drawing. Continue?'))) return
     setSpecKey(k)
     setGroup(undefined)
     setStart(null)
@@ -61,11 +62,11 @@ function NewPixelInner({ project }: { project: Project }) {
 
   const importUrl = async (url: string) => {
     if (!spec) return
-    if (start && !window.confirm('Importar substitui o desenho atual. Continuar?')) return
+    if (start && !window.confirm(tr('Importing replaces the current drawing. Continue?'))) return
     setImporting(true)
     try {
       const img = await loadImage(url)
-      // cabe na área segura; sem ela, deixa 1px de margem para o contorno automático
+      // fits in the safe area; without one, leaves a 1px margin for the automatic outline
       const area: [number, number, number, number] = spec.safe_area
         ? safeAreaTopLeft(spec.safe_area, ch)
         : spec.outline !== 'none' && cw > 2 && ch > 2 ? [1, 1, cw - 2, ch - 2] : [0, 0, cw, ch]
@@ -73,7 +74,7 @@ function NewPixelInner({ project }: { project: Project }) {
       const legend = buildLegend(config.palette, undefined, spec.outline_color)
       const map = gridToMap(g, legend, { outline: { auto: spec.outline !== 'none', color: normHex(spec.outline_color) }, side: null, shade_L: 0.78 })
       setStart((s) => ({ map, n: (s?.n ?? 0) + 1 }))
-      toast.success(`Importado: ${img.naturalWidth}×${img.naturalHeight} → ${cw}×${ch}, cores encaixadas na paleta`)
+      toast.success(tr('Imported: {naturalWidth}×{naturalHeight} → {cw}×{ch}, colors snapped to the palette', { naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight, cw, ch }))
     } catch (e) {
       toast.error(String(e))
     } finally {
@@ -85,12 +86,12 @@ function NewPixelInner({ project }: { project: Project }) {
     setImportRef(v)
     if (!v) return
     const r = parseRef(v)
-    if (!r) return toast.error('Use "Arquivo local" para importar uma imagem do computador.')
+    if (!r) return toast.error(tr('Use "Local file" to import an image from your computer.'))
     try {
       const versions = await api.versions(project.slug, r.slug)
       const ver = (r.version ? versions.find((x) => x.version === r.version) : undefined) ?? versions[versions.length - 1]
       const f = ver?.files.find((x) => x.role === 'primary' && x.mime.startsWith('image/')) ?? ver?.files.find((x) => x.role === 'preview' && x.mime.startsWith('image/'))
-      if (!f) return toast.error('Esse asset não tem imagem')
+      if (!f) return toast.error(tr('This asset has no image'))
       await importUrl(f.url)
     } catch (e) {
       toast.error(String(e))
@@ -114,10 +115,10 @@ function NewPixelInner({ project }: { project: Project }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2.5">
-        <Link to={`/p/${project.slug}`} className="rounded p-1 hover:bg-muted" title="Voltar ao projeto"><ArrowLeft className="size-4" /></Link>
-        <h1 className="flex items-center gap-2 font-semibold"><Grid2x2Plus className="size-4" /> Nova pixel art</h1>
+        <Link to={`/p/${project.slug}`} className="rounded p-1 hover:bg-muted" title={tr('Back to project')}><ArrowLeft className="size-4" /></Link>
+        <h1 className="flex items-center gap-2 font-semibold"><Grid2x2Plus className="size-4" />{' '}{tr('New pixel art')}</h1>
         <label className="flex items-center gap-2 text-xs">
-          <span className="text-muted-foreground">Spec</span>
+          <span className="text-muted-foreground">{tr('Spec')}</span>
           <select className="h-8 rounded-md border bg-transparent px-2 text-sm" value={key ?? ''} onChange={(e) => pickSpec(e.target.value)}>
             {specNames.map((k) => {
               const s = config.specs[k]
@@ -127,12 +128,12 @@ function NewPixelInner({ project }: { project: Project }) {
         </label>
         {spec && (
           <span className="text-xs text-muted-foreground">
-            contorno {spec.outline} · alpha {spec.alpha}{spec.max_colors ? ` · máx. ${spec.max_colors} cores` : ''}{spec.tileable ? ' · tileável' : ''} · âncora {spec.anchor}
+            {tr('outline {outline} · alpha {alpha}{value}{tileable} · anchor {anchor}', { outline: spec.outline, alpha: spec.alpha, value: spec.max_colors ? tr(' · max {max_colors} colors', { max_colors: spec.max_colors }) : '', tileable: spec.tileable ? tr(' · tileable') : '', anchor: spec.anchor })}
           </span>
         )}
       </header>
       {!spec || !initial ? (
-        <p className="p-8 text-sm text-muted-foreground">Nenhuma spec definida no config de pixel do projeto.</p>
+        <p className="p-8 text-sm text-muted-foreground">{tr('No spec defined in the project\'s pixel config.')}</p>
       ) : (
         <div className="min-h-0 flex-1">
           <PixelEditor
@@ -146,20 +147,20 @@ function NewPixelInner({ project }: { project: Project }) {
             onGroupChange={setGroup}
             saving={busy}
             allowClean
-            saveLabel="Criar asset"
+            saveLabel={tr('Create asset')}
             onSave={({ map, side, paletteGroup }) => {
-              if (!name.trim()) return toast.error('Dê um nome ao asset')
+              if (!name.trim()) return toast.error(tr('Give the asset a name'))
               submit({ pipeline: 'pixel.map', params: { map, spec: key, palette_group: paletteGroup, side }, name: name.trim(), folder: folder || undefined })
             }}
             sideExtra={
               <section className="space-y-2">
-                <h4 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Asset</h4>
-                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome (ex.: braço do cavaleiro)" />
+                <h4 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{tr('Asset')}</h4>
+                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('Name (e.g. knight\'s arm)')} />
                 <FolderSelect project={project} value={folder} onChange={setFolder} className="w-full" />
                 <div className="space-y-1.5 rounded-md border p-2">
-                  <p className="text-xs text-muted-foreground">Ponto de partida (opcional): a imagem é amostrada no canvas {cw}×{ch} e cada pixel vai para a cor permitida mais próxima (encaixada na área segura).</p>
-                  <AssetPicker project={project.slug} value={importRef} onChange={importAsset} placeholder="Importar de um asset" />
-                  <Button size="sm" variant="outline" className="w-full" disabled={importing} onClick={importLocal}><FileUp /> Arquivo local</Button>
+                  <p className="text-xs text-muted-foreground">{tr('Starting point (optional): the image is sampled onto the {cw}×{ch} canvas and each pixel goes to the nearest allowed color (fitted to the safe area).', { cw, ch })}</p>
+                  <AssetPicker project={project.slug} value={importRef} onChange={importAsset} placeholder={tr('Import from an asset')} />
+                  <Button size="sm" variant="outline" className="w-full" disabled={importing} onClick={importLocal}><FileUp />{' '}{tr('Local file')}</Button>
                 </div>
               </section>
             }

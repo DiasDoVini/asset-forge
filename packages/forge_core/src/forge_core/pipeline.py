@@ -1,9 +1,9 @@
-"""Contrato de pipelines e registro de modalidades.
+"""Pipeline contract and modality registry.
 
-Uma modalidade (pacote forge_2d, forge_3d, ...) expõe, no entry point group "forge.modalities",
-um objeto `Modality` (ou callable que o retorna):
+A modality (package forge_2d, forge_3d, ...) exposes, in the entry point group "forge.modalities",
+a `Modality` object (or a callable that returns it):
 
-    # pyproject.toml do pacote
+    # package pyproject.toml
     [project.entry-points."forge.modalities"]
     3d = "forge_3d:modality"
 
@@ -15,7 +15,7 @@ um objeto `Modality` (ou callable que o retorna):
 
     class Simplify(Pipeline):
         id = "3d.simplify"
-        title = "Simplificar malha"
+        title = "Simplify mesh"
         resources = {"cpu"}
         kind = "mesh"
         Params = SimplifyParams
@@ -40,6 +40,8 @@ from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .i18n import tr
+
 if TYPE_CHECKING:
     from .assets import AssetVersion
     from .comfy import ComfyClient
@@ -52,15 +54,15 @@ Role = Literal["primary", "preview", "texture", "print", "part", "report", "mask
 
 
 class Cancelled(Exception):
-    """Levantada por ctx.check_cancelled() quando o job foi cancelado."""
+    """Raised by ctx.check_cancelled() when the job was cancelled."""
 
 
 class PipelineParams(BaseModel):
-    """Base dos parâmetros. `input_asset` aceita "slug", "slug@v003" ou um caminho de arquivo."""
+    """Base of the params. `input_asset` accepts "slug", "slug@v003" or a file path."""
 
     model_config = ConfigDict(extra="forbid")
 
-    input_asset: str | None = Field(default=None, description="asset de entrada: slug, slug@v003 ou caminho de arquivo")
+    input_asset: str | None = Field(default=None, description="input asset: slug, slug@v003 or file path")
 
 
 @dataclass
@@ -72,7 +74,7 @@ class OutputFile:
 
 @dataclass
 class Context:
-    """Tudo que um pipeline precisa. Criado pelo runner; pipelines não criam pastas de versão."""
+    """Everything a pipeline needs. Created by the runner; pipelines do not create version folders."""
 
     project: "Project"
     pipeline: "Pipeline"
@@ -80,7 +82,7 @@ class Context:
     slug: str
     version: int
     input: "AssetVersion | None" = None
-    input_path: Path | None = None  # quando input_asset era um arquivo solto
+    input_path: Path | None = None  # when input_asset was a loose file
     comfy_url: str | None = None
     meta: dict[str, Any] = field(default_factory=dict)  # prompt/seed/workflow/extra -> asset.json
     _on_log: Callable[[str], None] | None = None
@@ -88,7 +90,7 @@ class Context:
     _cancel: threading.Event = field(default_factory=threading.Event)
     _comfy: "ComfyClient | None" = None
 
-    # ---- entrada -------------------------------------------------------
+    # ---- input ---------------------------------------------------------
     def input_files(self, role: str | None = None) -> list[Path]:
         if self.input is not None:
             return self.project.store.files_of(self.input, role)
@@ -99,7 +101,7 @@ class Context:
     def style(self, modality: str | None = None) -> dict[str, Any]:
         return self.project.style_for(modality or self.pipeline.modality)
 
-    # ---- serviços ------------------------------------------------------
+    # ---- services ------------------------------------------------------
     @property
     def comfy(self) -> "ComfyClient":
         if self._comfy is None:
@@ -140,12 +142,12 @@ class Pipeline:
     title: ClassVar[str] = ""
     description: ClassVar[str] = ""
     resources: ClassVar[set[str]] = {"gpu"}
-    kind: ClassVar[str] = "image"          # tipo do asset produzido: image, sprite, mesh, ...
+    kind: ClassVar[str] = "image"          # kind of the produced asset: image, sprite, mesh, ...
     Params: ClassVar[type[PipelineParams]] = PipelineParams
     requires_input: ClassVar[bool] = False
-    # usa input_asset quando dado (padrão: igual a requires_input). A UI só mostra o seletor se True.
+    # uses input_asset when given (default: same as requires_input). The UI only shows the selector if True.
     accepts_input: ClassVar[bool | None] = None
-    # True: a saída vira nova versão do asset de entrada (edição). False: novo asset.
+    # True: the output becomes a new version of the input asset (edit). False: new asset.
     same_asset: ClassVar[bool] = False
 
     @property
@@ -156,9 +158,9 @@ class Pipeline:
         raise NotImplementedError
 
     def default_slug(self, params: PipelineParams) -> str:
-        """Nome base do asset novo. Por padrão usa `prompt` se existir."""
+        """Base name of the new asset. Uses `prompt` by default if it exists."""
         prompt = getattr(params, "prompt", None)
-        if prompt:  # primeiras palavras significativas: "a frost sword with..." -> "frost-sword-with-glowing"
+        if prompt:  # first meaningful words: "a frost sword with..." -> "frost-sword-with-glowing"
             words = [w for w in prompt.replace(",", " ").split() if w.lower() not in {"a", "an", "the", "of"}]
             return " ".join(words[:4])
         return self.id.split(".", 1)[-1]
@@ -184,7 +186,7 @@ class ExportParams(BaseModel):
 
 @dataclass
 class ExportContext:
-    """Exportação não cria versão: grava arquivos em out_dir (temporário ou escolhido pelo usuário)."""
+    """Export does not create a version: it writes files to out_dir (temporary or chosen by the user)."""
 
     project: "Project"
     asset: "AssetVersion"
@@ -202,15 +204,15 @@ class ExportContext:
 
 
 class Exporter:
-    """Converte uma versão de asset em arquivos para download (GIF, sprite sheet, STL...)."""
+    """Converts an asset version into files for download (GIF, sprite sheet, STL...)."""
 
     id: ClassVar[str]                          # "2d.gif"
     title: ClassVar[str] = ""
     description: ClassVar[str] = ""
-    kinds: ClassVar[set[str] | None] = None    # kinds aceitos (None = qualquer)
-    # por padrão só assets da própria modalidade (kinds podem coincidir entre modalidades, ex.: animation)
+    kinds: ClassVar[set[str] | None] = None    # accepted kinds (None = any)
+    # by default only assets of the modality itself (kinds may coincide across modalities, e.g. animation)
     any_modality: ClassVar[bool] = False
-    # False = só usado por UIs específicas (ex.: precisa de dados gerados no navegador)
+    # False = only used by specific UIs (e.g. needs data generated in the browser)
     show_in_dialog: ClassVar[bool] = True
     Params: ClassVar[type[ExportParams]] = ExportParams
 
@@ -233,13 +235,13 @@ class Exporter:
 
 
 class NotApplicable(Exception):
-    """Levantada por um Importer quando o arquivo não é do formato dele (ex.: JSON qualquer): o import
-    cai no próximo importer ou na cópia crua."""
+    """Raised by an Importer when the file is not in its format (e.g. any JSON): the import
+    falls through to the next importer or to the raw copy."""
 
 
 @dataclass
 class ImportContext:
-    """Entrada de um Importer: o arquivo externo e a pasta da versão (já reservada) onde gravar a saída."""
+    """Input of an Importer: the external file and the (already reserved) version folder to write the output to."""
 
     project: "Project"
     src: Path
@@ -247,7 +249,7 @@ class ImportContext:
     slug: str
     version: int
     name: str = ""
-    options: dict[str, Any] = field(default_factory=dict)  # opções do formato (ex.: grade de uma folha de sprites)
+    options: dict[str, Any] = field(default_factory=dict)  # format options (e.g. sprite sheet grid)
     meta: dict[str, Any] = field(default_factory=dict)     # kind / modality / extra / name -> asset.json
 
     def extra(self) -> dict[str, Any]:
@@ -255,16 +257,16 @@ class ImportContext:
 
 
 class Importer:
-    """Converte um arquivo externo (aseprite, gif animado, áudio, vídeo...) em um asset da modalidade, gravando
-    os mesmos arquivos que os pipelines dela gravam (para o viewer/exportadores funcionarem igual)."""
+    """Converts an external file (aseprite, animated gif, audio, video...) into an asset of the modality, writing
+    the same files that its pipelines write (so the viewer/exporters work the same)."""
 
     id: ClassVar[str]                      # "2d.aseprite"
     title: ClassVar[str] = ""
     description: ClassVar[str] = ""
-    exts: ClassVar[set[str]] = set()       # extensões (minúsculas, com ponto) que ele trata
-    kind: ClassVar[str] = "image"          # kind padrão; ctx.meta["kind"] sobrescreve
-    priority: ClassVar[int] = 0            # maior vence quando mais de um importer trata a extensão
-    Options: ClassVar[type[BaseModel] | None] = None  # opções aceitas em ctx.options (schema para a UI)
+    exts: ClassVar[set[str]] = set()       # extensions (lowercase, with dot) it handles
+    kind: ClassVar[str] = "image"          # default kind; ctx.meta["kind"] overrides
+    priority: ClassVar[int] = 0            # the highest wins when more than one importer handles the extension
+    Options: ClassVar[type[BaseModel] | None] = None  # options accepted in ctx.options (schema for the UI)
 
     @property
     def modality(self) -> str:
@@ -290,7 +292,7 @@ class Modality:
     description: str = ""
     exporters: list[Exporter] = field(default_factory=list)
     importers: list[Importer] = field(default_factory=list)
-    refiners: list[Any] = field(default_factory=list)   # forge_core.refine.Refiner (geração avançada)
+    refiners: list[Any] = field(default_factory=list)   # forge_core.refine.Refiner (advanced generation)
 
 
 class Registry:
@@ -306,7 +308,7 @@ class Registry:
         self.modalities[modality.name] = modality
         for p in [*modality.pipelines, *modality.exporters, *modality.importers, *modality.refiners]:
             if not p.id.startswith(modality.name + "."):
-                raise ValueError(f"{p.id} deve começar com '{modality.name}.'")
+                raise ValueError(tr("{id} must start with '{name}.'", id=p.id, name=modality.name))
         for p in modality.pipelines:
             self.pipelines[p.id] = p
         for e in modality.exporters:
@@ -317,7 +319,7 @@ class Registry:
             self.refiners[r.id] = r
 
     def importers_for(self, path: Path) -> list[Importer]:
-        """Importers que tratam o arquivo, do de maior prioridade para o menor."""
+        """Importers that handle the file, from highest to lowest priority."""
         found = [i for i in self.importers.values() if i.accepts(Path(path))]
         return sorted(found, key=lambda i: -i.priority)
 
@@ -325,13 +327,13 @@ class Registry:
         try:
             return self.exporters[exporter_id]
         except KeyError:
-            raise KeyError(f"exportador desconhecido: {exporter_id}. Disponíveis: {sorted(self.exporters)}") from None
+            raise KeyError(tr("unknown exporter: {exporter_id}. Available: {exporters}", exporter_id=exporter_id, exporters=sorted(self.exporters))) from None
 
     def exporters_for(self, asset: "AssetVersion") -> list[Exporter]:
         return [e for e in self.exporters.values() if e.accepts(asset)]
 
     def load_entry_points(self) -> None:
-        """Entry points "forge.modalities" + FORGE_MODALITIES="pacote.modulo:attr,..." (plugins locais/testes)."""
+        """Entry points "forge.modalities" + FORGE_MODALITIES="package.module:attr,..." (local plugins/tests)."""
         import importlib
         import os
 
@@ -344,15 +346,15 @@ class Registry:
                 obj = load()
                 mod = obj() if callable(obj) and not isinstance(obj, Modality) else obj
                 self.add(mod)
-            except Exception as e:  # uma modalidade quebrada não derruba as outras
-                log.exception("falha ao carregar modalidade %s", name)
+            except Exception as e:  # a broken modality does not take down the others
+                log.exception(tr("failed to load modality %s"), name)
                 self.errors[name] = f"{type(e).__name__}: {e}"
 
     def get(self, pipeline_id: str) -> Pipeline:
         try:
             return self.pipelines[pipeline_id]
         except KeyError:
-            raise KeyError(f"pipeline desconhecido: {pipeline_id}. Disponíveis: {sorted(self.pipelines)}") from None
+            raise KeyError(tr("unknown pipeline: {pipeline_id}. Available: {pipelines}", pipeline_id=pipeline_id, pipelines=sorted(self.pipelines))) from None
 
     def describe(self) -> list[dict[str, Any]]:
         return [
@@ -377,6 +379,6 @@ def get_registry() -> Registry:
 
 
 def set_registry(reg: Registry) -> None:
-    """Para testes."""
+    """For tests."""
     global _registry
     _registry = reg

@@ -14,8 +14,8 @@ import type { RGBA } from './raster'
 const P: RGBA[] = [[0, 0, 0, 255], [255, 0, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]]
 const px = (d: Uint8ClampedArray, i = 0) => Array.from(d.slice(i * 4, i * 4 + 4))
 
-describe('conversões', () => {
-  it('HSV e OKLab vão e voltam', () => {
+describe('conversions', () => {
+  it('HSV and OKLab round-trip', () => {
     const [h, s, v] = rgbToHsv(200, 100, 50)
     expect(hsvToRgb(h, s, v)).toEqual([200, 100, 50])
     const lab = rgbToOklab(12, 200, 99)
@@ -25,7 +25,7 @@ describe('conversões', () => {
     expect(parseHex('zz')).toBeNull()
   })
 
-  it('cor mais próxima e quantização (alfa binário)', () => {
+  it('nearest color and quantization (binary alpha)', () => {
     const near = makeNearest([[0, 0, 0, 0], ...P])
     expect(near(250, 10, 10, 255)).toBe(2)
     expect(near(1, 2, 3, 0)).toBe(0)
@@ -35,7 +35,7 @@ describe('conversões', () => {
     expect(px(q, 2)).toEqual([0, 0, 255, 255])
   })
 
-  it('dithering alterna entre as duas cores mais próximas', () => {
+  it('dithering alternates between the two nearest colors', () => {
     const w = 8
     const grey = new Uint8ClampedArray(w * 4).fill(128)
     for (let i = 3; i < grey.length; i += 4) grey[i] = 255
@@ -44,7 +44,7 @@ describe('conversões', () => {
     expect(vals).toEqual(new Set([0, 255]))
   })
 
-  it('extrair, reduzir, rampa e ordenar', () => {
+  it('extract, reduce, ramp and sort', () => {
     const d = new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 0])
     expect(uniqueColors([d])).toEqual([[255, 0, 0, 255], [0, 255, 0, 255]])
     expect(reducePalette([d], 1)).toHaveLength(1)
@@ -56,11 +56,11 @@ describe('conversões', () => {
   })
 })
 
-describe('ajustes', () => {
+describe('adjustments', () => {
   const img = new Uint8ClampedArray([200, 50, 50, 255, 0, 0, 0, 0, 10, 20, 30, 255, 0, 0, 0, 0])
-  it('inverter, dessaturar, posterizar, HSV e brilho', () => {
+  it('invert, desaturate, posterize, HSV and brightness', () => {
     expect(px(adjust(img, 2, 2, { kind: 'invert' }))).toEqual([55, 205, 205, 255])
-    expect(px(adjust(img, 2, 2, { kind: 'invert' }), 1)).toEqual([0, 0, 0, 0]) // transparente fica
+    expect(px(adjust(img, 2, 2, { kind: 'invert' }), 1)).toEqual([0, 0, 0, 0]) // transparent stays
     const g = px(adjust(img, 2, 2, { kind: 'desaturate' }))
     expect(g[0]).toBe(g[1])
     expect(px(adjust(img, 2, 2, { kind: 'posterize', levels: 2 }))).toEqual([255, 0, 0, 255])
@@ -69,9 +69,9 @@ describe('ajustes', () => {
     expect(px(adjust(img, 2, 2, { kind: 'brightness', brightness: 100, contrast: 0 }))[0]).toBe(255)
   })
 
-  it('contorno por fora/por dentro, sombra, substituir, gradient map e máscara', () => {
+  it('outline outside/inside, shadow, replace, gradient map and mask', () => {
     const one = new Uint8ClampedArray(3 * 3 * 4)
-    one.set([9, 9, 9, 255], 4 * 4) // pixel do meio
+    one.set([9, 9, 9, 255], 4 * 4) // middle pixel
     const red: RGBA = [255, 0, 0, 255]
     const out = adjust(one, 3, 3, { kind: 'outline', color: red, place: 'outside', diagonal: false })
     expect(px(out, 1)).toEqual([255, 0, 0, 255])
@@ -87,8 +87,8 @@ describe('ajustes', () => {
   })
 })
 
-describe('formatos de paleta', () => {
-  it('GPL, JASC, HEX, Paint.NET e Adobe ASE vão e voltam', () => {
+describe('palette formats', () => {
+  it('GPL, JASC, HEX, Paint.NET and Adobe ASE round-trip', () => {
     expect(parseGpl(writeGpl(P))).toEqual(P)
     expect(parseJascPal(writeJascPal(P))).toEqual(P)
     expect(parseHexList(writeHex(P))).toEqual(P)
@@ -98,7 +98,7 @@ describe('formatos de paleta', () => {
     expect(() => parseGpl('oi')).toThrow()
   })
 
-  it('RIFF PAL binário', () => {
+  it('binary RIFF PAL', () => {
     const n = 2
     const buf = new ArrayBuffer(24 + n * 4)
     const dv = new DataView(buf)
@@ -115,7 +115,7 @@ describe('formatos de paleta', () => {
   })
 })
 
-describe('.aseprite com paleta e modos de cor', () => {
+describe('.aseprite with palette and color modes', () => {
   const docWith = (mode: 'rgb' | 'indexed' | 'gray') => {
     let d = blankDoc(2, 1)
     d.palette = [...P]
@@ -124,13 +124,13 @@ describe('.aseprite com paleta e modos de cor', () => {
     return d
   }
 
-  it('RGB grava e lê a paleta', async () => {
+  it('RGB writes and reads the palette', async () => {
     const back = (await readAseprite((await writeAseprite(docWith('rgb'))).buffer as ArrayBuffer)).doc
     expect(back.colorMode).toBe('rgb')
     expect(back.palette).toEqual(P)
   })
 
-  it('indexado grava índices e lê de volta as cores; paleta embutida é legível', async () => {
+  it('indexed writes indices and reads the colors back; embedded palette is readable', async () => {
     const bytes = await writeAseprite(docWith('indexed'))
     const back = (await readAseprite(bytes.buffer as ArrayBuffer)).doc
     expect(back.colorMode).toBe('indexed')
@@ -138,11 +138,11 @@ describe('.aseprite com paleta e modos de cor', () => {
     expect(px(cel.data, 0)).toEqual([255, 0, 0, 255])
     expect(px(cel.data, 1)[3]).toBe(0)
     expect(back.palette.slice(0, 4)).toEqual(P)
-    expect(back.palette[4][3]).toBe(0) // entrada transparente acrescentada
+    expect(back.palette[4][3]).toBe(0) // transparent entry added
     expect(parseAsepritePalette(bytes.buffer as ArrayBuffer).slice(0, 4)).toEqual(P)
   })
 
-  it('tons de cinza grava 16 bits', async () => {
+  it('grayscale writes 16 bits', async () => {
     const back = (await readAseprite((await writeAseprite(docWith('gray'))).buffer as ArrayBuffer)).doc
     expect(back.colorMode).toBe('gray')
     const c = back.cels[celKey(back.layers[0].id, 0)]

@@ -8,6 +8,7 @@ from typing import Literal
 
 import numpy as np
 import trimesh
+from forge_core.i18n import tr
 from forge_core import Exporter, ExportContext, ExportParams
 from pydantic import Field
 
@@ -43,7 +44,7 @@ class MeshExportParams(ExportParams):
 
 class MeshExporter(Exporter):
     id = "3d.mesh"
-    title = "Malha 3D"
+    title = "3D mesh"
     description = "Export the mesh as GLB, OBJ, STL, PLY or 3MF, converting units, scale, up axis and pivot."
     kinds = {"mesh", "print"}
     Params = MeshExportParams
@@ -88,7 +89,7 @@ class PrintKitParams(ExportParams):
 
 class PrintKitExporter(Exporter):
     id = "3d.print_kit"
-    title = "Kit de impressão"
+    title = "Print kit"
     description = "All printable files (model or split parts + dowel pin) and a README with counts and tolerances."
     kinds = {"print"}
     Params = PrintKitParams
@@ -117,12 +118,12 @@ class PrintKitExporter(Exporter):
         for f in files:
             count = ""
             if f.stem.startswith("pin_x"):
-                count = f"  <- imprimir {pin.get('count', f.stem.removeprefix('pin_x'))}x"
+                count = tr("  <- print {count}x", count=pin.get('count', f.stem.removeprefix('pin_x')))
             lines.append(f"- {f.name}{count}")
         if pin.get("count"):
-            lines += ["", f"Pinos: {pin['count']}x de diametro {pin['diameter_mm']} mm e comprimento {pin['length_mm']} mm.",
-                      f"Furos: diametro {pin['hole_diameter_mm']} mm, profundidade {pin.get('hole_depth_mm', '?')} mm em cada lado de cada corte.",
-                      "As pecas saem deitadas sobre a face de corte. Cole os pinos em um dos lados e depois encaixe as pecas."]
+            lines += ["", tr("Pins: {count}x, diameter {diameter_mm} mm, length {length_mm} mm.", count=pin['count'], diameter_mm=pin['diameter_mm'], length_mm=pin['length_mm']),
+                      tr("Holes: diameter {hole_diameter_mm} mm, depth {hole_depth_mm} mm on each side of each cut.", hole_diameter_mm=pin['hole_diameter_mm'], hole_depth_mm=pin.get('hole_depth_mm', '?')),
+                      tr("The parts come out lying on their cut face. Glue the pins into one side, then fit the parts together.")]
         if printing.get("warnings"):
             lines += ["", "Avisos:"] + [f"- {w}" for w in printing["warnings"]]
         report = [f for f in ctx.files("report")]
@@ -130,10 +131,10 @@ class PrintKitExporter(Exporter):
             try:
                 data = json.loads(report[0].read_text(encoding="utf-8"))
                 if "part_extents_mm" in data:
-                    lines += ["", "Tamanho das pecas (mm): " + "; ".join("x".join(str(round(v)) for v in e) for e in data["part_extents_mm"])]
+                    lines += ["", tr("Part sizes (mm): ") + "; ".join("x".join(str(round(v)) for v in e) for e in data["part_extents_mm"])]
             except (OSError, ValueError):
                 pass
-        path = ctx.out_dir / "LEIA-ME.txt"
+        path = ctx.out_dir / "README.txt"
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return path
 
@@ -144,7 +145,7 @@ class AnimationGlbParams(ExportParams):
 
 class AnimationGlbExporter(Exporter):
     id = "3d.animation_glb"
-    title = "GLB animado"
+    title = "Animated GLB"
     description = "glTF binary with the part hierarchy and animation clips (Unity, Godot, Unreal, Blender, three.js)."
     kinds = {"animation"}
     Params = AnimationGlbParams
@@ -192,11 +193,11 @@ class MediaParams(ExportParams):
 
 class AnimationMediaExporter(Exporter):
     id = "3d.animation_media"
-    title = "GIF / vídeo"
+    title = "GIF / video"
     description = "Turns frames rendered by the web viewer (a sprite sheet) into a GIF, MP4 or WebM."
     kinds = {"animation"}
     Params = MediaParams
-    show_in_dialog = False  # needs frames rendered by the Animar tab
+    show_in_dialog = False  # needs frames rendered by the Animate tab
 
     def run(self, ctx: ExportContext, p: MediaParams) -> list[Path]:
         from .media import frames_from_sheet, write_media

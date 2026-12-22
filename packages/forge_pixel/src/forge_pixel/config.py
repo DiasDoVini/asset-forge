@@ -1,12 +1,12 @@
-"""Leitura do bloco `pixel` do project.yaml: paleta travada e specs (presets + sobrescritas).
+"""Reads the `pixel` block of project.yaml: locked palette and specs (presets + overrides).
 
     pixel:
       palette: {core: [...], groups: {personagem/chest: {cores: [...]}, ...}}
-      # ou: palette: team/art/paletas.json   (caminho relativo à raiz do projeto, ou absoluto)
+      # or: palette: team/art/paletas.json   (path relative to the project root, or absolute)
       specs: {torso: {safe_area: [2, 0, 12, 16]}, sword: {...}}
 
-Sem paleta declarada: PaletteSet só com a cor do contorno, marcada `fallback` (o cheque de paleta
-é ignorado e a quantização usa o limite de cores da spec).
+No palette declared: PaletteSet with only the outline color, marked `fallback` (the palette check is
+ignored and quantization uses the spec's color limit).
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from forge_core.i18n import tr
 from .spec import OUTLINE_COLOR, AssetSpec, PaletteSet, make_specs
 
 if TYPE_CHECKING:
@@ -38,7 +39,7 @@ def palette_from_block(block: dict[str, Any], root: Path | None = None) -> Palet
         if not p.is_absolute() and root is not None:
             p = root / p
         if not p.exists():
-            raise FileNotFoundError(f"paleta não encontrada: {p}")
+            raise FileNotFoundError(tr("palette not found: {p}", p=p))
         pal = json.loads(p.read_text(encoding="utf-8"))
     if isinstance(pal, dict) and (pal.get("core") or pal.get("groups")):
         return PaletteSet.from_dict(pal)

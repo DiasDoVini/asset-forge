@@ -1,4 +1,4 @@
-"""Exportadores de VFX: código de shader por engine, flipbook (sheet/GIF/frames) e partículas para Godot/Unity."""
+"""VFX exporters: shader code per engine, flipbook (sheet/GIF/frames) and particles for Godot/Unity."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 from pydantic import Field
 
+from forge_core.i18n import tr
 from forge_core import ExportContext, Exporter, ExportParams
 from forge_2d.animation import aseprite_json, build_sheet, save_gif
 
@@ -33,13 +34,14 @@ def _safe(name: str) -> str:
 class ShaderCodeParams(ExportParams):
     target: Literal["all", "godot", "unity", "xna", "glsl", "shadertoy", "hlsl"] = Field(
         "all", description="godot: .gdshader (canvas_item); unity: .shader (ShaderLab); xna: .fx (tModLoader/FNA); "
-                           "glsl: GLSL ES 3.00 (WebGL2); shadertoy: cole no site; hlsl: funções puras (s&box, Unreal...)")
+                           "glsl: GLSL ES 3.00 (WebGL2); shadertoy: paste into the site; hlsl: pure functions "
+                           "(s&box, Unreal...)")
 
 
 class ShaderCodeExporter(Exporter):
     id = "vfx.shader_code"
-    title = "Shader para engine"
-    description = "Gera o código do shader para Godot, Unity, XNA/tModLoader, GLSL/WebGL, Shadertoy ou HLSL puro."
+    title = "Engine shader"
+    description = "Generates the shader code for Godot, Unity, XNA/tModLoader, GLSL/WebGL, Shadertoy or plain HLSL."
     kinds = {"shader"}
     Params = ShaderCodeParams
 
@@ -71,17 +73,17 @@ class ShaderCodeExporter(Exporter):
 
 class FlipbookParams(ExportParams):
     frames: int = Field(16, ge=2, le=128)
-    size: int = Field(256, ge=16, le=1024, description="lado de cada quadro em px")
-    fps: int = Field(12, ge=1, le=60, description="velocidade do GIF / JSON")
+    size: int = Field(256, ge=16, le=1024, description="side of each frame in px")
+    fps: int = Field(12, ge=1, le=60, description="speed of the GIF / JSON")
     format: Literal["sheet", "gif", "frames", "all"] = "all"
-    columns: int | None = Field(None, ge=1, le=32, description="colunas da grade (vazio = quadrado)")
-    loop_blend: bool = Field(True, description="loops: funde os últimos quadros com os primeiros para não 'pular'")
-    background: Literal["transparent", "dark"] = Field("transparent", description="dark: compõe sobre fundo escuro (bom para aditivos em GIF)")
-    premultiply_add: bool = Field(True, description="efeitos aditivos: grava cor×alpha (use blend aditivo no engine)")
+    columns: int | None = Field(None, ge=1, le=32, description="grid columns (empty = square)")
+    loop_blend: bool = Field(True, description="loops: blends the last frames into the first ones so it doesn't 'jump'")
+    background: Literal["transparent", "dark"] = Field("transparent", description="dark: composites over a dark background (good for additive effects in GIF)")
+    premultiply_add: bool = Field(True, description="additive effects: writes color×alpha (use additive blend in the engine)")
 
 
 def _loop_blend(frames: list[Image.Image], k: int) -> list[Image.Image]:
-    """Crossfade dos k quadros extras do fim sobre o início (o resultado tem len - k quadros)."""
+    """Crossfade of the k extra frames at the end over the start (the result has len - k frames)."""
     n = len(frames) - k
     out = []
     for i in range(n):
@@ -97,9 +99,9 @@ def _loop_blend(frames: list[Image.Image], k: int) -> list[Image.Image]:
 
 class FlipbookExporter(Exporter):
     id = "vfx.flipbook"
-    title = "Flipbook (sprite sheet / GIF / quadros)"
-    description = ("Renderiza o shader ou as partículas em quadros: sprite sheet com JSON (Aseprite), GIF e PNGs. "
-                   "Funciona em qualquer engine (Terraria, GameMaker, Phaser...).")
+    title = "Flipbook (sprite sheet / GIF / frames)"
+    description = ("Renders the shader or particles into frames: sprite sheet with JSON (Aseprite), GIF and PNGs. "
+                   "Works in any engine (Terraria, GameMaker, Phaser...).")
     kinds = {"shader", "particles"}
     Params = FlipbookParams
 
@@ -117,7 +119,7 @@ class FlipbookExporter(Exporter):
             ps = _system(ctx)
             from .pipelines import particle_textures
 
-            class _C:  # adaptador mínimo para resolver texturas asset:
+            class _C:  # minimal adapter to resolve asset: textures
                 project = ctx.project
 
             loop, blend = ps.loop, ("add" if all(e.blend == "add" for e in ps.emitters) else "alpha")
@@ -158,14 +160,14 @@ class FlipbookExporter(Exporter):
 
 
 class ParticlesEngineParams(ExportParams):
-    target: Literal["godot", "unity", "json"] = Field("godot", description="godot: .tscn com CPUParticles2D; unity: JSON + script de editor")
-    godot_res_dir: str = Field("vfx", description="pasta (res://...) onde você vai colocar os arquivos no projeto Godot")
+    target: Literal["godot", "unity", "json"] = Field("godot", description="godot: .tscn with CPUParticles2D; unity: JSON + editor script")
+    godot_res_dir: str = Field("vfx", description="folder (res://...) where you will put the files in the Godot project")
 
 
 class ParticlesEngineExporter(Exporter):
     id = "vfx.particles_engine"
-    title = "Partículas para engine"
-    description = "Godot 4 (.tscn com CPUParticles2D + texturas) ou Unity (JSON + texturas + AssetForgeParticles.cs)."
+    title = "Engine particles"
+    description = "Godot 4 (.tscn with CPUParticles2D + textures) or Unity (JSON + textures + AssetForgeParticles.cs)."
     kinds = {"particles"}
     Params = ParticlesEngineParams
 
@@ -191,8 +193,8 @@ class ParticlesEngineExporter(Exporter):
             f.write_text(engines.godot_tscn(ps, tex_files, f"{p.godot_res_dir.strip('/')}/{name}"), encoding="utf-8")
             out.append(f)
             readme = ctx.out_dir / "README.txt"
-            readme.write_text(f"Copie esta pasta para res://{p.godot_res_dir.strip('/')}/{name}/ no projeto Godot 4 e instancie "
-                              f"{name}.tscn. Para one-shots chame restart() em cada CPUParticles2D.\n", encoding="utf-8")
+            readme.write_text(tr("Copy this folder to res://{strip}/{name}/ in your Godot 4 project and instantiate "
+                                 "{name2}.tscn. For one-shots call restart() on each CPUParticles2D.\n", strip=p.godot_res_dir.strip('/'), name=name, name2=name), encoding="utf-8")
             out.append(readme)
         elif p.target == "unity":
             f = ctx.out_dir / f"{name}.particles.json"
@@ -201,8 +203,8 @@ class ParticlesEngineExporter(Exporter):
             cs.parent.mkdir(exist_ok=True)
             cs.write_text(engines.UNITY_SCRIPT, encoding="utf-8")
             readme = ctx.out_dir / "README.txt"
-            readme.write_text("Copie a pasta para Assets/ no Unity. Selecione o .particles.json e use o menu "
-                              "Tools > Asset Forge > Build Particle System.\n", encoding="utf-8")
+            readme.write_text(tr("Copy the folder to Assets/ in Unity. Select the .particles.json and use the menu "
+                                 "Tools > Asset Forge > Build Particle System.\n"), encoding="utf-8")
             out += [f, cs, readme]
         else:
             f = ctx.out_dir / f"{name}.particles.json"

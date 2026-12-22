@@ -1,6 +1,6 @@
-"""Operações de edição de vídeo (ffmpeg). Cada op lê `src` e grava `out` (MP4 H.264 + AAC opcional).
+"""Video editing operations (ffmpeg). Each op reads `src` and writes `out` (H.264 MP4 + optional AAC).
 
-Ops (dicts com "op"):
+Ops (dicts with "op"):
   trim{start,end} · cut{start,end} · speed{factor} · reverse · loop{count,mode:repeat|pingpong} ·
   fade{in_s,out_s} · crop{x,y,w,h (0..1)} · resize{width,height} · fps{fps,smooth} · color{brightness,contrast,
   saturation,gamma} · concat{path,transition:none|fade|wipeleft|slideleft|dissolve,duration} ·
@@ -13,9 +13,10 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from forge_core.i18n import tr
 from . import ff
 
-OPS_HELP = __doc__.split("Ops (dicts com \"op\"):", 1)[1].strip()
+OPS_HELP = __doc__.split("Ops (dicts with \"op\"):", 1)[1].strip()
 
 
 def _a(info: ff.Info) -> list[str]:
@@ -35,7 +36,7 @@ def _atempo(f: float) -> str:
 
 
 def _matched(path: Path, ref: ff.Info, td: Path, name: str) -> Path:
-    """Re-encoda `path` com o tamanho e fps de `ref` (necessário para concat/xfade)."""
+    """Re-encodes `path` with the size and fps of `ref` (needed for concat/xfade)."""
     out = td / name
     ff.normalize(path, out, fps=ref.fps, width=ref.width, height=ref.height)
     return out
@@ -49,12 +50,12 @@ def apply(src: Path, op: dict[str, Any], out: Path) -> Path:
     if o == "trim":
         s, e = float(g("start", 0)), float(g("end") or d)
         if e <= s:
-            raise ValueError("trim: fim <= início")
+            raise ValueError(tr("trim: end <= start"))
         ff.run(["-ss", f"{s:.4f}", "-to", f"{e:.4f}", "-i", str(src), *ff.H264, *_a(info), str(out)])
     elif o == "cut":
         s, e = float(g("start", 0)), float(g("end", d))
         if e <= s:
-            raise ValueError("cut: fim <= início")
+            raise ValueError(tr("cut: end <= start"))
         if s <= 0.001:
             return apply(src, {"op": "trim", "start": e}, out)
         if e >= d - 0.001:
@@ -68,7 +69,7 @@ def apply(src: Path, op: dict[str, Any], out: Path) -> Path:
     elif o == "speed":
         f = float(g("factor", 1.0))
         if f <= 0:
-            raise ValueError("speed: fator deve ser > 0")
+            raise ValueError(tr("speed: factor must be > 0"))
         args = ["-i", str(src), "-filter:v", f"setpts=PTS/{f}"]
         if info.has_audio:
             args += ["-filter:a", _atempo(f)]
@@ -167,12 +168,12 @@ def apply(src: Path, op: dict[str, Any], out: Path) -> Path:
                 chain += f"[{i}:v]"
             fc = f"{chain}concat=n={len(parts)}:v=1:a=0[v]"
             maps = ["-map", "[v]"]
-            if info.has_audio:  # mantém a trilha original inteira
+            if info.has_audio:  # keeps the whole original track
                 inputs += ["-i", str(src)]
                 maps += ["-map", f"{len(parts)}:a", "-c:a", "aac", "-b:a", "192k", "-shortest"]
             ff.run([*inputs, "-filter_complex", fc, *maps, *ff.H264, *([] if info.has_audio else ["-an"]), str(out)])
     else:
-        raise ValueError(f"operação desconhecida: {o}")
+        raise ValueError(tr("unknown operation: {o}", o=o))
     return out
 
 

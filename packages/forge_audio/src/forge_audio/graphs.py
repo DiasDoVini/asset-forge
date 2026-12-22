@@ -1,12 +1,12 @@
-"""Grafos (formato API) do ComfyUI para áudio, baseados nos templates oficiais do Comfy 0.28:
-audio_stable_audio_3_medium (SFX/ambiência) e audio_ace_step_1_5_split (música com ou sem letra).
-Só nós nativos.
+"""ComfyUI graphs (API format) for audio, based on the official Comfy 0.28 templates:
+audio_stable_audio_3_medium (SFX/ambience) and audio_ace_step_1_5_split (music with or without lyrics).
+Native nodes only.
 """
 from __future__ import annotations
 
 from forge_2d.graphs import Graph, N
 
-# sobrescreva em project.yaml -> audio.models.<chave>
+# override in project.yaml -> audio.models.<key>
 DEFAULT_MODELS: dict[str, str] = {
     "sa3_sfx": "stable_audio_3_small_sfx.safetensors",
     "sa3_medium": "stable_audio_3_medium.safetensors",
@@ -17,7 +17,7 @@ DEFAULT_MODELS: dict[str, str] = {
     "ace_vae": "ace_1.5_vae.safetensors",
 }
 
-# arquivo -> (pasta do Comfy, URL) para checagem e download
+# file -> (Comfy folder, URL) for checking and downloading
 MODEL_SOURCES: dict[str, tuple[str, str]] = {
     "stable_audio_3_small_sfx.safetensors": ("checkpoints", "https://huggingface.co/Comfy-Org/stable-audio-3/resolve/main/checkpoints/stable_audio_3_small_sfx.safetensors"),
     "stable_audio_3_medium.safetensors": ("checkpoints", "https://huggingface.co/Comfy-Org/stable-audio-3/resolve/main/checkpoints/stable_audio_3_medium.safetensors"),
@@ -36,7 +36,7 @@ def _save(g: Graph, audio: N, prefix: str) -> N:
 def stable_audio(prompt: str, negative: str, seconds: float, seed: int, *, models: dict[str, str],
                  model_key: str = "sa3_sfx", steps: int = 8, cfg: float = 1.0, batch: int = 1,
                  source_audio: str | None = None, denoise: float = 1.0) -> tuple[Graph, str]:
-    """Stable Audio 3 (destilado: 8 passos, cfg 1, lcm). `source_audio` = nome já enviado (áudio → áudio)."""
+    """Stable Audio 3 (distilled: 8 steps, cfg 1, lcm). `source_audio` = name already uploaded (audio → audio)."""
     g = Graph()
     ckpt = g("CheckpointLoaderSimple", ckpt_name=models[model_key])
     clip = g("CLIPLoader", clip_name=models["sa3_clip"], type="stable_audio", device="default")
@@ -58,7 +58,7 @@ def stable_audio(prompt: str, negative: str, seconds: float, seed: int, *, model
 def ace_step15(tags: str, lyrics: str, seconds: float, seed: int, *, models: dict[str, str], bpm: int = 120,
                key: str = "C major", time_signature: str = "4", language: str = "en", steps: int = 8,
                cfg: float = 1.0, source_audio: str | None = None, denoise: float = 1.0) -> tuple[Graph, str]:
-    """ACE-Step 1.5 turbo (música; letra opcional — "[Instrumental]" sem vocal)."""
+    """ACE-Step 1.5 turbo (music; lyrics optional — "[Instrumental]" without vocals)."""
     g = Graph()
     model: N = g("UNETLoader", unet_name=models["ace_unet"], weight_dtype="default")
     model = g("ModelSamplingAuraFlow", model=model, shift=3.0)

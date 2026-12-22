@@ -1,4 +1,4 @@
-// "Novo sprite": cria um asset 2D em branco (tamanho e nº de quadros) e abre no editor de sprite.
+// "New sprite": creates a blank 2D asset (size and number of frames) and opens it in the sprite editor.
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { blankDoc } from './doc'
 import { saveAsNew } from './io'
+import { tr } from '@/core/i18n'
 
 const SIZES = [16, 32, 48, 64, 128, 256]
 
@@ -41,20 +42,20 @@ export function NewSpriteButton({ project, folder, className }: { project: Proje
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button size="sm" variant="outline" className={className} title="Sprite em branco com camadas e quadros (editor estilo Aseprite)" />}>
-        <PenTool /> Novo sprite
+      <DialogTrigger render={<Button size="sm" variant="outline" className={className} title={tr('Blank sprite with layers and frames (Aseprite-style editor)')} />}>
+        <PenTool />{' '}{tr('New sprite')}
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Novo sprite</DialogTitle>
-          <DialogDescription>Abre no editor com camadas, quadros e linha do tempo.</DialogDescription>
+          <DialogTitle>{tr('New sprite')}</DialogTitle>
+          <DialogDescription>{tr('Opens in the editor with layers, frames and a timeline.')}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 text-sm">
-          <label className="grid gap-1">Nome<Input value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="grid gap-1">{tr('Name')}<Input value={name} onChange={(e) => setName(e.target.value)} /></label>
           <div className="grid grid-cols-3 gap-2">
-            <label className="grid gap-1">Largura<Input type="number" value={w} onChange={(e) => setW(clamp(e.target.value))} /></label>
-            <label className="grid gap-1">Altura<Input type="number" value={h} onChange={(e) => setH(clamp(e.target.value))} /></label>
-            <label className="grid gap-1">Quadros<Input type="number" value={frames} onChange={(e) => setFrames(Math.min(256, clamp(e.target.value)))} /></label>
+            <label className="grid gap-1">{tr('Width')}<Input type="number" value={w} onChange={(e) => setW(clamp(e.target.value))} /></label>
+            <label className="grid gap-1">{tr('Height')}<Input type="number" value={h} onChange={(e) => setH(clamp(e.target.value))} /></label>
+            <label className="grid gap-1">{tr('Frames')}<Input type="number" value={frames} onChange={(e) => setFrames(Math.min(256, clamp(e.target.value)))} /></label>
           </div>
           <div className="flex flex-wrap gap-1">
             {SIZES.map((s) => (
@@ -63,7 +64,7 @@ export function NewSpriteButton({ project, folder, className }: { project: Proje
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={create} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <PenTool />} Criar</Button>
+          <Button onClick={create} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <PenTool />}{' '}{tr('Create')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

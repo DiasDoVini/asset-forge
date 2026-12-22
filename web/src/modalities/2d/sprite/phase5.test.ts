@@ -6,7 +6,7 @@ import { addTilemapLayer, applyPixels, convertToImage, convertToTilemap, fillTil
 
 const W = 8
 const H = 4
-// imagem 8×4 com dois tiles 4×4 iguais (vermelho) — para deduplicar
+// 8×4 image with two identical 4×4 tiles (red) — for deduplication
 const twoRed = () => {
   const d = new Uint8ClampedArray(W * H * 4)
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d.set([255, 0, 0, 255], (y * W + x) * 4)
@@ -15,11 +15,11 @@ const twoRed = () => {
 const px = (d: Uint8ClampedArray, x: number, y: number, w = W) => Array.from(d.slice((y * w + x) * 4, (y * w + x) * 4 + 4))
 
 describe('tilemap', () => {
-  it('converte imagem em tilemap reaproveitando tiles iguais e volta', () => {
+  it('converts an image to a tilemap reusing identical tiles and back', () => {
     let d = writeCel(blankDoc(W, H), 1, 0, twoRed())
     d = convertToTilemap(d, 1, 4, 4)
     expect(d.layers[0].kind).toBe('tilemap')
-    expect(d.tilesets[0].tiles).toHaveLength(2) // vazio + vermelho
+    expect(d.tilesets[0].tiles).toHaveLength(2) // empty + red
     const tm = getCel(d, 1, 0)!.tilemap!
     expect(Array.from(tm.tiles)).toEqual([1, 1])
     expect(px(getCel(d, 1, 0)!.data, 6, 2)).toEqual([255, 0, 0, 255])
@@ -28,12 +28,12 @@ describe('tilemap', () => {
     expect(getCel(back, 1, 0)!.tilemap).toBeUndefined()
   })
 
-  it('pintar no modo manual muda o tile em todas as cópias; no auto cria tile novo', () => {
+  it('painting in manual mode changes the tile in all copies; in auto it creates a new tile', () => {
     let d = convertToTilemap(writeCel(blankDoc(W, H), 1, 0, twoRed()), 1, 4, 4)
     const edit = getCel(d, 1, 0)!.data.slice()
-    edit.set([0, 0, 255, 255], 0) // pixel (0,0) do primeiro tile
+    edit.set([0, 0, 255, 255], 0) // pixel (0,0) of the first tile
     const manual = applyPixels(d, 1, 0, edit, 'manual')
-    expect(px(getCel(manual, 1, 0)!.data, 4, 0)).toEqual([0, 0, 255, 255]) // a outra cópia mudou junto
+    expect(px(getCel(manual, 1, 0)!.data, 4, 0)).toEqual([0, 0, 255, 255]) // the other copy changed too
     const auto = applyPixels(d, 1, 0, edit, 'auto')
     expect(px(getCel(auto, 1, 0)!.data, 4, 0)).toEqual([255, 0, 0, 255])
     expect(Array.from(getCel(auto, 1, 0)!.tilemap!.tiles)).toEqual([2, 1])
@@ -42,7 +42,7 @@ describe('tilemap', () => {
     expect(pruneTileset(d, d.tilesets[0].id).tilesets[0].tiles).toHaveLength(2)
   })
 
-  it('camada nova, balde de tiles e cels ligados', () => {
+  it('new layer, tile bucket and linked cels', () => {
     const r = addTilemapLayer(blankDoc(W, H), 1, 4, 4)
     let d = r.doc
     const layer = d.layers.find((l) => l.id === r.id)!
@@ -56,7 +56,7 @@ describe('tilemap', () => {
     expect(Array.from(getCel(d, r.id, 1)!.tilemap!.tiles)).toEqual([1, 1])
   })
 
-  it('ajuste de cor numa camada de tilemap muda os tiles', () => {
+  it('color adjustment on a tilemap layer changes the tiles', () => {
     const d = convertToTilemap(writeCel(blankDoc(W, H), 1, 0, twoRed()), 1, 4, 4)
     const inv = applyAdjust(d, { kind: 'invert' }, 'cel', 1, 0, null)
     expect(px(inv.tilesets[0].tiles[1], 0, 0, 4)).toEqual([0, 255, 255, 255])
@@ -64,10 +64,10 @@ describe('tilemap', () => {
   })
 })
 
-describe('.aseprite: tilemaps, slices e grade', () => {
-  it('ida e volta preserva tilesets, tilemaps, slices com 9-slice/pivô/cor e a grade', async () => {
+describe('.aseprite: tilemaps, slices and grid', () => {
+  it('round trip preserves tilesets, tilemaps, slices with 9-slice/pivot/color and the grid', async () => {
     let d: SpriteDoc = convertToTilemap(writeCel(blankDoc(W, H), 1, 0, twoRed()), 1, 4, 4)
-    d.slices = [{ name: 'botao', color: '#ff8800', x: 1, y: 1, w: 6, h: 2, center: { x: 2, y: 0, w: 2, h: 2 }, pivot: { x: 3, y: 1 } }]
+    d.slices = [{ name: 'button', color: '#ff8800', x: 1, y: 1, w: 6, h: 2, center: { x: 2, y: 0, w: 2, h: 2 }, pivot: { x: 3, y: 1 } }]
     d.grid = { x: 0, y: 0, w: 4, h: 4 }
     const { doc: back, skipped } = await readAseprite((await writeAseprite(d)).buffer as ArrayBuffer)
     expect(skipped).toEqual([])

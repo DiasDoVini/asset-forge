@@ -1,12 +1,12 @@
-"""`2d.atlas`: empacota vários assets (imagens, sprites e cada quadro das animações) num atlas, com recorte da
-transparência, espaçamento e extrusão de borda, e exporta para as engines:
+"""`2d.atlas`: packs several assets (images, sprites and each frame of animations) into an atlas, with transparency
+trimming, spacing and edge extrusion, and exports for the engines:
 
-- `atlas.json` no formato JSON-hash do TexturePacker (Unity com o TexturePacker Importer, Phaser, PixiJS, Cocos), com
-  as animações em `meta.animations`;
-- `atlas.tres`: SpriteFrames do Godot 4 (uma animação por asset animado, com durações; imagens viram animação de 1
-  quadro), usando AtlasTexture com margem para manter o tamanho original dos quadros recortados.
+- `atlas.json` in TexturePacker JSON-hash format (Unity with TexturePacker Importer, Phaser, PixiJS, Cocos), with
+  the animations in `meta.animations`;
+- `atlas.tres`: Godot 4 SpriteFrames (one animation per animated asset, with durations; images become a
+  1-frame animation), using AtlasTexture with a margin to keep the original size of trimmed frames.
 
-Empacotamento MaxRects (melhor encaixe pelo lado curto); várias páginas se não couber em `max_size`.
+MaxRects packing (best short side fit); several pages if it does not fit in `max_size`.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ import numpy as np
 from PIL import Image
 from pydantic import Field
 
+from forge_core.i18n import tr
 from forge_core import OutputFile, Pipeline, PipelineParams
 from forge_core.pipeline import Context
 
@@ -33,7 +34,7 @@ class Rect:
 
 
 class MaxRects:
-    """MaxRects-BSSF (sem rotação: as engines leem os quadros na orientação original)."""
+    """MaxRects-BSSF (no rotation: engines read frames in their original orientation)."""
 
     def __init__(self, w: int, h: int):
         self.w, self.h = w, h
@@ -61,7 +62,7 @@ class MaxRects:
                 new_free.append(Rect(f.x, f.y, f.w, best.y - f.y))
             if best.y + best.h < f.y + f.h:
                 new_free.append(Rect(f.x, best.y + best.h, f.w, f.y + f.h - best.y - best.h))
-        # remove retângulos contidos em outros (de duplicados, fica o primeiro)
+        # removes rectangles contained in others (of duplicates, the first stays)
         pruned = []
         for i, a in enumerate(new_free):
             contained = False
@@ -81,9 +82,9 @@ class MaxRects:
 @dataclass
 class Sprite:
     name: str
-    image: Image.Image          # já recortado
+    image: Image.Image          # already trimmed
     source_size: tuple[int, int]
-    offset: tuple[int, int]     # posição do recorte dentro do quadro original
+    offset: tuple[int, int]     # position of the trim within the original frame
     anim: str | None = None
     duration: int = 100
     page: int = 0
@@ -101,7 +102,7 @@ def trim(img: Image.Image) -> tuple[Image.Image, tuple[int, int]]:
 
 
 def _extrude(page: Image.Image, s: Sprite, n: int) -> None:
-    """Repete os pixels da borda `n` vezes para fora (evita linhas de outra peça ao filtrar/escalar)."""
+    """Repeats the edge pixels `n` times outward (avoids lines from another part when filtering/scaling)."""
     if n <= 0:
         return
     w, h = s.image.size
@@ -122,12 +123,12 @@ def _pot(v: int) -> int:
 
 def pack(sprites: list[Sprite], max_size: int = 4096, padding: int = 2, extrude: int = 1,
          power_of_two: bool = True) -> list[Image.Image]:
-    """Posiciona os sprites (maiores primeiro) e devolve as páginas."""
+    """Places the sprites (largest first) and returns the pages."""
     gap = padding + 2 * extrude
     order = sorted(sprites, key=lambda s: (max(s.image.size), s.image.size[0] * s.image.size[1]), reverse=True)
     for s in order:
         if s.image.width + gap > max_size or s.image.height + gap > max_size:
-            raise ValueError(f"{s.name} ({s.image.width}×{s.image.height}) não cabe numa página de {max_size} px")
+            raise ValueError(tr("{name} ({width}×{height}) does not fit in a {max_size} px page", name=s.name, width=s.image.width, height=s.image.height, max_size=max_size))
     pages: list[MaxRects] = []
     used: list[tuple[int, int]] = []
     for s in order:
@@ -179,7 +180,7 @@ def _gd_name(s: str) -> str:
 
 
 def godot_sprite_frames(sprites: list[Sprite], page_names: list[str], res_dir: str = "res://") -> str:
-    """SpriteFrames (Godot 4, formato texto). Quadros recortados mantêm o tamanho original via AtlasTexture.margin."""
+    """SpriteFrames (Godot 4, text format). Trimmed frames keep their original size via AtlasTexture.margin."""
     lines = [f'[gd_resource type="SpriteFrames" load_steps={len(page_names) + len(sprites) + 1} format=3]', ""]
     for i, name in enumerate(page_names):
         lines.append(f'[ext_resource type="Texture2D" path="{res_dir}{name}" id="{i + 1}"]')
@@ -205,7 +206,7 @@ def godot_sprite_frames(sprites: list[Sprite], page_names: list[str], res_dir: s
 
 
 def collect(ctx: Context, refs: list[str]) -> list[Sprite]:
-    """Sprites a partir de refs de assets: imagens/sprites viram 1 quadro; animações, um por quadro (com duração)."""
+    """Sprites from asset refs: images/sprites become 1 frame; animations, one per frame (with duration)."""
     from forge_core.runner import resolve_input
 
     from .animation import Animation
@@ -215,7 +216,7 @@ def collect(ctx: Context, refs: list[str]) -> list[Sprite]:
     for ref in refs:
         av, path = resolve_input(ctx.project, ref)
         if av is None:
-            raise ValueError(f"asset não encontrado: {ref}")
+            raise ValueError(tr("asset not found: {ref}", ref=ref))
         base = av.slug
         if base in seen:
             continue
@@ -239,22 +240,22 @@ def collect(ctx: Context, refs: list[str]) -> list[Sprite]:
 
 
 class AtlasParams(PipelineParams):
-    assets: list[str] = Field(default_factory=list, description="refs dos assets ('slug' ou 'slug@v003')")
-    folder: str | None = Field(None, description="em vez de listar: todos os assets 2D desta pasta (e subpastas)")
-    name: str = Field("atlas", description="nome dos arquivos (atlas.png, atlas.json, atlas.tres)")
+    assets: list[str] = Field(default_factory=list, description="asset refs ('slug' or 'slug@v003')")
+    folder: str | None = Field(None, description="instead of listing: all 2D assets in this folder (and subfolders)")
+    name: str = Field("atlas", description="name of the files (atlas.png, atlas.json, atlas.tres)")
     padding: int = Field(2, ge=0, le=32)
-    extrude: int = Field(1, ge=0, le=8, description="repete a borda de cada peça (evita sangrar ao escalar)")
-    max_size: int = Field(4096, ge=256, le=16384, description="lado máximo de cada página")
+    extrude: int = Field(1, ge=0, le=8, description="repeats the edge of each part (avoids bleeding when scaling)")
+    max_size: int = Field(4096, ge=256, le=16384, description="maximum side of each page")
     power_of_two: bool = True
-    godot_path: str = Field("res://sprites/", description="pasta do projeto Godot onde as páginas vão ficar")
+    godot_path: str = Field("res://sprites/", description="folder in the Godot project where the pages will be placed")
 
 
 class Atlas(Pipeline):
     id = "2d.atlas"
-    title = "Atlas de sprites (Godot / Unity / Phaser)"
-    description = ("Empacota vários assets (imagens, sprites e todos os quadros das animações) num atlas recortado, e "
-                   "exporta JSON do TexturePacker (Unity com TexturePacker Importer, Phaser, PixiJS) e SpriteFrames do "
-                   "Godot 4 (.tres) com as animações e durações.")
+    title = "Sprite atlas (Godot / Unity / Phaser)"
+    description = ("Packs several assets (images, sprites and all animation frames) into a trimmed atlas, and "
+                   "exports TexturePacker JSON (Unity with TexturePacker Importer, Phaser, PixiJS) and Godot 4 "
+                   "SpriteFrames (.tres) with the animations and durations.")
     resources = {"cpu"}
     kind = "image"
     Params = AtlasParams
@@ -268,12 +269,12 @@ class Atlas(Pipeline):
             rows = ctx.project.store.search(folder=p.folder, recursive=True)
             refs = [r["slug"] for r in rows if r.get("modality") == "2d" and r.get("kind") in ("image", "sprite", "animation")]
         if not refs:
-            raise ValueError("informe assets (lista de refs) ou folder")
-        ctx.progress(0.1, "lendo os assets")
+            raise ValueError(tr("provide assets (list of refs) or folder"))
+        ctx.progress(0.1, tr("reading the assets"))
         sprites = collect(ctx, refs)
         if not sprites:
-            raise ValueError("nenhuma imagem/sprite/animação utilizável nesses assets")
-        ctx.progress(0.5, f"empacotando {len(sprites)} peças")
+            raise ValueError(tr("no usable image/sprite/animation in those assets"))
+        ctx.progress(0.5, tr("packing {count} parts", count=len(sprites)))
         pages = pack(sprites, p.max_size, p.padding, p.extrude, p.power_of_two)
         d = ctx.version_dir
         safe = re.sub(r"[^A-Za-z0-9_-]+", "_", p.name) or "atlas"

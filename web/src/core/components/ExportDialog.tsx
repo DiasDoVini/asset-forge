@@ -1,5 +1,5 @@
-// Exportação genérica: lista os exportadores aplicáveis ao asset (de qualquer modalidade),
-// formulário pelo params_schema e download do arquivo/zip gerado.
+// Generic export: lists the exporters applicable to the asset (from any modality),
+// form from params_schema and download of the generated file/zip.
 import { useEffect, useState, type ReactElement } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Download, Loader2 } from 'lucide-react'
@@ -9,12 +9,13 @@ import { SchemaForm, type Values } from '../SchemaForm'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+import { tr } from '@/core/i18n'
 
 export function ExportDialog({ asset, project, trigger, initial }: {
   asset: AssetVersion
   project: Project
   trigger: ReactElement
-  initial?: string // exporter pré-selecionado
+  initial?: string // pre-selected exporter
 }) {
   const [open, setOpen] = useState(false)
   const [sel, setSel] = useState<string | undefined>(initial)
@@ -36,7 +37,7 @@ export function ExportDialog({ asset, project, trigger, initial }: {
     try {
       const { blob, filename } = await api.exportAsset(project.slug, asset.slug, asset.version, current.id, values)
       downloadBlob(blob, filename)
-      toast.success(`Exportado: ${filename}`)
+      toast.success(tr('Exported: {filename}', { filename }))
     } catch (e) {
       toast.error(String(e))
     } finally {
@@ -49,12 +50,12 @@ export function ExportDialog({ asset, project, trigger, initial }: {
       <DialogTrigger render={trigger} />
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Exportar {asset.name || asset.slug}</DialogTitle>
-          <DialogDescription>{asset.ref} · exportar não cria versão nova.</DialogDescription>
+          <DialogTitle>{tr('Export {name}', { name: asset.name || asset.slug })}</DialogTitle>
+          <DialogDescription>{tr('{ref} · exporting does not create a new version.', { ref: asset.ref })}</DialogDescription>
         </DialogHeader>
-        {exporters.isLoading && <p className="text-sm text-muted-foreground">Carregando…</p>}
+        {exporters.isLoading && <p className="text-sm text-muted-foreground">{tr('Loading…')}</p>}
         {!exporters.isLoading && list.length === 0 && (
-          <p className="text-sm text-muted-foreground">Nenhum exportador para assets do tipo “{asset.kind}”. Use “Baixar”.</p>
+          <p className="text-sm text-muted-foreground">{tr('No exporter for assets of type “{kind}”. Use “Download”.', { kind: asset.kind })}</p>
         )}
         {list.length > 0 && (
           <div className="grid gap-4">
@@ -77,7 +78,7 @@ export function ExportDialog({ asset, project, trigger, initial }: {
         )}
         <DialogFooter>
           <Button onClick={run} disabled={!current || busy}>
-            {busy ? <Loader2 className="animate-spin" /> : <Download />} Exportar
+            {busy ? <Loader2 className="animate-spin" /> : <Download />}{' '}{tr('Export')}
           </Button>
         </DialogFooter>
       </DialogContent>

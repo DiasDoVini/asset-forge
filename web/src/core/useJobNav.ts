@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { api, type Project } from './api'
 import { onForgeEvent } from './events'
+import { tr } from '@/core/i18n'
 
-/** Envia um job e, quando termina, abre a versão resultante (toasts de progresso/erro). */
-export function useJobNav(project: Project, message = 'Gerando…') {
+/** Submits a job and, when it finishes, opens the resulting version (progress/error toasts). */
+export function useJobNav(project: Project, message = tr('Generating…')) {
   const nav = useNavigate()
   const [pending, setPending] = useState<string | null>(null)
   useEffect(
@@ -16,10 +17,10 @@ export function useJobNav(project: Project, message = 'Gerando…') {
           setPending(null)
           const [slug, v] = e.job.result.split('@v')
           nav(`/p/${project.slug}/a/${slug}/${parseInt(v, 10)}`)
-          toast.success(`Pronto: ${e.job.result}`)
+          toast.success(tr('Done: {result}', { result: e.job.result }))
         } else if (e.job.status === 'error' || e.job.status === 'cancelled') {
           setPending(null)
-          toast.error(e.job.error ?? 'job cancelado')
+          toast.error(e.job.error ?? tr('job cancelled'))
         }
       }),
     [pending, nav, project.slug],
@@ -28,7 +29,7 @@ export function useJobNav(project: Project, message = 'Gerando…') {
     try {
       const j = await api.submitJob({ project: project.slug, pipeline, params, asset })
       setPending(j.id)
-      toast.message(msg ?? message, { description: `job ${j.id}` })
+      toast.message(msg ?? message, { description: tr('job {id}', { id: j.id }) })
     } catch (e) {
       toast.error(String(e))
     }

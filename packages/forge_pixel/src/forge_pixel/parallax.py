@@ -1,22 +1,22 @@
-"""Camadas de parallax (fundos distantes / 2.5D) em pixel art determinística, sem IA.
+"""Parallax layers (distant backgrounds / 2.5D) in deterministic pixel art, no AI.
 
-Tudo aqui repete na horizontal POR CONSTRUÇÃO: o desenho acontece num `LayerCanvas` cujo eixo x é
-circular (x módulo largura), os perfis de altura são somas de senos com número INTEIRO de ciclos por
-largura e os detalhes espalhados caem em posições módulo largura. A emenda (coluna última × 0) é,
-portanto, igual a qualquer fronteira interna.
+Everything here repeats horizontally BY CONSTRUCTION: drawing happens on a `LayerCanvas` whose x axis is
+circular (x modulo width), height profiles are sums of sines with an INTEGER number of cycles per
+width and scattered details fall at positions modulo width. The seam (last column × 0) is,
+therefore, equal to any internal boundary.
 
-Peças:
-    LayerCanvas        tela indexada (paleta travada, -1 = transparente) com x circular: rect, column,
-                       silhouette, disc, ring, poly, put; image() -> RGBA de alfa binário
-    periodic_profile   perfil 1D periódico (alturas de silhueta, ondulação de faixas)
-    periodic_scatter   posições x espalhadas por semente, periódicas (uma por "fatia" da largura)
-    banded_gradient    gradiente vertical por faixas de cor da paleta (sem pontilhado), borda opcional
-                       ondulada e periódica
+Parts:
+    LayerCanvas        indexed canvas (locked palette, -1 = transparent) with circular x: rect, column,
+                       silhouette, disc, ring, poly, put; image() -> binary alpha RGBA
+    periodic_profile   periodic 1D profile (silhouette heights, band undulation)
+    periodic_scatter   x positions scattered by seed, periodic (one per "slice" of the width)
+    banded_gradient    vertical gradient by palette color bands (no dithering), optional wavy
+                       and periodic border
     tile_x / composite / scroll_frames / stack_sheet / upscale
-                       montagem das pranchas de revisão (pilha 1x/2x, rolagem, emenda 2x)
+                       assembly of the review sheets (1x/2x stack, scroll, 2x seam)
 
-Convenção: (x, y) em coordenadas de IMAGEM (y = 0 no topo), diferente do `.meta`; as funções de
-desenho recebem y de cima para baixo porque o fundo é pensado como "céu em cima, chão embaixo".
+Convention: (x, y) in IMAGE coordinates (y = 0 at the top), unlike `.meta`; the drawing functions
+receive y from top to bottom because the background is thought of as "sky on top, ground below".
 """
 from __future__ import annotations
 
@@ -26,41 +26,42 @@ from typing import Iterable, Sequence
 import numpy as np
 from PIL import Image, ImageDraw
 
+from forge_core.i18n import tr
 from .palette import hex_to_rgb
 from .spec import norm_hex
 
-# velocidades de parallax assumidas (fração do deslocamento da câmera), do protótipo web:
-# layer(FAR, .08, .04); layer(MID, .25, .12). A camada "near" é nova: 0,5 x / 0,25 y.
+# assumed parallax speeds (fraction of the camera's displacement), from the web prototype:
+# layer(FAR, .08, .04); layer(MID, .25, .12). The "near" layer is new: 0.5 x / 0.25 y.
 DEFAULT_SPEEDS: dict[str, tuple[float, float]] = {"far": (0.08, 0.04), "mid": (0.25, 0.12), "near": (0.5, 0.25)}
-VIEW = (640, 360)          # câmera do jogo: ortográfica, 360 px de altura (orthographicSize 11,25 @ 16 PPU), 16:9
+VIEW = (640, 360)          # game camera: orthographic, 360 px high (orthographicSize 11.25 @ 16 PPU), 16:9
 
 
-# ---------------------------------------------------------------- aleatoriedade determinística
+# ---------------------------------------------------------------- deterministic randomness
 
 def rng(seed: int) -> np.random.Generator:
-    """Gerador PCG64 com semente: mesma semente = mesmos números em qualquer máquina."""
+    """Seeded PCG64 generator: same seed = same numbers on any machine."""
     return np.random.default_rng(int(seed) & 0xFFFFFFFF)
 
 
 def periodic_profile(width: int, seed: int, terms: Sequence[tuple[int, float]] = ((1, 0.5), (3, 0.3), (7, 0.2)),
                      ) -> np.ndarray:
-    """Perfil 1D (largura,) em ~[-1, 1]: soma de senos com `k` ciclos INTEIROS por largura (então o
-    valor em x = largura é o mesmo de x = 0) e fase sorteada pela semente. terms = ((k, amplitude), ...)."""
+    """1D profile (width,) in ~[-1, 1]: sum of sines with `k` INTEGER cycles per width (so the
+    value at x = width is the same as at x = 0) and phase drawn by the seed. terms = ((k, amplitude), ...)."""
     r = rng(seed)
     x = np.arange(width, dtype=np.float64) / width
     out = np.zeros(width)
     total = sum(abs(a) for _, a in terms) or 1.0
     for k, a in terms:
         if int(k) != k or k < 1:
-            raise ValueError(f"k deve ser inteiro ≥ 1 (ciclos por largura), veio {k!r}")
+            raise ValueError(tr("k must be an integer ≥ 1 (cycles per width), got {k!r}", k=k))
         out += a * np.sin(2 * math.pi * (k * x + r.random()))
     return out / total
 
 
 def periodic_scatter(width: int, count: int, seed: int, jitter: float = 0.8) -> list[int]:
-    """`count` posições x em [0, largura): uma por fatia de largura/count, deslocada ao acaso dentro
-    da fatia (jitter 0 = espaçamento regular). Periódicas: a distância da última para a primeira
-    (passando pela emenda) segue a mesma regra das internas."""
+    """`count` x positions in [0, width): one per slice of width/count, randomly shifted within
+    the slice (jitter 0 = regular spacing). Periodic: the distance from the last to the first
+    (through the seam) follows the same rule as the internal ones."""
     if count <= 0:
         return []
     r = rng(seed)
@@ -74,9 +75,9 @@ def periodic_scatter(width: int, count: int, seed: int, jitter: float = 0.8) -> 
 
 def banded_gradient(height: int, width: int, stops: Sequence[tuple[int, int]], wobble: np.ndarray | None = None,
                     ) -> np.ndarray:
-    """Gradiente vertical por faixas: stops = [(y_inicio, índice_de_cor), ...] em ordem crescente de y.
-    Cada faixa vai do seu y até o próximo stop. `wobble` (largura,) desloca as fronteiras por coluna
-    (inteiro, em px; use periodic_profile para manter a emenda). Devolve índices (altura, largura)."""
+    """Vertical gradient by bands: stops = [(y_start, color_index), ...] in increasing y order.
+    Each band goes from its y to the next stop. `wobble` (width,) shifts the boundaries per column
+    (integer, in px; use periodic_profile to keep the seam). Returns indices (height, width)."""
     ys = np.arange(height)[:, None]
     shift = np.zeros(width, dtype=np.int64) if wobble is None else np.round(wobble).astype(np.int64)
     out = np.full((height, width), stops[0][1], dtype=np.int16)
@@ -85,11 +86,11 @@ def banded_gradient(height: int, width: int, stops: Sequence[tuple[int, int]], w
     return out
 
 
-# ---------------------------------------------------------------- tela com x circular
+# ---------------------------------------------------------------- canvas with circular x
 
 class LayerCanvas:
-    """Tela indexada na paleta da camada. Índice -1 = transparente. Todo x é tomado módulo a largura,
-    então qualquer forma que atravesse a borda direita continua na esquerda (repetição sem emenda)."""
+    """Indexed canvas in the layer's palette. Index -1 = transparent. Every x is taken modulo the width,
+    so any shape crossing the right edge continues on the left (seamless repetition)."""
 
     def __init__(self, width: int, height: int, colors: Sequence[str], fill: str | None = None):
         self.width, self.height = int(width), int(height)
@@ -100,21 +101,21 @@ class LayerCanvas:
             self.idx[:] = self.ci(fill)
 
     def ci(self, color: str | int) -> int:
-        """Índice da cor (aceita índice direto). Cor fora da paleta da camada levanta KeyError."""
+        """Color index (accepts a direct index). A color outside the layer's palette raises KeyError."""
         if isinstance(color, (int, np.integer)):
             return int(color)
         c = norm_hex(color)
         if c not in self._index:
-            raise KeyError(f"cor {c} fora da paleta da camada: {self.colors}")
+            raise KeyError(tr("color {c} outside the layer's palette: {colors}", c=c, colors=self.colors))
         return self._index[c]
 
-    # ---- primitivas (y de cima para baixo; x circular)
+    # ---- primitives (y from top to bottom; circular x)
     def put(self, x: int, y: int, color: str | int) -> None:
         if 0 <= y < self.height:
             self.idx[y, int(x) % self.width] = self.ci(color)
 
     def column(self, x: int, y0: int, y1: int, color: str | int) -> None:
-        """Pinta a coluna x de y0 até y1 (inclusivo), recortada na altura."""
+        """Paints column x from y0 to y1 (inclusive), clipped to the height."""
         a, b = max(0, int(min(y0, y1))), min(self.height - 1, int(max(y0, y1)))
         if a <= b:
             self.idx[a:b + 1, int(x) % self.width] = self.ci(color)
@@ -129,7 +130,7 @@ class LayerCanvas:
         self.idx[y0:y1][:, cols] = self.ci(color)
 
     def silhouette(self, tops: np.ndarray, color: str | int, bottom: int | None = None) -> None:
-        """Preenche cada coluna x de tops[x] até `bottom` (padrão: o fim da tela). tops com a largura da tela."""
+        """Fills each column x from tops[x] to `bottom` (default: the end of the canvas). tops with the canvas width."""
         c = self.ci(color)
         ys = np.arange(self.height)[:, None]
         t = np.round(np.asarray(tops)).astype(np.int64)[None, :]
@@ -139,7 +140,7 @@ class LayerCanvas:
         self.idx[m] = c
 
     def disc(self, cx: float, cy: float, r: float, color: str | int, only: Iterable[str | int] | None = None) -> None:
-        """Disco de raio r (centro em pixel + 0,5). only = só repinta pixels destas cores (halo sobre o céu)."""
+        """Disc of radius r (center at pixel + 0.5). only = repaints only pixels of these colors (halo over the sky)."""
         self._region(lambda dx, dy: dx * dx + dy * dy <= r * r, cx, cy, r, color, only)
 
     def ring(self, cx: float, cy: float, r_out: float, r_in: float, color: str | int,
@@ -163,7 +164,7 @@ class LayerCanvas:
                         self.idx[y, xx] = c
 
     def poly(self, pts: Sequence[tuple[float, float]], color: str | int) -> None:
-        """Polígono preenchido (regra par-ímpar, centro do pixel), com x circular."""
+        """Filled polygon (even-odd rule, pixel center), with circular x."""
         c = self.ci(color)
         xs = [p[0] for p in pts]
         ys = [p[1] for p in pts]
@@ -192,7 +193,7 @@ class LayerCanvas:
         self.idx[m] = self.ci(new)
 
     def image(self) -> Image.Image:
-        """RGBA de alfa binário (0 ou 255)."""
+        """Binary alpha RGBA (0 or 255)."""
         lut = np.zeros((len(self.colors) + 1, 4), np.uint8)
         for i, c in enumerate(self.colors):
             lut[i, :3] = hex_to_rgb(c)
@@ -204,19 +205,19 @@ class LayerCanvas:
         return [self.colors[i] for i in sorted(set(int(v) for v in np.unique(self.idx)) - {-1})]
 
 
-# ---------------------------------------------------------------- montagem / pranchas
+# ---------------------------------------------------------------- assembly / sheets
 
 def _rgba(img: Image.Image) -> Image.Image:
     return img if img.mode == "RGBA" else img.convert("RGBA")
 
 
 def upscale(img: Image.Image, k: int) -> Image.Image:
-    """Ampliação inteira por vizinho mais próximo (só para revisão; o PNG do jogo não é ampliado)."""
+    """Integer enlargement by nearest neighbor (for review only; the game's PNG is not enlarged)."""
     return img if k == 1 else img.resize((img.width * k, img.height * k), Image.Resampling.NEAREST)
 
 
 def tile_x(img: Image.Image, n: int = 2) -> Image.Image:
-    """A camada repetida n vezes lado a lado (prova da emenda)."""
+    """The layer repeated n times side by side (seam proof)."""
     img = _rgba(img)
     out = Image.new("RGBA", (img.width * n, img.height))
     for i in range(n):
@@ -225,15 +226,15 @@ def tile_x(img: Image.Image, n: int = 2) -> Image.Image:
 
 
 def shift_x(img: Image.Image, dx: int) -> Image.Image:
-    """Desloca com volta (como a câmera rolando sobre a camada repetida): o pixel x vai para x + dx."""
+    """Shifts with wraparound (like the camera scrolling over the repeated layer): pixel x goes to x + dx."""
     arr = np.asarray(_rgba(img))
     return Image.fromarray(np.roll(arr, int(dx), axis=1), "RGBA")
 
 
 def composite(layers: Sequence[Image.Image], offsets: Sequence[int] | None = None, background: str = "#0b0a12",
               size: tuple[int, int] | None = None) -> Image.Image:
-    """Empilha do mais distante (primeiro) ao mais próximo. offsets[i] = deslocamento x (com volta) da
-    camada i; size recorta a janela da câmera (padrão: o tamanho da primeira camada)."""
+    """Stacks from the most distant (first) to the nearest. offsets[i] = x displacement (wrapping) of
+    layer i; size crops the camera window (default: the size of the first layer)."""
     w, h = size or layers[0].size
     out = Image.new("RGBA", (w, h), hex_to_rgb(background) + (255,))
     for i, lay in enumerate(layers):
@@ -246,14 +247,14 @@ def composite(layers: Sequence[Image.Image], offsets: Sequence[int] | None = Non
 
 
 def scroll_offsets(camera_x: float, speeds: Sequence[float]) -> list[int]:
-    """Deslocamento de cada camada para a câmera em camera_x (px do mundo): -round(x × velocidade)."""
+    """Displacement of each layer for the camera at camera_x (world px): -round(x × speed)."""
     return [-int(round(camera_x * s)) for s in speeds]
 
 
 def scroll_frames(layers: Sequence[Image.Image], speeds: Sequence[float], camera_xs: Sequence[float],
                   foreground: Image.Image | None = None, background: str = "#0b0a12") -> list[Image.Image]:
-    """Quadros da simulação de rolagem: para cada x da câmera, as camadas deslocadas pela sua
-    velocidade; `foreground` (cena de jogo, velocidade 1) por cima, também deslocado."""
+    """Frames of the scroll simulation: for each camera x, the layers shifted by their
+    speed; `foreground` (game scene, speed 1) on top, also shifted."""
     frames = []
     for cx in camera_xs:
         offs = scroll_offsets(cx, speeds)
@@ -266,14 +267,14 @@ def scroll_frames(layers: Sequence[Image.Image], speeds: Sequence[float], camera
 
 
 def save_gif(frames: Sequence[Image.Image], path, ms: int = 120, scale: int = 1) -> None:
-    """GIF em loop (paleta exata: a arte tem poucas cores, sem pontilhado)."""
+    """Looping GIF (exact palette: the art has few colors, no dithering)."""
     fr = [upscale(f.convert("RGB"), scale) for f in frames]
     pal = [f.quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for f in fr]
     pal[0].save(path, save_all=True, append_images=pal[1:], duration=ms, loop=0, optimize=False, disposal=1)
 
 
 def ascii_text(s: str) -> str:
-    """Tira acentos (a fonte padrão do PIL não tem glifos para eles): 'câmera' -> 'camera'."""
+    """Strips accents (PIL's default font has no glyphs for them): accented letters -> plain letters."""
     import unicodedata
 
     return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)).encode(
@@ -281,7 +282,7 @@ def ascii_text(s: str) -> str:
 
 
 def labeled(img: Image.Image, label: str, bg: str = "#1a1830", fg: str = "#cdc9df", pad: int = 4) -> Image.Image:
-    """Imagem com uma faixa de título em cima (texto da fonte padrão do PIL)."""
+    """Image with a title strip on top (text in PIL's default font)."""
     img = _rgba(img)
     out = Image.new("RGBA", (img.width, img.height + 14 + pad), hex_to_rgb(bg) + (255,))
     ImageDraw.Draw(out).text((pad, 2), ascii_text(label), fill=hex_to_rgb(fg))
@@ -312,7 +313,7 @@ def stack_horizontal(images: Sequence[Image.Image], gap: int = 6, bg: str = "#1a
 
 
 def seam_marks(img: Image.Image, xs: Sequence[int], color: str = "#e8b45a", tick: int = 6) -> Image.Image:
-    """Margem acima e abaixo com marcas nas colunas xs (onde fica a emenda), sem pintar sobre a arte."""
+    """Margin above and below with marks at columns xs (where the seam is), without painting over the art."""
     img = _rgba(img)
     out = Image.new("RGBA", (img.width, img.height + 2 * tick), (0x1a, 0x18, 0x30, 255))
     out.alpha_composite(img, (0, tick))
@@ -324,8 +325,8 @@ def seam_marks(img: Image.Image, xs: Sequence[int], color: str = "#e8b45a", tick
 
 
 def stack_sheet(layers: Sequence[Image.Image], names: Sequence[str], background: str = "#0b0a12") -> Image.Image:
-    """Prancha da pilha: cada camada sozinha (a de transparência sobre o fundo escuro) e a pilha
-    composta a 1x; a 2x vai em prancha separada (é grande)."""
+    """Stack sheet: each layer alone (the transparent one over the dark background) and the stack
+    composed at 1x; the 2x goes in a separate sheet (it is large)."""
     parts = [labeled(composite([lay], None, background), f"{n} (1x)") for lay, n in zip(layers, names)]
-    parts.append(labeled(composite(list(layers), None, background), "pilha composta (1x)"))
+    parts.append(labeled(composite(list(layers), None, background), tr("composite stack (1x)")))
     return stack_vertical(parts)

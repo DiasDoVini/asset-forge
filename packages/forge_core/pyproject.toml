@@ -1,7 +1,7 @@
 [project]
 name = "forge-core"
 version = "0.1.0"
-description = "Núcleo do Asset Forge: projetos, assets, jobs, ComfyUI, API, MCP e CLI"
+description = "Asset Forge core: projects, assets, jobs, ComfyUI, API, MCP and CLI"
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.8",

@@ -1,11 +1,11 @@
-"""Creator Souls: pacotes de referências (RAG de imagens + estilo derivado) reaproveitáveis entre projetos."""
+"""Creator Souls: reference packs (image RAG + derived style) reusable across projects."""
 from .library import Soul, SoulLibrary, SoulManifest, get_library
 
 __all__ = ["Soul", "SoulLibrary", "SoulManifest", "get_library", "soul_context"]
 
 
 def soul_context(project, modality: str | None = None) -> list[tuple["Soul", float]]:
-    """Souls ativas do projeto (com a força), na ordem anexada. Souls ausentes são ignoradas."""
+    """Active Souls of the project (with strength), in the order attached. Missing Souls are ignored."""
     out = []
     lib = get_library()
     for ref in getattr(project.config, "souls", []) or []:

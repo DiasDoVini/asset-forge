@@ -19,6 +19,7 @@ import { runJob, splitRef } from "../editor/jobs"
 import { useGltf } from "../anim/AnimationViewer"
 import { TexturePainter, hexToRgb, paintableImage, rgbToHex, type RGB } from "./painter"
 import { StudioEnvironment } from "../environment"
+import { tr } from '@/core/i18n'
 
 type Tool = "brush" | "fill" | "picker"
 
@@ -76,7 +77,7 @@ export function PaintEditor({ asset, project }: PanelProps) {
     setBusy(label)
     try {
       const ref = await runJob(project.slug, pipeline, { input_asset: asset.ref, ...params })
-      toast.success(`Salvo como ${ref}`)
+      toast.success(tr('Saved as {ref}', { ref }))
       await openVersion(ref)
     } catch (e) {
       toast.error(String(e).replace(/^Error: /, ""), { duration: 12000 })
@@ -86,7 +87,7 @@ export function PaintEditor({ asset, project }: PanelProps) {
   }
 
   const save = async () => {
-    setBusy("Salvando pintura…")
+    setBusy(tr('Saving painting…'))
     try {
       const textures: Record<string, string> = {}
       for (const [name, p] of painters) {
@@ -95,7 +96,7 @@ export function PaintEditor({ asset, project }: PanelProps) {
         textures[name] = up.path
       }
       const ref = await runJob(project.slug, "3d.apply_texture", { input_asset: asset.ref, textures })
-      toast.success(`Pintura salva como ${ref}`)
+      toast.success(tr('Painting saved as {ref}', { ref }))
       await openVersion(ref)
     } catch (e) {
       toast.error(String(e))
@@ -104,7 +105,7 @@ export function PaintEditor({ asset, project }: PanelProps) {
     }
   }
 
-  if (!glb) return <p className="p-4 text-sm text-muted-foreground">Pintura disponível para modelos GLB.</p>
+  if (!glb) return <p className="p-4 text-sm text-muted-foreground">{tr('Painting is available for GLB models.')}</p>
   const ready = gltf !== null
   const paintable = painters.size > 0
   const anyDirty = strokes > 0 && [...painters.values()].some((p) => p.dirty)
@@ -137,28 +138,28 @@ export function PaintEditor({ asset, project }: PanelProps) {
         )}
         {ready && paintable && (
           <div className="absolute top-2 left-2 flex gap-1 rounded-md bg-background/85 p-1 backdrop-blur">
-            <ToolBtn on={tool === "brush"} onClick={() => setTool("brush")} label="Pincel"><Brush /></ToolBtn>
-            <ToolBtn on={tool === "fill"} onClick={() => setTool("fill")} label={isAnim ? "Balde (pinta a peça inteira)" : "Balde (pinta tudo)"}><PaintBucket /></ToolBtn>
-            <ToolBtn on={tool === "picker"} onClick={() => setTool("picker")} label="Conta-gotas"><Pipette /></ToolBtn>
+            <ToolBtn on={tool === "brush"} onClick={() => setTool("brush")} label={tr('Brush')}><Brush /></ToolBtn>
+            <ToolBtn on={tool === "fill"} onClick={() => setTool("fill")} label={isAnim ? tr('Paint bucket (paints the whole part)') : tr('Paint bucket (paints everything)')}><PaintBucket /></ToolBtn>
+            <ToolBtn on={tool === "picker"} onClick={() => setTool("picker")} label={tr('Eyedropper')}><Pipette /></ToolBtn>
           </div>
         )}
       </div>
 
       <aside className="w-72 shrink-0 space-y-4 overflow-y-auto pr-1 text-sm">
         {!ready ? (
-          <p className="text-xs text-muted-foreground">Carregando…</p>
+          <p className="text-xs text-muted-foreground">{tr('Loading…')}</p>
         ) : !paintable ? (
-          <Section title="Preparar para pintura">
+          <Section title={tr('Prepare for painting')}>
             <p className="text-xs text-muted-foreground">
-              Este modelo ainda não tem textura com UV. Prepare-o (as cores atuais são mantidas) ou deixe a IA texturizar.
+              {tr('This model doesn\'t have a UV texture yet. Prepare it (current colors are kept) or let the AI texture it.')}
             </p>
-            <Button className="w-full" size="sm" disabled={!!busy} onClick={() => job("Abrindo UV…", "3d.unwrap", { resolution: 2048 })}><Wand2 />Preparar para pintura</Button>
+            <Button className="w-full" size="sm" disabled={!!busy} onClick={() => job(tr('Unwrapping UVs…'), "3d.unwrap", { resolution: 2048 })}><Wand2 />{tr('Prepare for painting')}</Button>
           </Section>
         ) : (
           <>
-            <Section title="Cor">
+            <Section title={tr('Color')}>
               <div className="flex items-center gap-2">
-                <input type="color" className="h-9 w-12 cursor-pointer rounded border bg-transparent" value={rgbToHex(color)} onChange={(e) => setColor(hexToRgb(e.target.value))} aria-label="Cor" />
+                <input type="color" className="h-9 w-12 cursor-pointer rounded border bg-transparent" value={rgbToHex(color)} onChange={(e) => setColor(hexToRgb(e.target.value))} aria-label={tr('Color')} />
                 <span className="font-mono text-xs">{rgbToHex(color)}</span>
               </div>
               {palette.length > 0 && (
@@ -170,41 +171,40 @@ export function PaintEditor({ asset, project }: PanelProps) {
                 </div>
               )}
             </Section>
-            <Section title="Pincel">
-              <Labeled label="Tamanho"><Slider min={2} max={300} value={[Math.round(radius * 1000)]} onValueChange={(v) => setRadius(num(v) / 1000)} /></Labeled>
-              <Labeled label="Opacidade"><Slider min={5} max={100} value={[Math.round(opacity * 100)]} onValueChange={(v) => setOpacity(num(v) / 100)} /></Labeled>
-              <Labeled label="Dureza"><Slider min={0} max={100} value={[Math.round(hardness * 100)]} onValueChange={(v) => setHardness(num(v) / 100)} /></Labeled>
+            <Section title={tr('Brush')}>
+              <Labeled label={tr('Size')}><Slider min={2} max={300} value={[Math.round(radius * 1000)]} onValueChange={(v) => setRadius(num(v) / 1000)} /></Labeled>
+              <Labeled label={tr('Opacity')}><Slider min={5} max={100} value={[Math.round(opacity * 100)]} onValueChange={(v) => setOpacity(num(v) / 100)} /></Labeled>
+              <Labeled label={tr('Hardness')}><Slider min={0} max={100} value={[Math.round(hardness * 100)]} onValueChange={(v) => setHardness(num(v) / 100)} /></Labeled>
             </Section>
             <div className="flex gap-2">
-              <Button size="sm" variant="outline" disabled={!lastPainter?.canUndo} onClick={() => { lastPainter?.undo(); setStrokes((s) => s + 1) }}><Undo2 />Desfazer</Button>
-              <Button size="sm" className="flex-1" disabled={!anyDirty || !!busy} onClick={save}><Check />Salvar pintura</Button>
+              <Button size="sm" variant="outline" disabled={!lastPainter?.canUndo} onClick={() => { lastPainter?.undo(); setStrokes((s) => s + 1) }}><Undo2 />{tr('Undo')}</Button>
+              <Button size="sm" className="flex-1" disabled={!anyDirty || !!busy} onClick={save}><Check />{tr('Save painting')}</Button>
             </div>
-            {isAnim && <p className="text-xs text-muted-foreground">Cada peça tem sua textura; o balde pinta a peça clicada. As animações continuam funcionando.</p>}
+            {isAnim && <p className="text-xs text-muted-foreground">{tr('Each part has its own texture; the bucket paints the clicked part. Animations keep working.')}</p>}
           </>
         )}
 
-        <Section title="Texturizar com IA">
+        <Section title={tr('Texture with AI')}>
           <div className="flex gap-1">
-            {([["hunyuan3d-paint", "Hunyuan3D-Paint"], ["project", "Projeção"]] as const).map(([id, label]) => (
+            {([["hunyuan3d-paint", "Hunyuan3D-Paint"], ["project", tr('Projection')]] as const).map(([id, label]) => (
               <Button key={id} size="sm" className="flex-1" variant={aiMethod === id ? "secondary" : "outline"} onClick={() => setAiMethod(id)}>{label}</Button>
             ))}
           </div>
           <p className="text-xs text-muted-foreground">
-            {aiMethod === "hunyuan3d-paint"
-              ? "Hunyuan3D 2.1 gera 6 vistas coerentes a partir da imagem de origem e as aplica na textura. Melhor qualidade, ~1-2 min."
-              : "Projeta a imagem de origem e gera as outras vistas com Qwen-Image-Edit. Mais rápido, menos coerente atrás."}
-            {" "}Substitui a textura atual.
+            {tr('{aiMethod}  Replaces the current texture.', { aiMethod: aiMethod === "hunyuan3d-paint"
+              ? tr('Hunyuan3D 2.1 generates 6 coherent views from the source image and applies them to the texture. Best quality, ~1-2 min.')
+              : tr('Projects the source image and generates the other views with Qwen-Image-Edit. Faster, less coherent at the back.') })}
           </p>
           {aiMethod === "project" && <div className="flex flex-wrap gap-3 text-xs">
-            {[["back", "Costas"], ["left", "Lado esq."], ["right", "Lado dir."]].map(([id, label]) => (
+            {[["back", tr('Rear')], ["left", tr('Left side')], ["right", tr('Right side')]].map(([id, label]) => (
               <label key={id} className="flex items-center gap-1">
                 <input type="checkbox" checked={aiViews.includes(id)} onChange={(e) => setAiViews((v) => (e.target.checked ? [...v, id] : v.filter((x) => x !== id)))} />{label}
               </label>
             ))}
           </div>}
           <Button size="sm" variant="secondary" className="w-full" disabled={!!busy}
-            onClick={() => job("Texturizando com IA… pode levar alguns minutos", "3d.texture_ai", aiMethod === "project" ? { method: "project", views: aiViews } : { method: "hunyuan3d-paint" })}>
-            <Sparkles />Texturizar com IA
+            onClick={() => job(tr('Texturing with AI… may take a few minutes'), "3d.texture_ai", aiMethod === "project" ? { method: "project", views: aiViews } : { method: "hunyuan3d-paint" })}>
+            <Sparkles />{tr('Texture with AI')}
           </Button>
         </Section>
       </aside>
