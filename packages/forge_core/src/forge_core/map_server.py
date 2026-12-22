@@ -39,6 +39,10 @@ class TemplateBody(BaseModel):
     use_palette: bool = True
 
 
+# map evaluations run in worker threads that a client abort cannot stop: at most two at a time
+_EVAL_SLOTS = asyncio.Semaphore(2)
+
+
 class EvalBody(BaseModel):
     doc: dict[str, Any]
     size: int = Field(1024, ge=128, le=4096, description="side of the rendered image")
@@ -50,7 +54,7 @@ class EvalBody(BaseModel):
 
 class FillBody(BaseModel):
     doc: dict[str, Any]
-    prompt: str
+    prompt: str = Field(max_length=4000)
     use_llm: bool = False
     replace: bool = False
 
@@ -68,7 +72,7 @@ class ResolveBody(BaseModel):
 def _parse(doc_mod, data: dict[str, Any]):
     try:
         return doc_mod.parse(data)
-    except ValidationError as e:
+    except ValueError as e:  # pydantic's ValidationError included; also an unknown format
         raise HTTPException(422, tr("invalid map document: {error}", error=str(e)[:800])) from None
 
 
@@ -176,7 +180,8 @@ def build_router(projects) -> APIRouter:
                 out["report"] = validate(b).to_dict()
             return out
 
-        return await asyncio.to_thread(run)
+        async with _EVAL_SLOTS:
+            return await asyncio.to_thread(run)
 
     @r.post("/api/projects/{slug}/map/heights.png")
     async def map_heights(slug: str, body: EvalBody) -> Response:
@@ -196,7 +201,8 @@ def build_router(projects) -> APIRouter:
             png16(h16).save(buf, "PNG")
             return buf.getvalue()
 
-        return Response(await asyncio.to_thread(run), media_type="image/png")
+        async with _EVAL_SLOTS:
+            return Response(await asyncio.to_thread(run), media_type="image/png")
 
     @r.post("/api/projects/{slug}/map/fill-plan")
     async def map_fill_plan(slug: str, body: FillBody) -> dict[str, Any]:
@@ -211,7 +217,8 @@ def build_router(projects) -> APIRouter:
             fp = fill.plan(body.prompt, d, body.use_llm)
             return {"plan": fp.to_dict(), "doc": fill.apply(d, fp, body.replace).model_dump(mode="json")}
 
-        return await asyncio.to_thread(run)
+        async with _EVAL_SLOTS:
+            return await asyncio.to_thread(run)
 
     @r.post("/api/projects/{slug}/map/asset-plan")
     async def map_asset_plan(slug: str, body: AssetPlanBody) -> dict[str, Any]:

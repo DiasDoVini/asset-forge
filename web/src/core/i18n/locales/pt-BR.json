@@ -2128,5 +2128,6 @@
  "Remove terrain and its cells": "Remover o terreno e suas células",
  "(flat color)": "(cor sólida)",
  "{count} cells": "{count} células",
- "Clear tiles": "Limpar tiles"
+ "Clear tiles": "Limpar tiles",
+ "Generation of {kind} did not finish ({status}); {count} dependent jobs were not started": "A geração de {kind} não terminou ({status}); {count} jobs dependentes não foram iniciados"
 }

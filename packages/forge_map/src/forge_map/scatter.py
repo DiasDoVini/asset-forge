@@ -91,6 +91,9 @@ def rule_mask(doc: MapDoc, rule: ScatterRule, hm: np.ndarray, g: Grid, dom: np.n
     return m
 
 
+MAX_ALONG_PATH = 50_000
+
+
 def _along_path(doc: MapDoc, rule: ScatterRule, rng: np.random.Generator) -> list[tuple[float, float, float]]:
     """(x, y, heading) on both sides of the matching paths, every min_distance meters."""
     from .geometry import catmull_rom
@@ -111,7 +114,7 @@ def _along_path(doc: MapDoc, rule: ScatterRule, rng: np.random.Generator) -> lis
         start = rng.uniform(0, rule.min_distance)
         for side in (1, -1):
             s = start + (rule.min_distance / 2 if side < 0 else 0)
-            while s < total:
+            while s < total and len(out) < MAX_ALONG_PATH:
                 i = min(int(np.searchsorted(cum, s, side="right")) - 1, len(seg) - 1)
                 u = (s - cum[i]) / max(seg[i], 1e-9)
                 q = pts[i] + (pts[i + 1] - pts[i]) * u

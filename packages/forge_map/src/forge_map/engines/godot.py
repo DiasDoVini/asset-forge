@@ -6,6 +6,8 @@ right-handed: X = map x, Z = map y, Y = height; a clockwise yaw seen from above 
 """
 from __future__ import annotations
 
+import json
+
 import math
 from pathlib import Path
 
@@ -149,9 +151,9 @@ def build_scene(pkg: Package, include_lights: bool = True, include_nav: bool = T
             sc.node(_node_name(group.capitalize(), set()), ".", "Node3D", groups=nav_groups)
         gname = _node_name(group.capitalize(), set())
         name = _node_name(p.name if p.layer != "scatter" else p.kind, groups[group])
-        meta = {"metadata/kind": f'"{p.kind}"'}
+        meta = {"metadata/kind": json.dumps(p.kind)}
         if p.team:
-            meta["metadata/team"] = f'"{p.team}"'
+            meta["metadata/team"] = json.dumps(p.team)
         if p.asset and p.asset_kind == "mesh":
             sc.node(name, gname, instance=sc.ext_res("PackedScene", p.asset),
                     props={"transform": transform(p.x, p.h, p.y, p.yaw, p.scale), **meta})

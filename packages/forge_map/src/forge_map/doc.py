@@ -22,6 +22,11 @@ def new_id(prefix: str = "") -> str:
     return f"{prefix}{uuid.uuid4().hex[:8]}"
 
 
+# limits that keep one document from exhausting the server (the editor evaluates every edit)
+MAX_POINTS = 10_000
+ID_PATTERN = r"^[A-Za-z0-9_.-]{1,64}$"
+
+
 class _M(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -33,8 +38,8 @@ class TerrainOp(_M):
     """A sculpt step, applied in order: a brush stroke (points) or a single stamp (one point)."""
 
     type: Literal["raise", "lower", "flatten", "smooth"] = "raise"
-    points: list[Point] = Field(default_factory=list)
-    radius: float = Field(6.0, gt=0, description="meters")
+    points: list[Point] = Field(default_factory=list, max_length=MAX_POINTS)
+    radius: float = Field(6.0, gt=0, le=16384, description="meters")
     strength: float = Field(0.5, ge=0, le=1)
     height: float | None = Field(None, ge=0, le=1, description="flatten: target height (0..1); empty = height under "
                                                                    "the first point")
@@ -49,7 +54,7 @@ class Terrain(_M):
     feature_size: float = Field(40.0, gt=0, description="typical size of hills, in meters")
     water_level: float | None = Field(None, ge=0, le=1, description="height (0..1) under which there is water")
     erosion: int = Field(0, ge=0, le=60, description="thermal erosion passes (softens slopes)")
-    ops: list[TerrainOp] = Field(default_factory=list)
+    ops: list[TerrainOp] = Field(default_factory=list, max_length=5000)
 
 
 class MaterialRule(_M):
@@ -79,8 +84,8 @@ class Material(_M):
 
 class PaintStroke(_M):
     material: str
-    points: list[Point]
-    radius: float = 4.0
+    points: list[Point] = Field(max_length=MAX_POINTS)
+    radius: float = Field(4.0, gt=0, le=16384)
     strength: float = Field(1.0, ge=0, le=1)
 
 
@@ -91,8 +96,8 @@ class MapPath(_M):
     id: str = Field(default_factory=lambda: new_id("path-"))
     name: str = ""
     kind: PathKind = "road"
-    points: list[Point]
-    width: float = Field(6.0, gt=0)
+    points: list[Point] = Field(max_length=MAX_POINTS)
+    width: float = Field(6.0, gt=0, le=16384)
     material: str | None = None
     flatten: bool = True           # levels the terrain along the path (roads, lanes)
     carve: float = Field(0.0, ge=0, description="meters dug below the surrounding terrain (rivers)")
@@ -110,10 +115,10 @@ class Region(_M):
     id: str = Field(default_factory=lambda: new_id("region-"))
     name: str = ""
     kind: RegionKind = "custom"
-    polygon: list[Point]
+    polygon: list[Point] = Field(max_length=MAX_POINTS)
     material: str | None = None
     height: float | None = Field(None, ge=0, le=1, description="levels the terrain inside to this height (0..1)")
-    feather: float = Field(4.0, ge=0, description="meters of soft edge")
+    feather: float = Field(4.0, ge=0, le=16384, description="meters of soft edge")
     team: str | None = None
     layer: str = "regions"
 
@@ -121,7 +126,7 @@ class Region(_M):
 class MapObject(_M):
     id: str = Field(default_factory=lambda: new_id("obj-"))
     name: str = ""
-    kind: str = "prop"              # see kinds.KINDS
+    kind: str = Field("prop", pattern=ID_PATTERN)  # see kinds.KINDS
     asset: str | None = Field(None, description="slug, slug@v003, project:slug or project:slug@v003; empty = "
                                                 "placeholder shape")
     x: float
@@ -129,8 +134,8 @@ class MapObject(_M):
     z: float = Field(0.0, description="meters above the terrain")
     rotation: float = 0.0
     scale: float = Field(1.0, gt=0)
-    radius: float | None = Field(None, gt=0, description="footprint in meters (empty = the kind's default)")
-    team: str | None = None
+    radius: float | None = Field(None, gt=0, le=16384, description="footprint in meters (empty = the kind's default)")
+    team: str | None = Field(None, pattern=ID_PATTERN)
     layer: str = "objects"
     props: dict[str, Any] = Field(default_factory=dict)
 
@@ -151,7 +156,7 @@ class ScatterRule(_M):
     name: str = ""
     items: list[ScatterItem]
     density: float = Field(1.0, ge=0, le=100, description="instances per 100 m² where every rule passes")
-    min_distance: float = Field(3.0, gt=0, description="meters between instances")
+    min_distance: float = Field(3.0, ge=0.25, le=4096, description="meters between instances")
     regions: list[str] = Field(default_factory=list, description="region ids or kinds where it may appear "
                                                                  "(empty = the whole map)")
     exclude_regions: list[str] = Field(default_factory=list, description="region ids or kinds to avoid")
@@ -254,11 +259,11 @@ class MapDoc(_M):
     template: str | None = None
     terrain: Terrain = Field(default_factory=Terrain)
     materials: list[Material] = Field(default_factory=list)
-    paint: list[PaintStroke] = Field(default_factory=list)
-    paths: list[MapPath] = Field(default_factory=list)
-    regions: list[Region] = Field(default_factory=list)
-    objects: list[MapObject] = Field(default_factory=list)
-    scatter: list[ScatterRule] = Field(default_factory=list)
+    paint: list[PaintStroke] = Field(default_factory=list, max_length=5000)
+    paths: list[MapPath] = Field(default_factory=list, max_length=2000)
+    regions: list[Region] = Field(default_factory=list, max_length=2000)
+    objects: list[MapObject] = Field(default_factory=list, max_length=20000)
+    scatter: list[ScatterRule] = Field(default_factory=list, max_length=200)
     tiles: TileLayer | None = None
     layers: list[Layer] = Field(default_factory=lambda: [layer.model_copy() for layer in DEFAULT_LAYERS])
     teams: list[Team] = Field(default_factory=list)

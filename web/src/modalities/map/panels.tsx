@@ -485,16 +485,18 @@ export function AssetsPanel({ project, doc, kinds, refs, commit, getDoc }: { pro
   // generation: submits the jobs; jobs that depend on a master wait for it; each result is linked to the map
   const [running, setRunning] = useState<Record<string, { job: string; status: string }>>({})
   const queue = useRef<{ jobs: AssetJob[] }>({ jobs: [] })
+  // server job id -> plan job id, written as soon as the job is submitted (the state above lags a render behind)
+  const byJob = useRef(new Map<string, string>())
   const submitJob = async (j: AssetJob, input?: string) => {
     const params = { ...j.params, ...(input ? { input_asset: input } : {}) }
     const r = await api.submitJob({ project: project.slug, pipeline: j.pipeline, params, asset: j.asset, folder: j.folder, category: j.category })
+    byJob.current.set(r.id, j.id)
     setRunning((s) => ({ ...s, [j.id]: { job: r.id, status: 'queued' } }))
   }
   useEffect(() => onForgeEvent((e) => {
     if (e.type !== 'job') return
-    const entry = Object.entries(running).find(([, v]) => v.job === e.job.id)
-    if (!entry) return
-    const [jid] = entry
+    const jid = byJob.current.get(e.job.id)
+    if (!jid) return
     setRunning((s) => ({ ...s, [jid]: { ...s[jid], status: e.job.status } }))
     if (e.job.status === 'done' && e.job.result) {
       const j = queue.current.jobs.find((x) => x.id === jid)
@@ -502,8 +504,12 @@ export function AssetsPanel({ project, doc, kinds, refs, commit, getDoc }: { pro
       const slug = e.job.result.split('@')[0]
       setKindAsset(j.kind, slug, j.team ?? undefined)
       for (const dep of queue.current.jobs.filter((x) => x.depends_on === jid)) void submitJob(dep, slug).catch((err) => toast.error(String(err)))
+    } else if (e.job.status === 'error' || e.job.status === 'cancelled') {
+      const j = queue.current.jobs.find((x) => x.id === jid)
+      const waiting = queue.current.jobs.filter((x) => x.depends_on === jid).length
+      toast.error(tr('Generation of {kind} did not finish ({status}); {count} dependent jobs were not started', { kind: j?.kind ?? jid, status: e.job.status, count: waiting }))
     }
-  }))
+  })) // re-subscribed every render on purpose: the handler must see the current getDoc/commit
   const generate = async (jobs: AssetJob[]) => {
     queue.current.jobs = [...queue.current.jobs.filter((x) => !jobs.some((y) => y.id === x.id)), ...jobs]
     try {

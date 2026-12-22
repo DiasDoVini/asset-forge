@@ -101,6 +101,8 @@ def poisson_disk(width: float, height: float, radius: float, seed: int, k: int =
 def _poisson_disk(width: float, height: float, radius: float, seed: int, k: int, limit: int) -> np.ndarray:
     """Bridson Poisson-disk sampling in [0,w)×[0,h): points at least `radius` apart. Returns (N, 2) as (x, y)."""
     rng = np.random.default_rng(seed)
+    # bound the acceleration grid (and the point count) to about 4M cells: huge maps get a coarser minimum spacing
+    radius = max(radius, float(np.sqrt(width * height / 4e6) * np.sqrt(2)))
     cell = radius / np.sqrt(2)
     gw, gh = int(np.ceil(width / cell)), int(np.ceil(height / cell))
     grid = -np.ones((gh, gw), np.int64)

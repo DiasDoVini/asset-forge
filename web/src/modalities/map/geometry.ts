@@ -143,7 +143,7 @@ export function mirrorRotation(rotation: number, sym: Symmetry): number {
     case 'point': return (rotation + 180) % 360
     case 'mirror_x': return (360 - rotation) % 360
     case 'mirror_y': return (540 - rotation) % 360
-    case 'diagonal': return (630 - rotation) % 360
+    case 'diagonal': return (450 - rotation) % 360
     default: return rotation
   }
 }

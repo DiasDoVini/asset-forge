@@ -169,6 +169,8 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     return () => {
       clearTimeout(t)
       ctl.abort()
+      // an aborted request never clears `busy` (e.g. undo back to the rendered state before it returned)
+      setEvalState((s) => (s.busy ? { ...s, busy: false } : s))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evalKey, project.slug])
@@ -605,7 +607,8 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
             {side === 'inspector' && <InspectorPanel project={project} doc={doc} kinds={kinds} catalog={catalog.data} selection={selection} refs={refs} commit={hist.commit} onDelete={deleteSelection} />}
             {side === 'scatter' && <ScatterPanel project={project} doc={doc} kinds={kinds} commit={hist.commit} evaluation={evalState.data} />}
-            {side === 'assets' && <AssetsPanel project={project} doc={doc} kinds={kinds} refs={refs} commit={hist.commit} getDoc={() => hist.value} />}
+            {/* kept mounted: it owns the generation queue and its job events */}
+            <div hidden={side !== 'assets'}><AssetsPanel project={project} doc={doc} kinds={kinds} refs={refs} commit={hist.commit} getDoc={() => hist.value} /></div>
             {side === 'report' && <ReportPanel report={report} stale={stale} />}
             {side === 'layers' && <LayersPanel doc={doc} commit={hist.commit} hidden={hidden} setHidden={setHidden} />}
           </div>

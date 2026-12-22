@@ -114,3 +114,10 @@ describe('asset references', () => {
     expect(refFor('demo', 'lib', 'tower')).toBe('lib:tower')
   })
 })
+
+describe('mirrorRotation diagonal', () => {
+  it('turns an object facing +y to face -x across the anti-diagonal', () => {
+    expect(mirrorRotation(0, 'diagonal')).toBe(90)
+    expect(mirrorRotation(90, 'diagonal')).toBe(0)
+  })
+})
