@@ -1,0 +1,231 @@
+// Draws the editor overlay on a 2D canvas: base render (terrain + scatter from the server), regions, paths,
+// objects (asset preview or a kind icon in team colors), selection, drafts and brush cursor.
+import { catmullRom, heading, toScreen, type View } from './geometry'
+import type { Kind, MapDoc, MapObject, Point, ResolvedRef, ScatterInstance } from './types'
+
+export type Selection = { type: 'object' | 'path' | 'region'; id: string } | null
+
+export type DrawState = {
+  doc: MapDoc
+  view: View
+  base: HTMLImageElement | null
+  scatter: ScatterInstance[] | null // shown only while the base render is stale
+  kinds: Map<string, Kind>
+  refs: Map<string, { ref: ResolvedRef; img: HTMLImageElement | null }>
+  selection: Selection
+  extraSelection: string[] // object ids selected with the main one (mirrored pair)
+  draft: Point[] | null
+  draftClosed: boolean
+  cursor: Point | null
+  brush: number | null // meters
+  grid: boolean
+  labels: boolean
+  hidden: Set<string>
+}
+
+const REGION_COLORS: Record<string, string> = {
+  base: '#f5d76e', jungle: '#2f9e44', lane: '#c9a27a', river: '#3b82f6', water: '#1d4ed8', forest: '#2b8a3e',
+  town: '#c08457', plaza: '#e8c48a', brush: '#69db7c', spawn: '#ffd43b', objective: '#e64980', exclusion: '#fa5252', custom: '#adb5bd',
+}
+const PATH_COLORS: Record<string, string> = {
+  lane: '#f1c27d', road: '#d6b08a', trail: '#b08968', river: '#4dabf7', stream: '#74c0fc', wall: '#868e96', fence: '#a8907a',
+}
+
+export function teamColor(doc: MapDoc, team: string | null): string | null {
+  return team ? doc.teams.find((t) => t.id === team)?.color ?? null : null
+}
+
+export function objectRadius(o: MapObject, kinds: Map<string, Kind>): number {
+  return (o.radius ?? kinds.get(o.kind)?.radius ?? 1.5) * o.scale
+}
+
+function poly(ctx: CanvasRenderingContext2D, v: View, pts: Point[], closed: boolean) {
+  ctx.beginPath()
+  pts.forEach((p, i) => {
+    const [x, y] = toScreen(v, p[0], p[1])
+    if (i === 0) ctx.moveTo(x, y)
+    else ctx.lineTo(x, y)
+  })
+  if (closed) ctx.closePath()
+}
+
+function vertices(ctx: CanvasRenderingContext2D, v: View, pts: Point[], color: string) {
+  for (const p of pts) {
+    const [x, y] = toScreen(v, p[0], p[1])
+    ctx.beginPath()
+    ctx.rect(x - 4, y - 4, 8, 8)
+    ctx.fillStyle = '#fff'
+    ctx.fill()
+    ctx.strokeStyle = color
+    ctx.lineWidth = 2
+    ctx.stroke()
+  }
+}
+
+function kindGlyph(ctx: CanvasRenderingContext2D, shape: string, x: number, y: number, r: number) {
+  ctx.beginPath()
+  if (shape === 'box') ctx.rect(x - r * 0.8, y - r * 0.8, r * 1.6, r * 1.6)
+  else if (shape === 'cone') {
+    ctx.moveTo(x, y - r)
+    ctx.lineTo(x + r * 0.9, y + r * 0.7)
+    ctx.lineTo(x - r * 0.9, y + r * 0.7)
+    ctx.closePath()
+  } else ctx.arc(x, y, r, 0, Math.PI * 2)
+}
+
+export function drawMap(ctx: CanvasRenderingContext2D, s: DrawState, w: number, h: number) {
+  const { doc, view: v } = s
+  const [W, H] = doc.size
+  ctx.clearRect(0, 0, w, h)
+  // map frame
+  const [x0, y0] = toScreen(v, 0, 0)
+  const [x1, y1] = toScreen(v, W, H)
+  ctx.fillStyle = '#1b1d22'
+  ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+  if (s.base) {
+    ctx.imageSmoothingEnabled = true
+    ctx.drawImage(s.base, x0, y0, x1 - x0, y1 - y0)
+  }
+  // stale base: scatter as dots
+  if (s.scatter && !s.hidden.has('scatter')) {
+    ctx.fillStyle = 'rgba(40,80,40,0.8)'
+    for (const i of s.scatter) {
+      const [sx, sy] = toScreen(v, i.x, i.y)
+      ctx.beginPath()
+      ctx.arc(sx, sy, Math.max(1.5, i.radius * v.scale * 0.6), 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+  if (s.grid) {
+    const step = W > 600 ? 50 : W > 150 ? 10 : 5
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    for (let gx = 0; gx <= W; gx += step) {
+      const [a] = toScreen(v, gx, 0)
+      ctx.moveTo(a, y0)
+      ctx.lineTo(a, y1)
+    }
+    for (let gy = 0; gy <= H; gy += step) {
+      const [, b] = toScreen(v, 0, gy)
+      ctx.moveTo(x0, b)
+      ctx.lineTo(x1, b)
+    }
+    ctx.stroke()
+  }
+  // regions
+  if (!s.hidden.has('regions'))
+    for (const r of doc.regions) {
+      if (s.hidden.has(r.layer)) continue
+      const sel = s.selection?.type === 'region' && s.selection.id === r.id
+      const c = teamColor(doc, r.team) ?? REGION_COLORS[r.kind] ?? '#adb5bd'
+      poly(ctx, v, r.polygon, true)
+      ctx.fillStyle = sel ? `${c}33` : `${c}14`
+      ctx.fill()
+      ctx.setLineDash(r.kind === 'exclusion' ? [6, 4] : [])
+      ctx.strokeStyle = sel ? '#fff' : `${c}cc`
+      ctx.lineWidth = sel ? 2 : 1
+      ctx.stroke()
+      ctx.setLineDash([])
+      if (sel) vertices(ctx, v, r.polygon, c)
+    }
+  // paths
+  if (!s.hidden.has('paths'))
+    for (const p of doc.paths) {
+      if (s.hidden.has(p.layer)) continue
+      const sel = s.selection?.type === 'path' && s.selection.id === p.id
+      const c = teamColor(doc, p.team) ?? PATH_COLORS[p.kind] ?? '#ced4da'
+      const line = p.smooth ? catmullRom(p.points, p.closed) : p.points
+      poly(ctx, v, line, p.closed)
+      ctx.lineJoin = 'round'
+      ctx.lineCap = 'round'
+      if (sel) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)'
+        ctx.lineWidth = Math.max(3, p.width * v.scale)
+        ctx.stroke()
+      }
+      ctx.strokeStyle = sel ? '#fff' : `${c}d9`
+      ctx.lineWidth = sel ? 2 : 1.25
+      ctx.setLineDash(p.kind === 'wall' || p.kind === 'fence' ? [] : [8, 5])
+      ctx.stroke()
+      ctx.setLineDash([])
+      if (sel) vertices(ctx, v, p.points, c)
+    }
+  // objects
+  if (!s.hidden.has('objects'))
+    for (const o of doc.objects) {
+      if (s.hidden.has(o.layer)) continue
+      const k = s.kinds.get(o.kind)
+      const r = Math.max(5, objectRadius(o, s.kinds) * v.scale)
+      const [sx, sy] = toScreen(v, o.x, o.y)
+      const sel = (s.selection?.type === 'object' && s.selection.id === o.id) || s.extraSelection.includes(o.id)
+      const tc = teamColor(doc, o.team)
+      const color = doc.look.colors[o.kind] ?? tc ?? k?.color ?? '#adb5bd'
+      const res = o.asset ? s.refs.get(o.asset) : undefined
+      ctx.save()
+      ctx.shadowColor = 'rgba(0,0,0,0.6)'
+      ctx.shadowBlur = 6
+      if (res?.img && res.img.complete && res.img.naturalWidth) {
+        ctx.beginPath()
+        ctx.arc(sx, sy, r, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(0,0,0,0.35)'
+        ctx.fill()
+        ctx.clip()
+        const iw = res.img.naturalWidth
+        const ih = res.img.naturalHeight
+        const k2 = (2 * r) / Math.max(iw, ih)
+        ctx.drawImage(res.img, sx - (iw * k2) / 2, sy - (ih * k2) / 2, iw * k2, ih * k2)
+      } else {
+        kindGlyph(ctx, k?.shape ?? 'sphere', sx, sy, r)
+        ctx.fillStyle = `${color}e6`
+        ctx.fill()
+      }
+      ctx.restore()
+      kindGlyph(ctx, res?.img ? 'sphere' : k?.shape ?? 'sphere', sx, sy, r)
+      ctx.strokeStyle = sel ? '#fff' : tc ?? 'rgba(0,0,0,0.7)'
+      ctx.lineWidth = sel ? 3 : tc ? 2 : 1
+      ctx.stroke()
+      // facing
+      const [hx, hy] = heading(o.rotation)
+      ctx.beginPath()
+      ctx.moveTo(sx, sy)
+      ctx.lineTo(sx + hx * r * 1.25, sy + hy * r * 1.25)
+      ctx.strokeStyle = sel ? '#fff' : 'rgba(255,255,255,0.6)'
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+      if (s.labels || sel) {
+        const label = o.name || k?.title || o.kind
+        ctx.font = '11px ui-sans-serif, system-ui'
+        ctx.textAlign = 'center'
+        ctx.lineWidth = 3
+        ctx.strokeStyle = 'rgba(0,0,0,0.75)'
+        ctx.strokeText(label, sx, sy - r - 5)
+        ctx.fillStyle = '#fff'
+        ctx.fillText(label, sx, sy - r - 5)
+      }
+    }
+  // draft (path/region being drawn)
+  if (s.draft && s.draft.length) {
+    const pts = s.cursor ? [...s.draft, s.cursor] : s.draft
+    poly(ctx, v, pts, s.draftClosed)
+    ctx.strokeStyle = '#ffd43b'
+    ctx.lineWidth = 2
+    ctx.setLineDash([6, 4])
+    ctx.stroke()
+    ctx.setLineDash([])
+    vertices(ctx, v, s.draft, '#ffd43b')
+  }
+  // brush
+  if (s.brush && s.cursor) {
+    const [sx, sy] = toScreen(v, s.cursor[0], s.cursor[1])
+    ctx.beginPath()
+    ctx.arc(sx, sy, s.brush * v.scale, 0, Math.PI * 2)
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+  }
+  // frame
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'
+  ctx.lineWidth = 1
+  ctx.strokeRect(x0, y0, x1 - x0, y1 - y0)
+}

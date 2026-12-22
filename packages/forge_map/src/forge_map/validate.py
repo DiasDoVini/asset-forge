@@ -1,0 +1,182 @@
+"""Map validators: generic checks (bounds, water, overlaps, missing assets, walkable paths) and, for MOBA maps,
+the genre rules (lanes link both bases, towers and inhibitors per lane, one core per team, neutral objectives,
+jungle camps and symmetry)."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+import numpy as np
+
+from forge_core.i18n import tr
+
+from .build import Built
+from .geometry import Grid, path_points, point_in_polygon
+from .kinds import kind
+
+
+@dataclass
+class Check:
+    id: str
+    ok: bool
+    message: str
+    level: str = "error"     # error | warning | info
+
+
+@dataclass
+class Report:
+    checks: list[Check] = field(default_factory=list)
+    stats: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def ok(self) -> bool:
+        return all(c.ok for c in self.checks if c.level == "error")
+
+    def add(self, cid: str, ok: bool, message: str, level: str = "error") -> None:
+        self.checks.append(Check(cid, bool(ok), message, level))
+
+    def summary(self) -> dict[str, Any]:
+        return {"ok": self.ok, "errors": sum(1 for c in self.checks if not c.ok and c.level == "error"),
+                "warnings": sum(1 for c in self.checks if not c.ok and c.level == "warning"),
+                "checks": len(self.checks), **self.stats}
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"ok": self.ok, "checks": [asdict(c) for c in self.checks], "stats": self.stats}
+
+    def to_markdown(self) -> str:
+        lines = [tr("# Map report"), ""]
+        for c in self.checks:
+            mark = "✅" if c.ok else ("❌" if c.level == "error" else "⚠️")
+            lines.append(f"- {mark} **{c.id}** — {c.message}")
+        lines += ["", tr("## Stats"), ""] + [f"- {k}: {v}" for k, v in self.stats.items()]
+        return "\n".join(lines) + "\n"
+
+
+def _on_walkable(b: Built, x: float, y: float) -> bool:
+    for p in b.doc.paths:
+        if p.kind in ("lane", "road", "trail") and len(p.points) >= 2:
+            if b.grid.sample(b.grid.path_distance(p), x, y) <= p.width / 2:
+                return True
+    return False
+
+
+def generic(b: Built, rep: Report) -> None:
+    doc = b.doc
+    W, H = doc.size
+    out = [o.name or o.id for o in doc.objects if not (0 <= o.x <= W and 0 <= o.y <= H)]
+    rep.add("bounds", not out, tr("every object is inside the map") if not out
+            else tr("objects outside the map: {names}", names=", ".join(out[:8])))
+    wet = [o.name or o.id for o in doc.objects if kind(o.kind).category not in ("objective",)
+           and b.grid.sample(b.water, o.x, o.y) > 0.5]
+    rep.add("water", not wet, tr("no structure stands in water") if not wet
+            else tr("objects in water: {names}", names=", ".join(wet[:8])), "warning")
+    blocking = [o for o in doc.objects if kind(o.kind).blocks]
+    overlaps = []
+    for i, a in enumerate(blocking):
+        ra = (a.radius or kind(a.kind).radius) * a.scale
+        for c in blocking[i + 1:]:
+            rc = (c.radius or kind(c.kind).radius) * c.scale
+            if (a.x - c.x) ** 2 + (a.y - c.y) ** 2 < (ra + rc) ** 2 * 0.8:
+                overlaps.append(f"{a.name or a.id} × {c.name or c.id}")
+    rep.add("overlaps", not overlaps, tr("no blocking objects overlap") if not overlaps
+            else tr("overlapping objects: {pairs}", pairs="; ".join(overlaps[:6])), "warning")
+    refs = sorted({r for r in [*(o.asset for o in doc.objects), *(i.asset for s in doc.scatter for i in s.items)] if r})
+    missing = [r for r in refs if b.resolver.resolve(r) is None]
+    rep.add("assets", not missing, tr("{n} asset references resolve", n=len(refs)) if not missing
+            else tr("assets not found: {refs}", refs=", ".join(missing[:8])), "warning")
+    placeholders = sum(1 for o in doc.objects if not o.asset)
+    rep.add("placeholders", placeholders == 0, tr("every object has an asset") if placeholders == 0
+            else tr("{n} objects use placeholder shapes (generate or pick assets)", n=placeholders), "info")
+    blocked = [o.name or o.id for o in blocking if kind(o.kind).category in ("vegetation", "rock", "building")
+               and _on_walkable(b, o.x, o.y)]
+    rep.add("paths_clear", not blocked, tr("lanes, roads and trails are clear") if not blocked
+            else tr("objects block a path: {names}", names=", ".join(blocked[:8])), "warning")
+    rep.stats.update({"objects": len(doc.objects), "scatter_instances": len(b.instances), "paths": len(doc.paths),
+                      "regions": len(doc.regions), "materials": len(doc.materials),
+                      "max_height_m": round(float(b.height_m.max()), 2)})
+
+
+def _team_base(b: Built, team: str | None):
+    return next((r for r in b.doc.regions if r.kind == "base" and r.team == team), None)
+
+
+def _reachable(b: Built, lane) -> bool:
+    """The lane is one connected walkable strip (no gap or water without a ford)."""
+    g: Grid = b.grid
+    d = g.path_distance(lane)
+    strip = d <= lane.width / 2
+    if not strip.any():
+        return False
+    from scipy import ndimage
+
+    walk = strip & (b.water < 0.5)
+    labels, n = ndimage.label(walk)
+    if n == 0:
+        return False
+    pts = path_points(lane)
+    a, z = pts[0], pts[-1]
+    la = labels[min(g.rows - 1, round(a[1] / g.dy)), min(g.cols - 1, round(a[0] / g.dx))]
+    lz = labels[min(g.rows - 1, round(z[1] / g.dy)), min(g.cols - 1, round(z[0] / g.dx))]
+    return la != 0 and la == lz
+
+
+def moba(b: Built, rep: Report) -> None:
+    doc = b.doc
+    lanes = [p for p in doc.paths if p.kind == "lane"]
+    teams = [t.id for t in doc.teams[:2]]
+    rep.add("moba.teams", len(teams) == 2, tr("two teams: {teams}", teams=", ".join(teams)) if len(teams) == 2
+            else tr("a MOBA needs two teams"))
+    rep.add("moba.lanes", len(lanes) >= 1, tr("{n} lanes", n=len(lanes)))
+    for t in teams:
+        cores = [o for o in doc.objects if o.kind == "core" and o.team == t]
+        rep.add(f"moba.core.{t}", len(cores) == 1, tr("team {team}: {n} core(s) (expected 1)", team=t, n=len(cores)))
+        base = _team_base(b, t)
+        rep.add(f"moba.base.{t}", base is not None and all(point_in_polygon(c.x, c.y, base.polygon) for c in cores),
+                tr("team {team}: the core is inside its base", team=t))
+        for lane in lanes:
+            lname = lane.id.removeprefix("path-lane-")
+            towers = [o for o in doc.objects if o.kind == "tower" and o.team == t and o.props.get("lane") == lname]
+            inhibs = [o for o in doc.objects if o.kind == "inhibitor" and o.team == t and o.props.get("lane") == lname]
+            rep.add(f"moba.towers.{t}.{lname}", len(towers) >= 2,
+                    tr("team {team}, lane {lane}: {n} towers", team=t, lane=lname, n=len(towers)))
+            rep.add(f"moba.inhibitor.{t}.{lname}", len(inhibs) == 1,
+                    tr("team {team}, lane {lane}: {n} inhibitor(s)", team=t, lane=lname, n=len(inhibs)))
+    bases = [_team_base(b, t) for t in teams]
+    for lane in lanes:
+        pts = path_points(lane)
+        ends = [pts[0], pts[-1]]
+        links = len(teams) == 2 and all(bases) and (
+            any(point_in_polygon(*e, bases[0].polygon) for e in ends) and any(point_in_polygon(*e, bases[1].polygon)
+                                                                              for e in ends))
+        rep.add(f"moba.link.{lane.id}", links, tr("{lane} links both bases", lane=lane.name or lane.id))
+        rep.add(f"moba.walk.{lane.id}", _reachable(b, lane), tr("{lane} is walkable end to end", lane=lane.name or lane.id))
+    objectives = [o for o in doc.objects if o.kind == "objective"]
+    rep.add("moba.objectives", len(objectives) >= 2, tr("{n} neutral objectives", n=len(objectives)))
+    camps = [o for o in doc.objects if o.kind in ("camp", "buff_camp")]
+    rep.add("moba.camps", len(camps) >= 4 and len(camps) % 2 == 0, tr("{n} jungle camps", n=len(camps)))
+    rep.add("moba.artifacts", any(o.kind == "artifact" for o in doc.objects),
+            tr("{n} artifacts", n=sum(1 for o in doc.objects if o.kind == "artifact")), "warning")
+    # point symmetry: every team-A object has a team-B twin at the mirrored spot
+    W, H = doc.size
+    if len(teams) == 2:
+        err = []
+        for o in doc.objects:
+            if o.team != teams[0]:
+                continue
+            twin = [c for c in doc.objects if c.team == teams[1] and c.kind == o.kind]
+            if twin:
+                err.append(min(np.hypot(W - o.x - c.x, H - o.y - c.y) for c in twin))
+        worst = max(err) if err else 0.0
+        rep.add("moba.symmetry", worst < 1.0, tr("mirror symmetry error: {m} m", m=round(float(worst), 2)), "warning")
+    rep.stats.update({"lanes": len(lanes), "towers": sum(1 for o in doc.objects if o.kind == "tower"),
+                      "inhibitors": sum(1 for o in doc.objects if o.kind == "inhibitor"),
+                      "cores": sum(1 for o in doc.objects if o.kind == "core"), "camps": len(camps),
+                      "objectives": len(objectives)})
+
+
+def validate(b: Built) -> Report:
+    rep = Report()
+    generic(b, rep)
+    if b.doc.template == "moba" or any(o.kind == "core" for o in b.doc.objects):
+        moba(b, rep)
+    return rep

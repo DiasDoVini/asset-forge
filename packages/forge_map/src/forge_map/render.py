@@ -1,0 +1,389 @@
+"""Top-down render of a built map: textured materials, relief shading, water, path edges, scatter and objects
+(placeholder icons or the asset's own picture), glows, labels and optional overlays."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from scipy import ndimage
+
+from .build import Built
+from .doc import MapObject
+from .geometry import path_points, resample, smoothstep
+from .kinds import kind
+from .materials import hex_rgb
+from .terrain import hillshade
+
+SS = 2  # supersampling of the vector overlay (anti-aliasing)
+
+
+@dataclass
+class RenderOptions:
+    size: int = 1536               # longest side in pixels
+    objects: bool = True
+    scatter: bool = True
+    labels: bool = False
+    regions: bool = False          # region outlines (editor overlay)
+    grid: float = 0.0              # grid spacing in meters (0 = none)
+    lighting: bool = True          # look tint/ambient/glows
+    assets: bool = True            # draw asset pictures instead of icons when available
+
+
+def _font(px: int) -> ImageFont.ImageFont:
+    for name in ("DejaVuSans-Bold.ttf", "arialbd.ttf", "Arial Bold.ttf", "segoeuib.ttf"):
+        try:
+            return ImageFont.truetype(name, px)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size=px)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _rgba(c: str | None, a: int = 255, default=(160, 160, 160)) -> tuple[int, int, int, int]:
+    r, g, b = (int(v) for v in hex_rgb(c, default))
+    return (r, g, b, a)
+
+
+def _lerp_rgb(c1: tuple, c2: tuple, t: float) -> tuple:
+    return tuple(int(c1[i] * (1 - t) + c2[i] * t) for i in range(len(c1)))
+
+
+def terrain_image(b: Built, width: int, height: int, lighting: bool = True) -> np.ndarray:
+    """Float RGB (H, W, 3) 0..255 of materials, relief and water."""
+    doc = b.doc
+    W, H = doc.size
+    ppm_x, ppm_y = width / W, height / H
+    out = np.zeros((height, width, 3), np.float32)
+    xs = (np.arange(width) + 0.5) / ppm_x
+    ys = (np.arange(height) + 0.5) / ppm_y
+    if doc.materials:
+        for i, m in enumerate(doc.materials):
+            wi = resample(b.weights[i], height, width)
+            if float(wi.max()) < 1e-3:
+                continue
+            tex = np.asarray(b.texture(m.id), np.float32)
+            th, tw = tex.shape[:2]
+            tx = ((xs / m.tiling) * tw).astype(np.int64) % tw
+            ty = ((ys / m.tiling) * th).astype(np.int64) % th
+            out += tex[ty[:, None], tx[None, :]] * wi[..., None]
+    else:
+        out[:] = (90, 110, 80)
+    hm = resample(b.heights, height, width)
+    look = doc.look
+    hs = hillshade(hm, W / width, H / height, doc.terrain.height_scale, look.sun_azimuth, look.sun_altitude,
+                   exaggeration=1.5)
+    flat = math.sin(math.radians(look.sun_altitude))
+    shade = np.clip(1 + (hs / max(flat, 1e-3) - 1) * look.relief, 0.45, 1.45)
+    cav = ndimage.gaussian_filter(hm, sigma=max(1.0, 3 * ppm_x)) - hm
+    shade *= np.clip(1 - cav * doc.terrain.height_scale * 0.25, 0.7, 1.05)
+    out *= shade[..., None]
+    # path edges: a soft dark rim (curbs, worn borders)
+    for p in doc.paths:
+        if len(p.points) < 2:
+            continue
+        d = resample(b.grid.path_distance(p), height, width)
+        half = p.width / 2
+        if p.kind in ("lane", "road", "trail"):
+            rim = smoothstep(half - 0.9, half - 0.2, d) * smoothstep(half + 1.2, half, d)
+            out *= (1 - rim * 0.28)[..., None]
+    wm = resample(b.water, height, width)
+    if float(wm.max()) > 0.01:
+        wl = doc.terrain.water_level if doc.terrain.water_level is not None else float(np.percentile(hm[wm > 0.5], 90)
+                                                                                         if (wm > 0.5).any() else 0)
+        depth = np.clip((wl + 0.03 - hm) * doc.terrain.height_scale / 2.5, 0, 1)
+        wc = hex_rgb(look.water_color)
+        deep = wc * 0.55
+        water = wc[None, None, :] * (1 - depth[..., None]) + deep[None, None, :] * depth[..., None]
+        ripple = ndimage.gaussian_filter(np.random.default_rng(doc.seed).random((height // 4 + 1, width // 4 + 1)), 1.2)
+        ripple = np.kron(ripple, np.ones((4, 4)))[:height, :width]
+        water *= (0.9 + 0.25 * ripple)[..., None]
+        foam = smoothstep(0.15, 0.45, wm) * smoothstep(0.85, 0.5, wm)
+        a = np.clip(wm * 0.92, 0, 1)
+        out = out * (1 - a[..., None]) + water * a[..., None] + foam[..., None] * 55
+    if lighting:
+        out *= (hex_rgb(look.tint) / 255.0)[None, None, :] * look.ambient
+        if look.vignette > 0:
+            vy = np.linspace(-1, 1, height)[:, None]
+            vx = np.linspace(-1, 1, width)[None, :]
+            v = 1 - look.vignette * smoothstep(0.55, 1.45, np.sqrt(vx * vx + vy * vy))
+            out *= v[..., None]
+    return out
+
+
+class _Overlay:
+    """Vector layer drawn at SS× and downsampled; glows go to a separate additive layer."""
+
+    def __init__(self, b: Built, width: int, height: int):
+        self.b = b
+        self.w, self.h = width, height
+        self.ppm = width / b.doc.size[0] * SS
+        self.img = Image.new("RGBA", (width * SS, height * SS), (0, 0, 0, 0))
+        self.shadow = Image.new("L", (width * SS, height * SS), 0)
+        self.glow = Image.new("RGB", (width, height), (0, 0, 0))
+        self.d = ImageDraw.Draw(self.img)
+        self.ds = ImageDraw.Draw(self.shadow)
+        self.dg = ImageDraw.Draw(self.glow)
+        self._pics: dict[tuple[str, int], Image.Image | None] = {}
+
+    def p(self, x: float, y: float) -> tuple[float, float]:
+        return x * self.ppm, y * self.ppm
+
+    def r(self, meters: float) -> float:
+        return max(1.0, meters * self.ppm)
+
+    # ---- primitives
+    def circle(self, x, y, rad, fill, outline=None, width=1):
+        cx, cy = self.p(x, y)
+        r = self.r(rad)
+        self.d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fill, outline=outline, width=max(1, int(width * SS)))
+
+    def cast(self, x, y, rad, height=1.0, alpha=120):
+        sx, sy = self.p(x + height * 0.35, y + height * 0.35)
+        r = self.r(rad)
+        self.ds.ellipse((sx - r, sy - r * 0.9, sx + r, sy + r * 0.9), fill=alpha)
+
+    def poly(self, x, y, rad, n, rot, fill, outline=None, width=1, jitter=None):
+        cx, cy = self.p(x, y)
+        r = self.r(rad)
+        pts = []
+        for i in range(n):
+            a = math.radians(rot) + i * 2 * math.pi / n
+            rr = r * (jitter[i] if jitter is not None else 1)
+            pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+        self.d.polygon(pts, fill=fill, outline=outline, width=max(1, int(width * SS)))
+
+    def light(self, x, y, rad, color, strength=1.0):
+        cx, cy = x * self.ppm / SS, y * self.ppm / SS
+        r = max(2.0, rad * self.ppm / SS)
+        steps = 10
+        for i in range(steps, 0, -1):
+            t = i / steps
+            k = (1 - t) ** 2 * 0.14 * strength
+            c = tuple(int(min(255, v * k)) for v in color[:3])
+            rr = r * t
+            self.dg.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=tuple(int(a + b) for a, b in zip(c, (0, 0, 0))))
+        # brighter core
+        self.dg.ellipse((cx - r * 0.25, cy - r * 0.25, cx + r * 0.25, cy + r * 0.25),
+                        fill=tuple(int(min(255, v * 0.35 * strength)) for v in color[:3]))
+
+    def picture(self, ref: str, x: float, y: float, rad: float, rot: float) -> bool:
+        a = self.b.resolver.resolve(ref)
+        src = (a.preview or a.image) if a else None
+        if src is None:
+            return False
+        size = max(4, int(self.r(rad) * 2))
+        key = (ref, size)
+        if key not in self._pics:
+            try:
+                im = Image.open(src).convert("RGBA")
+                im.thumbnail((size, size), Image.LANCZOS)
+                self._pics[key] = im
+            except OSError:
+                self._pics[key] = None
+        im = self._pics[key]
+        if im is None:
+            return False
+        if a and not a.is_3d and rot:
+            im = im.rotate(-rot, expand=True, resample=Image.BICUBIC)
+        cx, cy = self.p(x, y)
+        self.img.alpha_composite(im, (int(cx - im.width / 2), int(cy - im.height / 2)))
+        return True
+
+
+def _draw_instance(o: _Overlay, it, rng: np.random.Generator) -> None:
+    k = kind(it.kind)
+    x, y, r = it.x, it.y, it.radius
+    if it.asset and o.picture(it.asset, x, y, r, it.rotation):
+        o.cast(x, y, r * 0.8, k.height * it.scale * 0.3)
+        return
+    icon = k.icon
+    base = _rgba(o.b.doc.look.colors.get(it.kind) or k.color)
+    if icon == "tree":
+        o.cast(x, y, r, k.height * it.scale * 0.35, 110)
+        if it.kind == "dead_tree":
+            cx, cy = o.p(x, y)
+            rr = o.r(r)
+            for i in range(7):
+                a = math.radians(it.rotation + i * 51 + rng.uniform(-12, 12))
+                ln = rr * rng.uniform(0.6, 1.05)
+                o.d.line((cx, cy, cx + ln * math.cos(a), cy + ln * math.sin(a)), fill=(52, 42, 36, 255),
+                         width=max(1, int(rr * 0.13)))
+            o.circle(x, y, r * 0.22, (70, 56, 46, 255))
+            return
+        dark = _lerp_rgb(base, (0, 0, 0, 255), 0.35)
+        o.circle(x, y, r, dark)
+        o.circle(x - r * 0.12, y - r * 0.12, r * 0.8, base)
+        hi = _lerp_rgb(base, (255, 255, 230, 255), 0.22)
+        o.circle(x - r * 0.3, y - r * 0.3, r * 0.42, hi)
+    elif icon == "bush":
+        o.cast(x, y, r, 0.6, 80)
+        for dx, dy, s in ((-0.35, 0.1, 0.65), (0.35, 0.05, 0.6), (0.0, -0.3, 0.7)):
+            o.circle(x + dx * r, y + dy * r, r * s, _lerp_rgb(base, (0, 0, 0, 255), 0.25))
+            o.circle(x + dx * r - r * 0.08, y + dy * r - r * 0.08, r * s * 0.7, base)
+    elif icon == "rock":
+        o.cast(x, y, r, 0.8, 100)
+        jit = rng.uniform(0.75, 1.1, 7)
+        o.poly(x, y, r, 7, it.rotation, _lerp_rgb(base, (0, 0, 0, 255), 0.25), jitter=jit)
+        o.poly(x - r * 0.12, y - r * 0.12, r * 0.75, 7, it.rotation, base, jitter=jit)
+    elif icon == "grave":
+        o.cast(x, y, r, 1.2, 110)
+        cx, cy = o.p(x, y)
+        hw, hh = o.r(r * 0.55), o.r(r)
+        a = math.radians(it.rotation)
+        pts = [(cx + px * math.cos(a) - py * math.sin(a), cy + px * math.sin(a) + py * math.cos(a))
+               for px, py in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
+        o.d.polygon(pts, fill=base, outline=(40, 38, 36, 255), width=max(1, SS))
+    elif icon in ("lamp", "brazier"):
+        o.circle(x, y, max(r, 0.35), (30, 28, 26, 255))
+        col = (255, 196, 110) if icon == "lamp" else (255, 120, 40)
+        o.light(x, y, 7.5 if icon == "lamp" else 6.0, col)
+        o.circle(x, y, max(r * 0.5, 0.2), _rgba("#ffe7a8"))
+    elif icon == "fence":
+        cx, cy = o.p(x, y)
+        ln = o.r(r * 1.6)
+        a = math.radians(it.rotation)
+        o.d.line((cx - ln * math.cos(a), cy - ln * math.sin(a), cx + ln * math.cos(a), cy + ln * math.sin(a)),
+                 fill=(28, 28, 32, 255), width=max(2, int(o.r(0.18))))
+    elif icon == "statue":
+        o.cast(x, y, r, 2.5, 110)
+        o.poly(x, y, r, 4, it.rotation + 45, _lerp_rgb(base, (0, 0, 0, 255), 0.3))
+        o.circle(x, y, r * 0.55, base)
+    elif icon == "crate":
+        o.cast(x, y, r, 0.8, 90)
+        o.poly(x, y, r, 4, it.rotation + 45, base, outline=(60, 40, 20, 255))
+    elif icon == "ruin":
+        o.cast(x, y, r, 2.0, 100)
+        o.poly(x, y, r, 4, it.rotation + 45, None, outline=base, width=max(2, int(o.r(0.5)) // SS + 1))
+        o.poly(x + r * 0.2, y - r * 0.1, r * 0.35, 5, it.rotation, base)
+    else:  # flowers, dots, props
+        o.circle(x, y, max(r * 0.5, 0.25), base)
+
+
+def _team_rgba(b: Built, obj: MapObject, default: str) -> tuple[int, int, int, int]:
+    t = b.doc.team(obj.team)
+    return _rgba(t.color if t else default)
+
+
+def _draw_object(o: _Overlay, b: Built, obj: MapObject, labels: bool, font, use_assets: bool) -> None:
+    k = kind(obj.kind)
+    r = (obj.radius or k.radius) * obj.scale
+    x, y = obj.x, obj.y
+    team = _team_rgba(b, obj, k.color)
+    dark = (24, 22, 28, 255)
+    o.cast(x, y, r, k.height * obj.scale * 0.25, 130)
+    drawn = bool(obj.asset) and use_assets and o.picture(obj.asset, x, y, r * 1.25, obj.rotation)
+    icon = k.icon
+    if drawn:
+        o.circle(x, y, r * 1.25, None, outline=team, width=max(1.0, r * 0.12 * o.ppm / SS))
+    elif icon == "tower":
+        o.circle(x, y, r, dark)
+        o.circle(x, y, r * 0.86, team)
+        o.poly(x, y, r * 0.66, 8, 22.5, (88, 86, 96, 255), outline=dark, width=1)
+        o.poly(x, y, r * 0.34, 4, 45, (200, 198, 210, 255))
+        o.light(x, y, r * 2.2, team, 0.6)
+    elif icon == "inhibitor":
+        o.poly(x, y, r * 1.1, 4, 45, dark)
+        o.poly(x, y, r * 0.9, 4, 45, team)
+        o.poly(x, y, r * 0.45, 4, 45, (240, 236, 255, 255))
+        o.light(x, y, r * 2.5, team, 0.8)
+    elif icon == "core":
+        o.poly(x, y, r * 1.05, 6, 0, dark)
+        o.poly(x, y, r * 0.92, 6, 0, team)
+        o.poly(x, y, r * 0.62, 6, 30, (60, 58, 70, 255))
+        o.poly(x, y, r * 0.36, 4, 45, (255, 250, 255, 255))
+        o.light(x, y, r * 3.0, team, 1.2)
+    elif icon == "spawn":
+        o.circle(x, y, r, (70, 68, 78, 230), outline=team, width=max(2.0, r * 0.1 * o.ppm / SS))
+        o.circle(x, y, r * 0.62, None, outline=team, width=max(1.0, r * 0.04 * o.ppm / SS))
+        o.light(x, y, r * 1.6, team, 0.7)
+    elif icon == "camp":
+        col = team if obj.team else _rgba(k.color)
+        o.circle(x, y, r, (40, 34, 30, 120), outline=_lerp_rgb(col, (0, 0, 0, 255), 0.2), width=1.5)
+        n = max(1, int(obj.props.get("monsters", 3)))
+        for i in range(n):
+            a = math.radians(obj.rotation + i * 360 / n)
+            mr = r * (0.42 if n > 1 else 0.6)
+            o.circle(x + math.cos(a) * r * 0.45 * (n > 1), y + math.sin(a) * r * 0.45 * (n > 1), mr * 0.55, col,
+                     outline=dark, width=1)
+    elif icon == "objective":
+        col = _rgba(obj.props.get("color") or k.color)
+        o.circle(x, y, r, (24, 20, 30, 170), outline=col, width=max(2.0, r * 0.08 * o.ppm / SS))
+        o.poly(x, y, r * 0.55, 5, -90, col, outline=dark, width=1)
+        o.light(x, y, r * 1.8, col, 1.0)
+    elif icon == "artifact":
+        col = _rgba(obj.props.get("color") or k.color)
+        o.poly(x, y, r, 5, -90, dark)
+        o.poly(x, y, r * 0.75, 5, -90, col)
+        o.light(x, y, r * 3.5, col, 0.9)
+    elif icon in ("building", "ruin"):
+        o.poly(x, y, r, 4, obj.rotation + 45, _lerp_rgb(_rgba(k.color), (0, 0, 0, 255), 0.2), outline=dark, width=1)
+        o.poly(x, y, r * 0.7, 4, obj.rotation + 45, _rgba(k.color))
+    else:
+        _draw_instance(o, type("I", (), {"kind": obj.kind, "asset": None, "x": x, "y": y, "radius": r,
+                                         "rotation": obj.rotation, "scale": obj.scale})(), np.random.default_rng(1))
+    if labels and obj.name:
+        cx, cy = o.p(x, y + r + 0.6)
+        # keep the label inside the picture: shift it in from the edges, or put it above when it falls off the bottom
+        x0, y0, x1, y1 = o.d.textbbox((cx, cy), obj.name, font=font, anchor="mt", stroke_width=SS * 2)
+        iw, ih = o.img.size
+        cx += max(0, -x0) - max(0, x1 - iw)
+        if y1 > ih:
+            cy = o.p(x, y - r - 0.6)[1] - (y1 - y0)
+        o.d.text((cx, cy), obj.name, font=font, fill=(245, 242, 235, 255), anchor="mt", stroke_width=SS * 2,
+                 stroke_fill=(15, 12, 18, 255))
+
+
+def render(b: Built, opts: RenderOptions | None = None) -> Image.Image:
+    opts = opts or RenderOptions()
+    doc = b.doc
+    W, H = doc.size
+    scale = opts.size / max(W, H)
+    width, height = max(8, round(W * scale)), max(8, round(H * scale))
+    base = terrain_image(b, width, height, opts.lighting)
+    o = _Overlay(b, width, height)
+    visible = {layer.id for layer in doc.layers if layer.visible}
+    # walls and fences drawn as paths
+    for p in doc.paths:
+        if p.kind in ("wall", "fence") and p.layer in visible and len(p.points) >= 2:
+            pts = [o.p(*q) for q in path_points(p)]
+            col = (58, 54, 52, 255) if p.kind == "wall" else (26, 26, 30, 255)
+            o.d.line(pts, fill=col, width=max(2, int(o.r(p.width if p.kind == "wall" else 0.25))), joint="curve")
+            if p.kind == "wall":
+                o.ds.line([(x + o.r(0.6), y + o.r(0.6)) for x, y in pts], fill=120, width=max(2, int(o.r(p.width))))
+    if opts.scatter and "scatter" in visible:
+        rng = np.random.default_rng(doc.seed)
+        for it in b.instances:
+            _draw_instance(o, it, rng)
+    font = _font(max(10, int(height / 70)) * SS)
+    if opts.objects:
+        order = sorted((ob for ob in doc.objects if ob.layer in visible or ob.layer not in {la.id for la in doc.layers}),
+                       key=lambda ob: kind(ob.kind).radius)
+        for ob in order:
+            _draw_object(o, b, ob, opts.labels, font, opts.assets)
+    if opts.regions and "regions" in visible:
+        for r in doc.regions:
+            if len(r.polygon) >= 3:
+                team = doc.team(r.team)
+                col = _rgba(team.color if team else "#ffffff", 200)
+                o.d.line([o.p(*q) for q in [*r.polygon, r.polygon[0]]], fill=col, width=SS * 2)
+    if opts.grid > 0:
+        step = opts.grid
+        for gx in np.arange(step, W, step):
+            o.d.line((*o.p(gx, 0), *o.p(gx, H)), fill=(255, 255, 255, 40), width=1)
+        for gy in np.arange(step, H, step):
+            o.d.line((*o.p(0, gy), *o.p(W, gy)), fill=(255, 255, 255, 40), width=1)
+    # compose: terrain × shadow, + vector layer, + glow (screen)
+    sh = o.shadow.filter(ImageFilter.GaussianBlur(SS * 2.5)).resize((width, height), Image.LANCZOS)
+    img = base * (1 - np.asarray(sh, np.float32)[..., None] / 255 * 0.55)
+    over = o.img.resize((width, height), Image.LANCZOS)
+    ov = np.asarray(over, np.float32)
+    a = ov[..., 3:4] / 255
+    img = img * (1 - a) + ov[..., :3] * a
+    if opts.lighting:
+        glow = np.asarray(o.glow.filter(ImageFilter.GaussianBlur(3)), np.float32) * doc.look.glow
+        img = 255 - (255 - np.clip(img, 0, 255)) * (255 - np.clip(glow, 0, 255)) / 255
+    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")

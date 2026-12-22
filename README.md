@@ -14,6 +14,8 @@ pixel art and sprite animation), **3D**, **audio**, **VFX** and **video**, with 
 - **2D:** text/image → 2D, editing, upscaling, background removal, sprite sheets, tiles, seamless textures, normal maps, atlases.
 - **Sprite editor** with layers, frames, palettes, tilemaps, selections and effects; opens `.aseprite`, `.pxo`, PSD and KRA.
 - **Pixel Studio:** deterministic pixel art (no AI) with a locked canvas, pivot and palette, plus acceptance validators.
+- **Maps:** a top-down map generator and editor (terrain, paths, regions, rule-based scatter, fill from a prompt) that
+  exports to Godot, Unity, Unreal and Tiled. See [docs/maps.md](docs/maps.md).
 - **3D:** text/image → 3D (Hunyuan3D 2.1, TRELLIS.2), mesh editing, UVs, PBR textures, rigging and animatable characters.
 - **Audio:** sound effects, music, retro sounds (sfxr), editing and mixing.
 - **VFX:** portable GLSL shaders and particle systems, exported to Godot, Unity and XNA/tModLoader.
@@ -87,6 +89,7 @@ packages/forge_audio   sound effects, music, retro sounds, editing and mixing
 packages/forge_vfx     portable shaders and particle systems, with engine export
 packages/forge_video   text/image → video, extending, regenerating and editing
 packages/forge_pixel   Pixel Studio: deterministic pixel art with validators
+packages/forge_map     Maps: top-down map generator/editor and engine exporters
 web/                   UI (Vite, React, shadcn/ui); one module per modality in web/src/modalities
 comfy/                 dedicated ComfyUI instances, model lists and custom nodes
 scripts/               launchers, desktop shortcut and model downloads

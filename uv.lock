@@ -9,6 +9,7 @@ members = [
     "forge-3d",
     "forge-audio",
     "forge-core",
+    "forge-map",
     "forge-pixel",
     "forge-vfx",
     "forge-video",
@@ -72,6 +73,7 @@ dependencies = [
     { name = "forge-3d" },
     { name = "forge-audio" },
     { name = "forge-core" },
+    { name = "forge-map" },
     { name = "forge-pixel" },
     { name = "forge-vfx" },
     { name = "forge-video" },
@@ -89,6 +91,7 @@ requires-dist = [
     { name = "forge-3d", editable = "packages/forge_3d" },
     { name = "forge-audio", editable = "packages/forge_audio" },
     { name = "forge-core", editable = "packages/forge_core" },
+    { name = "forge-map", editable = "packages/forge_map" },
     { name = "forge-pixel", editable = "packages/forge_pixel" },
     { name = "forge-vfx", editable = "packages/forge_vfx" },
     { name = "forge-video", editable = "packages/forge_video" },
@@ -356,6 +359,29 @@ requires-dist = [
     { name = "typer", specifier = ">=0.12" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
     { name = "websockets", specifier = ">=13" },
+]
+
+[[package]]
+name = "forge-map"
+version = "0.1.0"
+source = { editable = "packages/forge_map" }
+dependencies = [
+    { name = "forge-2d" },
+    { name = "forge-core" },
+    { name = "numpy" },
+    { name = "pillow" },
+    { name = "scipy" },
+    { name = "trimesh" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "forge-2d", editable = "packages/forge_2d" },
+    { name = "forge-core", editable = "packages/forge_core" },
+    { name = "numpy", specifier = ">=2.0" },
+    { name = "pillow", specifier = ">=10" },
+    { name = "scipy", specifier = ">=1.11" },
+    { name = "trimesh", specifier = ">=4.5" },
 ]
 
 [[package]]

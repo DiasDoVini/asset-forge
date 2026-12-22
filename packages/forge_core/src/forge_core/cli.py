@@ -806,3 +806,108 @@ def soul_import_captions(sid: str, file: Path, category: list[str] = typer.Optio
 
     n = import_captions(_soul(sid), json.loads(file.read_text(encoding="utf-8")), category or None, overwrite)
     typer.echo(tr("{n} captioned entries", n=n))
+
+
+# ---------------------------------------------------------------- maps
+map_app = typer.Typer(help="Game maps: generate, fill, validate and export to Godot, Unity and Unreal",
+                      no_args_is_help=True)
+app.add_typer(map_app, name="map")
+
+ENGINES = {"godot": "map.godot", "unity": "map.unity", "unreal": "map.unreal", "tiled": "map.tiled",
+           "topdown": "map.topdown"}
+
+
+@map_app.command("templates")
+def map_templates(as_json: bool = JsonOpt) -> None:
+    """Lists the map templates and themes."""
+    from forge_map import templates, themes
+
+    data = {"templates": [t.describe() for t in templates.TEMPLATES.values()],
+            "themes": [t.describe() for t in themes.THEMES.values()]}
+    human = "\n".join([*(f"{t['id']:14} {t['title']} — {t['description']}" for t in data["templates"]), "",
+                       *(f"{t['id']:18} {t['title']}" for t in data["themes"])])
+    _out(data, as_json, human)
+
+
+@map_app.command("new")
+def map_new(template: str = typer.Argument("moba", help="moba, island, highlands, river_valley, town, arena, blank"),
+            theme: str = typer.Option("verdant_fantasy", "--theme", "-t"),
+            size: Optional[float] = typer.Option(None, help="side in meters"), seed: int = 1, lanes: int = 3,
+            density: float = 1.0, prompt: str = typer.Option("", help="fill from a prompt after the layout"),
+            name: Optional[str] = None, folder: Optional[str] = typer.Option(None, "--folder", "-f"),
+            project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
+    """Generates a map (pipeline map.generate) and saves it as a new asset."""
+    params: dict[str, Any] = {"template": template, "theme": theme, "seed": seed, "lanes": lanes,
+                              "density": density, "prompt": prompt, "name": name or ""}
+    if size:
+        params["size"] = size
+    _run_and_report(_project(project), "map.generate", params, None, name, [], as_json, folder=folder)
+
+
+@map_app.command("fill")
+def map_fill(ref: str, prompt: str, replace: bool = False, use_llm: bool = False,
+             project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
+    """Adds scatter rules and lighting to a map from a prompt (new version of the map)."""
+    _run_and_report(_project(project), "map.fill", {"input_asset": ref, "prompt": prompt, "replace": replace,
+                                                    "use_llm": use_llm}, None, None, [], as_json)
+
+
+@map_app.command("validate")
+def map_validate(ref: str, project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
+    """Runs the map validators (generic + genre rules) and prints the report."""
+    import forge_map.doc as mdoc
+    from forge_map.assets import AssetResolver
+    from forge_map.build import build
+    from forge_map.validate import validate
+
+    p = _project(project)
+    av = p.store.get(ref)
+    f = next((f for f in av.files if f.path == "map.json"), None)
+    if f is None:
+        _fail(tr("asset has no map.json"), as_json)
+    d = mdoc.parse(p.store.file_path(av, f).read_text(encoding="utf-8"))
+    rep = validate(build(d, AssetResolver(p, p.store.version_dir(av.slug, av.version))))
+    _out(rep.to_dict(), as_json, rep.to_markdown())
+    if not rep.ok:
+        raise typer.Exit(1)
+
+
+@map_app.command("export")
+def map_export(ref: str, engine: list[str] = typer.Option(["all"], "--engine", "-e",
+                                                          help="godot, unity, unreal, tiled, topdown or all"),
+               out: Path = typer.Option(Path("."), "--out", "-o", help="output folder"),
+               no_scatter: bool = typer.Option(False, help="do not place the scatter instances"),
+               project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
+    """Exports a map to game engines (one folder per engine)."""
+    from .export import run_export
+    from .runner import PipelineError
+
+    p = _project(project)
+    names = list(ENGINES) if "all" in engine else engine
+    result: dict[str, list[str]] = {}
+    for n in names:
+        if n not in ENGINES:
+            _fail(tr("unknown engine: {engine}", engine=n), as_json)
+        params: dict[str, Any] = {"include_scatter": False} if no_scatter and n in ("godot", "unity", "unreal") else {}
+        try:
+            files = run_export(p, ref, ENGINES[n], params, out)
+        except (PipelineError, KeyError, FileNotFoundError, ValueError) as e:
+            _fail(str(e).strip("'\""), as_json)
+        result[n] = [str(f.resolve()) for f in files]
+        if not as_json:
+            typer.echo(tr("{engine}: {count} files", engine=n, count=len(files)))
+    _out(result, as_json, str(Path(out).resolve()))
+
+
+@map_app.command("render")
+def map_render(file: Path = typer.Argument(..., help="map document (map.json)"),
+               out: Path = typer.Option(Path("map.png"), "--out", "-o"), size: int = 2048,
+               labels: bool = False, as_json: bool = JsonOpt) -> None:
+    """Renders a map document file to a top-down PNG (no project needed)."""
+    import forge_map.doc as mdoc
+    from forge_map.build import build
+    from forge_map.render import RenderOptions, render
+
+    d = mdoc.parse(file.read_text(encoding="utf-8"))
+    render(build(d), RenderOptions(size=size, labels=labels)).save(out)
+    _out({"file": str(out.resolve())}, as_json, str(out.resolve()))

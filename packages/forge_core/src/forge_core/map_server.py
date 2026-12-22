@@ -1,0 +1,249 @@
+"""HTTP routes of the map editor (forge_map package, imported on demand).
+
+The editor keeps the map document in the browser and asks the server to evaluate it (terrain, materials, scatter,
+render, validators) without saving; saving runs the map.build pipeline through the jobs API like any pipeline.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel, Field, ValidationError
+
+from .i18n import tr
+
+
+def _map():
+    try:
+        import forge_map  # noqa: F401
+    except ImportError:
+        raise HTTPException(503, tr("forge_map package not installed")) from None
+    import forge_map.doc as doc
+
+    return doc
+
+
+class TemplateBody(BaseModel):
+    template: str = "moba"
+    theme: str = "verdant_fantasy"
+    size: float | None = Field(None, ge=16, le=4096)
+    seed: int = 1
+    lanes: int = Field(3, ge=1, le=3)
+    density: float = Field(1.0, ge=0, le=4)
+    resolution: int | None = Field(None, ge=65, le=2049)
+    use_palette: bool = True
+
+
+class EvalBody(BaseModel):
+    doc: dict[str, Any]
+    size: int = Field(1024, ge=128, le=4096, description="side of the rendered image")
+    objects: bool = False          # the editor draws objects itself; base render = terrain + scatter
+    scatter: bool = True
+    labels: bool = False
+    validate_map: bool = True
+
+
+class FillBody(BaseModel):
+    doc: dict[str, Any]
+    prompt: str
+    use_llm: bool = False
+    replace: bool = False
+
+
+class AssetPlanBody(BaseModel):
+    doc: dict[str, Any]
+    target: Literal["auto", "2d", "3d"] = "auto"
+    kinds: list[str] | None = None
+
+
+class ResolveBody(BaseModel):
+    refs: list[str]
+
+
+def _parse(doc_mod, data: dict[str, Any]):
+    try:
+        return doc_mod.parse(data)
+    except ValidationError as e:
+        raise HTTPException(422, tr("invalid map document: {error}", error=str(e)[:800])) from None
+
+
+def _png_data_url(img) -> str:
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=False)
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _file_url(path: Path | None, projects_root: Path) -> str | None:
+    """/files/<project>/<relative path> for a file inside a project folder."""
+    if path is None:
+        return None
+    try:
+        rel = Path(path).resolve().relative_to(projects_root.resolve())
+    except ValueError:
+        return None
+    return "/files/" + rel.as_posix()
+
+
+def build_router(projects) -> APIRouter:
+    r = APIRouter()
+
+    def project_or_404(slug: str):
+        try:
+            return projects.resolve(slug)
+        except (KeyError, FileNotFoundError, ValueError):
+            raise HTTPException(404, tr("project not found: {slug}", slug=slug)) from None
+
+    @r.get("/api/map/catalog")
+    async def map_catalog() -> dict[str, Any]:
+        _map()
+        from forge_map import fill, kinds, materials, templates, themes
+
+        # titles and descriptions are data of forge_map; their translations live in its locales/pt-BR.json
+        def loc(d: dict[str, Any]) -> dict[str, Any]:
+            return {**d, **{k: tr(d[k]) for k in ("title", "description") if d.get(k)}}
+
+        return {"templates": [loc(t.describe()) for t in templates.TEMPLATES.values()],
+                "themes": [loc(t.describe()) for t in themes.THEMES.values()],
+                "kinds": [loc(k.to_dict()) for k in kinds.KINDS.values()],
+                "materials": [{"id": p.id, "title": tr(p.title), "color": p.color, "color2": p.color2}
+                              for p in materials.PRESETS.values()],
+                "fill_presets": [{"id": p.id, "title": tr(p.title), "keywords": list(p.keywords[:4])}
+                                 for p in fill.PRESETS.values()]}
+
+    @r.get("/api/map/material/{preset}.png")
+    async def material_swatch(preset: str, color: str | None = None, color2: str | None = None,
+                              size: int = 128) -> Response:
+        doc_mod = _map()
+        from forge_map import materials
+
+        if preset not in materials.PRESETS:
+            raise HTTPException(404, tr("unknown material preset: {preset}", preset=preset))
+        m = doc_mod.Material(id="swatch", preset=preset, color=color, color2=color2)
+        img = await asyncio.to_thread(materials.procedural_texture, m, max(32, min(512, size)), 0)
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        return Response(buf.getvalue(), media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+
+    @r.post("/api/projects/{slug}/map/template")
+    async def map_template(slug: str, body: TemplateBody) -> dict[str, Any]:
+        """A new map document from a template (not saved)."""
+        _map()
+        from forge_map.pipelines import tint_to_palette
+        from forge_map.templates import TEMPLATES, TemplateParams, generate
+
+        p = project_or_404(slug)
+        if body.template not in TEMPLATES:
+            raise HTTPException(404, tr("unknown map template: {template}", template=body.template))
+        t = TEMPLATES[body.template]
+
+        def make():
+            d = generate(body.template, TemplateParams(size=body.size or t.default_size, seed=body.seed,
+                                                       theme=body.theme, lanes=body.lanes,
+                                                       resolution=body.resolution, density=body.density))
+            style = p.style_for("map")
+            if body.use_palette and style.get("palette"):
+                tint_to_palette(d, style["palette"])
+            return d
+
+        d = await asyncio.to_thread(make)
+        return {"doc": d.model_dump(mode="json")}
+
+    @r.post("/api/projects/{slug}/map/evaluate")
+    async def map_evaluate(slug: str, body: EvalBody) -> dict[str, Any]:
+        """Evaluates a document without saving: base render, scatter and validation."""
+        doc_mod = _map()
+        from forge_map.assets import AssetResolver
+        from forge_map.build import build
+        from forge_map.render import RenderOptions, render
+        from forge_map.validate import validate
+
+        p = project_or_404(slug)
+        d = _parse(doc_mod, body.doc)
+
+        def run() -> dict[str, Any]:
+            b = build(d, AssetResolver(p), with_scatter=body.scatter)
+            img = render(b, RenderOptions(size=body.size, objects=body.objects, scatter=body.scatter,
+                                          labels=body.labels))
+            out: dict[str, Any] = {"image": _png_data_url(img), "width": img.width, "height": img.height,
+                                   "scatter": [i.to_dict() for i in b.instances],
+                                   "height_range_m": round(float(b.height_m.max()), 3)}
+            if body.validate_map:
+                out["report"] = validate(b).to_dict()
+            return out
+
+        return await asyncio.to_thread(run)
+
+    @r.post("/api/projects/{slug}/map/heights.png")
+    async def map_heights(slug: str, body: EvalBody) -> Response:
+        """16-bit grayscale heights of a document (the 3D preview of the editor)."""
+        doc_mod = _map()
+        from forge_map.build import build
+        from forge_map.engines.common import height16, png16
+
+        project_or_404(slug)
+        d = _parse(doc_mod, body.doc)
+
+        def run() -> bytes:
+            b = build(d, None, with_scatter=False)
+            rows, cols = b.grid.shape
+            h16, _ = height16(b, rows, cols)
+            buf = io.BytesIO()
+            png16(h16).save(buf, "PNG")
+            return buf.getvalue()
+
+        return Response(await asyncio.to_thread(run), media_type="image/png")
+
+    @r.post("/api/projects/{slug}/map/fill-plan")
+    async def map_fill_plan(slug: str, body: FillBody) -> dict[str, Any]:
+        """Parses a fill prompt and returns the plan and the document with it applied (not saved)."""
+        doc_mod = _map()
+        from forge_map import fill
+
+        project_or_404(slug)
+        d = _parse(doc_mod, body.doc)
+
+        def run() -> dict[str, Any]:
+            fp = fill.plan(body.prompt, d, body.use_llm)
+            return {"plan": fp.to_dict(), "doc": fill.apply(d, fp, body.replace).model_dump(mode="json")}
+
+        return await asyncio.to_thread(run)
+
+    @r.post("/api/projects/{slug}/map/asset-plan")
+    async def map_asset_plan(slug: str, body: AssetPlanBody) -> dict[str, Any]:
+        """Generation jobs for the object kinds that still have no asset, in the project style (and Souls)."""
+        doc_mod = _map()
+        from forge_map import asset_plan
+
+        p = project_or_404(slug)
+        d = _parse(doc_mod, body.doc)
+        souls = bool(getattr(p.config, "souls", None))
+        return {"souls": souls, "needed": dict(asset_plan.needed(d)),
+                "jobs": asset_plan.plan(d, souls=souls, target=body.target, kinds=body.kinds)}
+
+    @r.post("/api/projects/{slug}/map/resolve")
+    async def map_resolve(slug: str, body: ResolveBody) -> dict[str, Any]:
+        """Information about asset references (this or other projects: 'other-project:slug@v003')."""
+        _map()
+        from forge_map.assets import AssetResolver
+
+        p = project_or_404(slug)
+        res = AssetResolver(p)
+        root = p.root.parent
+        out: dict[str, Any] = {}
+        for ref in body.refs[:500]:
+            a = res.resolve(ref)
+            if a is None:
+                out[ref] = None
+                continue
+            out[ref] = {"project": a.project, "slug": a.slug, "version": a.version, "modality": a.modality,
+                        "kind": a.kind, "name": a.name, "is_3d": a.is_3d,
+                        "preview_url": _file_url(a.preview or a.image, root),
+                        "image_url": _file_url(a.image, root), "mesh_url": _file_url(a.mesh, root)}
+        return out
+
+    return r

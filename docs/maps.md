@@ -1,0 +1,201 @@
+# Maps (`forge_map`)
+
+The map modality generates and edits top-down game maps and exports them to Godot 4, Unity, Unreal Engine 5 and
+Tiled. A map is one JSON document (`map.json`, format `asset-forge-map/1`). It holds terrain, materials, paths,
+regions, objects and scatter rules. Everything else, including the render, heightmap, terrain mesh, scatter instances
+and engine packages, is rebuilt from that document, so a map stays editable after it is created.
+
+## Quick start
+
+- **Web UI:** in a project, click **New map**. Pick a layout (template), a theme, the size, the lane count and the
+  density, and optionally a fill prompt. Click **Generate**, edit, then **Create map**. The asset page shows the
+  top-down view, the 3D terrain and the validators. The **Edit map** tab opens the editor; the expand button opens it
+  full page.
+- **CLI:**
+
+  ```bash
+  forge map templates
+  forge map new my-project --template moba --theme gothic_victorian --size 160 --lanes 3 --name arena
+  forge map fill my-project arena "graves near the river, gas lamps along the lanes, fog"
+  forge map validate my-project arena
+  forge map export my-project arena --engine all --out ./exports/arena
+  forge map render map.json -o map.png
+  ```
+
+- **Agents (MCP):**
+  - `map_catalog` lists templates, themes, kinds, material presets and fill presets.
+  - `run_pipeline` with `map.generate`, `map.build`, `map.fill`, `map.link` or `map.textures`.
+  - `map_get` returns the document, the validation report and the preview.
+  - `map_asset_plan` lists the generation jobs for the assets the map is missing.
+  - `export_asset` with `map.godot`, `map.unity`, `map.unreal`, `map.tiled` or `map.topdown`.
+
+## Pipelines
+
+| id | what it does |
+| --- | --- |
+| `map.generate` | Template + theme + parameters (+ optional fill prompt) → new map. Uses the project palette to tint the theme. |
+| `map.build` | Builds a map from a document (`doc`), or rebuilds the input map. The editor saves through this. |
+| `map.fill` | Adds scatter rules and lighting from a prompt (English or Portuguese; optional rewrite with the local LLM). |
+| `map.link` | Sets assets per kind (`tower`, or `tower:team_a` for one team). |
+| `map.textures` | Generates a seamless texture per material with `2d.seamless` (GPU), so engine exports use real textures. |
+
+Each version stores:
+
+- `map.json`, the primary file
+- `topdown.png`, the preview
+- `base.png`, the render without objects
+- `heightmap.png`, a 16-bit heightmap
+- `terrain.glb`, the terrain mesh with its albedo
+- `scatter.json`, the scatter instances
+- `report.json` and `report.md`, the validators
+- `textures/` for generated textures
+
+## The editor
+
+The editor is a canvas, a tool bar and side panels. It has these tools:
+
+| Tool | Key | What it does |
+| --- | --- | --- |
+| Select/move | V | Click an item to select it. Drag to move objects, path or region points, or whole shapes. |
+| Object | O | Places objects. They face the map center by default. |
+| Path | P | Draws a lane, road, trail, river, stream, wall or fence. |
+| Region | G | Draws a base, jungle, water, forest, brush, exclusion or other region. |
+| Sculpt | S | Raises, lowers, flattens or smooths the terrain. |
+| Paint | B | Paints a material. |
+| Pan | H | Moves the view. The middle button and Space also pan. |
+
+Editing:
+
+- **Symmetry:** none, point (MOBA), mirror left/right, mirror top/bottom, or diagonal. New items, moves and strokes are
+  mirrored. A mirrored object gets the other team. Hold Alt while dragging to move one side only.
+- **Keys:** Undo/redo with Ctrl+Z and Ctrl+Shift+Z or Ctrl+Y. Rotate with R and Shift+R. Delete with Del. Leave a
+  draft with Esc.
+- **Live preview:** the server renders the map again about half a second after each change. The validators badge
+  shows errors at once.
+
+Side panels:
+
+- **Properties:** the selected item, or the map settings when nothing is selected. Map settings cover the terrain
+  generator, relief and water, materials with swatches, lighting and teams.
+- **Fill:** fill from a prompt, plus the scatter rules. Each rule has a density, spacing, regions to use or avoid,
+  path distance, slope and items.
+- **Assets:** sets one asset for every object of a kind, from this project or any other. Another project's asset is
+  referenced as `project:slug`. It also generates the assets the map is still missing, in the project style.
+- **Report:** the validators.
+- **Layers:** show/hide and lock layers.
+
+## Assets in a map
+
+An object or scatter item has a `kind`, such as tower, tree or lamp. It can also have an `asset` reference: `slug`,
+`slug@v002`, or `other-project:slug`. 3D models become model instances in the engines, and images become
+sprites/billboards. Without an asset, exports use a placeholder shape sized from the kind (box, cylinder, cone or
+sphere), so the map can be play-tested before any art exists.
+
+**Generating missing assets** (`map_asset_plan`, the Assets panel) follows the flow that gave the best results in
+earlier concept work:
+
+- **Style first.** With a project style, prompts are written as `raw_prompt`: the style at the start, then the
+  subject, the parts with concrete materials and colors, props with explicit counts, the camera and the light. The
+  automatic style suffix diluted the look, so it is not used.
+- **One master, then edits.** Team A's asset is the master. Team B's version is a `2d.edit` of the master that changes
+  only the team accent color and keeps everything else identical. This makes both teams' towers match.
+- **Explicit wording** avoids common failures: "a single …, exactly one object" and sizes for small props.
+- **Creator Soul.** When the project has a soul attached, props are generated with `2d.soul` instead.
+- **Target:** auto (3D structures, 2D props), 2D top-down sprites, or 3D models (`3d.text_to_3d`).
+
+## Engine exports
+
+Every export is a folder with a README describing the import steps.
+
+**Godot 4 (`map.godot`)**
+- `<name>.tscn` contains the terrain mesh (glTF), the water plane, lights, and one node per object and scatter instance.
+  Each instance is either the asset's glTF or a placeholder mesh.
+- Also included: `heightmap.r16` plus `map_info.json` for Terrain3D, the splat maps and `placements.json`.
+- Copy the folder into the project and open the scene.
+- Coordinates: X = x, Y = height, Z = y. Yaw = −rotation.
+
+**Unity (`map.unity`)**
+- `heightmap.raw` is 16-bit little-endian at 2^n+1 resolution. It comes with splat control maps, `<name>.mapdata.json`
+  (placements) and an editor script under `Editor/`.
+- To import, copy the folder under `Assets/` and run **Tools → Asset Forge → Import <name>**. The script creates a
+  Terrain with layers and instantiates the prefabs and models.
+- glTF models need glTFast or UnityGLTF.
+- Coordinates: Z = height − y. Yaw offset is 180° for glTFast.
+
+**Unreal Engine 5 (`map.unreal`)**
+- The package holds:
+  - a 16-bit PNG heightmap at an Unreal-recommended size, with 8-bit weightmaps per material (`weightmaps/`)
+  - `<name>.mapdata.json` with the placements
+  - `import_map.py`, an editor Python script that spawns actors and placeholders
+  - `map_info.json`, whose `landscape` block gives the exact landscape scale and location
+- Units are centimeters. Z scale = range in cm / 512.
+
+**Tiled (`map.tiled`)** is a `.tmj` file with an image layer (the render) and object layers for regions, paths, scatter
+and objects, with their properties.
+
+**Top-down picture (`map.topdown`)** renders a large PNG, with or without labels and objects.
+
+The Godot scene was checked for structure. The Unity script was compiled with Unity's C# compiler against the Unity
+6 editor assemblies. The Unreal script passes Python compilation. Engine round trips are not part of the automated
+tests.
+
+## Validators
+
+Generic checks:
+
+- every object is inside the map
+- no structure stands in water
+- blocking objects do not overlap
+- asset references resolve; objects without an asset are listed
+- lanes, roads and trails are clear of blocking objects
+
+Genre checks for MOBA maps:
+
+- two teams, each with one core inside its base
+- per team and lane, at least two towers and one inhibitor
+- every lane links both bases and is walkable end to end
+- neutral objectives, an even number of jungle camps, and artifacts
+- the layout is point-symmetric (a warning when it is not)
+
+The report is saved with each version and shown in the UI and to agents.
+
+## Research: what other tools do and what was adopted
+
+Sources surveyed:
+
+- the AI map generators Summer Engine, SpriteFlow, StarryAI, GameLab Studio and Flixier
+- the editors Tiled, LDtk, Dungeondraft and Inkarnate
+- procedural tools: Wave Function Collapse, World Machine/Gaea, Houdini and the Unreal PCG framework
+- the Unreal, Unity and Godot (TSCN, Terrain3D) import documentation
+
+Most AI generators output a single image with no structure, which a game cannot use. The editors keep structure:
+layers, typed objects, auto-tiling and paths. The procedural tools add rule-based scatter and heightmaps.
+
+Adopted in v1:
+
+- One layered, editable map document: terrain, materials, paths, regions, objects, scatter, layers and teams (Tiled, LDtk).
+- Templates with parameter sliders: 7 layouts × 4 themes, plus size, seed, lanes and density (SpriteFlow).
+- Prompt → fill: scatter rules, materials and lighting from a short prompt, in English or Portuguese, with an optional
+  local-LLM rewrite (Summer Engine, SpriteFlow).
+- Typed object placement with properties and teams (Tiled, LDtk entities).
+- Heightmap terrain with generators, erosion and sculpting, exported as 16-bit heightmaps (World Machine/Gaea, engines).
+- Rule-based Poisson scatter with density, spacing, region include/exclude, path distance, slope and height filters
+  (Houdini, PCG).
+- Path tool for lanes, roads, rivers, walls and fences. Paths flatten or carve the terrain and paint their material
+  (GameLab, Dungeondraft).
+- Splat/weight maps per material, painted or rule-based (Unity, Unreal, Gaea).
+- Seamless material textures generated in the project style (`map.textures`).
+- Versions, seeds and symmetric editing for competitive maps.
+- Exporters for Godot, Unity and Unreal, plus Tiled interop.
+- Validators, including the genre rules for MOBA maps.
+
+Deferred (candidates for later):
+
+- tile maps with Wang/corner auto-tiling and LDtk-style auto-layer rules
+- painted collision/navigation layers
+- region inpainting of the rendered map image with ComfyUI
+- isometric and side-view modes
+- WFC dungeon/module generation
+- node-graph terrain
+- level growth in chained segments
+- LDtk JSON export

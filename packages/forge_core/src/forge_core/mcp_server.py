@@ -53,7 +53,12 @@ mcp = MCPServer(
         "to the agent and only the user can change this mode. Creator Souls (list_souls, soul_search, attach_soul) "
         "bring the style and references of a collection: with a Soul attached, prefer 2d.soul to generate in its "
         "style. Exact pixel art (locked canvas/pivot/palette): pixel_config → write a pixel map → run_pipeline "
-        "pixel.map (or pixel.fit to fit an image) → read extra.validation / pixel_validate until it passes."
+        "pixel.map (or pixel.fit to fit an image) → read extra.validation / pixel_validate until it passes. "
+        "Game maps (top-down, terrain + paths + regions + objects + rule-based scatter): map_catalog → run_pipeline "
+        "map.generate (template + theme, optional fill prompt) → map_get to read/edit the document → run_pipeline "
+        "map.build with doc (or map.fill with a prompt, map.link to use assets, also from other projects as "
+        "'other-project:slug') → map_asset_plan to generate the missing props in the project style → export_asset "
+        "with map.godot, map.unity, map.unreal or map.tiled."
     ),
 )
 
@@ -504,6 +509,55 @@ def pixel_validate(project: str, asset: str, spec: str | None = None, references
         return validate_autotile_asset(p, asset).to_markdown()
     rep = validate_asset(p, asset, spec, references, material=material, tags=tags)
     return rep.to_markdown()
+
+
+@mcp.tool()
+def map_catalog() -> dict[str, Any]:
+    """Map templates (moba, island, highlands, river_valley, town, arena, blank), themes (materials, lighting,
+    scatter, names, asset prompts), object kinds, material presets and fill presets, plus the document format.
+    Use before run_pipeline map.generate / map.build."""
+    from forge_map import fill, kinds, materials, templates, themes
+
+    return {"templates": [t.describe() for t in templates.TEMPLATES.values()],
+            "themes": [t.describe() for t in themes.THEMES.values()],
+            "kinds": [k.to_dict() for k in kinds.KINDS.values()],
+            "materials": sorted(materials.PRESETS),
+            "fill_presets": {p.id: list(p.keywords[:5]) for p in fill.PRESETS.values()},
+            "document": {"format": "asset-forge-map/1", "units": "meters; origin top-left, x right, y down",
+                         "rotation": "degrees clockwise seen from above",
+                         "sections": ["terrain", "materials", "paint", "paths", "regions", "objects", "scatter",
+                                      "layers", "teams", "look"],
+                         "edit": "map_get -> change the JSON -> run_pipeline map.build {input_asset, doc}"}}
+
+
+@mcp.tool()
+def map_get(project: str, ref: str, include_image: bool = True) -> list[Any]:
+    """The editable document (asset-forge-map/1) of a map asset, its validation report and the top-down render."""
+    p = _projects().resolve(project)
+    av = p.store.get(ref)
+    files = {f.path: p.store.file_path(av, f) for f in av.files}
+    out: list[Any] = []
+    if "map.json" in files:
+        out.append(files["map.json"].read_text(encoding="utf-8"))
+    if "report.md" in files:
+        out.append(files["report.md"].read_text(encoding="utf-8"))
+    return out + _with_preview(p, av, include_image)[1:]
+
+
+@mcp.tool()
+def map_asset_plan(project: str, ref: str, target: str = "auto", kinds: list[str] | None = None) -> dict[str, Any]:
+    """Generation jobs (pipeline + params) for the object kinds of a map that still have no asset, in the project
+    style (2d.soul when a Creator Soul is attached). target: auto | 2d | 3d. Run each job with run_pipeline, then
+    run_pipeline map.link {input_asset: ref, assets: {kind: new-asset}}."""
+    import forge_map.doc as mdoc
+    from forge_map import asset_plan
+
+    p = _projects().resolve(project)
+    av = p.store.get(ref)
+    f = next(f for f in av.files if f.path == "map.json")
+    d = mdoc.parse(p.store.file_path(av, f).read_text(encoding="utf-8"))
+    souls = bool(getattr(p.config, "souls", None))
+    return {"souls": souls, "jobs": asset_plan.plan(d, souls=souls, target=target, kinds=kinds)}  # type: ignore[arg-type]
 
 
 def main() -> None:

@@ -1,0 +1,269 @@
+"""The map document ("asset-forge-map/1"): everything the editor edits and the build turns into terrain, splat maps,
+scatter instances, a top-down render and engine exports.
+
+Coordinates are meters on the map plane, seen from above: origin at the top-left corner, x to the right, y down (the
+same as an image). Heights are meters above the lowest point. `rotation` is in degrees, clockwise seen from above.
+Engine exporters convert this frame (see `engines/`).
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+FORMAT = "asset-forge-map/1"
+
+Point = tuple[float, float]
+
+
+def new_id(prefix: str = "") -> str:
+    return f"{prefix}{uuid.uuid4().hex[:8]}"
+
+
+class _M(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+
+TerrainGenerator = Literal["flat", "hills", "mountains", "island", "valley", "plateaus"]
+
+
+class TerrainOp(_M):
+    """A sculpt step, applied in order: a brush stroke (points) or a single stamp (one point)."""
+
+    type: Literal["raise", "lower", "flatten", "smooth"] = "raise"
+    points: list[Point] = Field(default_factory=list)
+    radius: float = Field(6.0, gt=0, description="meters")
+    strength: float = Field(0.5, ge=0, le=1)
+    height: float | None = Field(None, ge=0, le=1, description="flatten: target height (0..1); empty = height under "
+                                                                   "the first point")
+
+
+class Terrain(_M):
+    resolution: int = Field(257, ge=33, le=2049, description="height samples along the longest side")
+    height_scale: float = Field(16.0, ge=0, le=2000, description="meters between height 0 and 1")
+    generator: TerrainGenerator = "hills"
+    base: float = Field(0.25, ge=0, le=1, description="base level (0..1)")
+    relief: float = Field(0.35, ge=0, le=1, description="how much the generator varies the height")
+    feature_size: float = Field(40.0, gt=0, description="typical size of hills, in meters")
+    water_level: float | None = Field(None, ge=0, le=1, description="height (0..1) under which there is water")
+    erosion: int = Field(0, ge=0, le=60, description="thermal erosion passes (softens slopes)")
+    ops: list[TerrainOp] = Field(default_factory=list)
+
+
+class MaterialRule(_M):
+    """Where a material appears by itself (procedural layer). Empty limits = no limit."""
+
+    height_min: float | None = None
+    height_max: float | None = None
+    slope_min: float | None = Field(None, description="degrees")
+    slope_max: float | None = Field(None, description="degrees")
+    noise: float = Field(0.0, ge=0, le=1, description="breaks the edges with noise (0 = clean edge)")
+    coverage: float = Field(1.0, ge=0, le=1, description="opacity of the layer where the rule matches")
+
+
+class Material(_M):
+    id: str
+    name: str = ""
+    preset: str = "grass"          # procedural texture (see materials.PRESETS)
+    color: str | None = None       # main color (empty = the preset's)
+    color2: str | None = None      # secondary color: mortar, cracks, dark patches (empty = the preset's)
+    texture: str | None = Field(None, description="image asset used as albedo: slug, slug@v003, project:slug or "
+                                                  "file:textures/<name>.png")
+    tiling: float = Field(4.0, gt=0, description="meters covered by one repeat of the texture")
+    roughness: float = Field(0.8, ge=0, le=1)
+    rule: MaterialRule | None = None
+    prompt: str = Field("", description="describes the texture for AI generation (the theme and project style are added)")
+
+
+class PaintStroke(_M):
+    material: str
+    points: list[Point]
+    radius: float = 4.0
+    strength: float = Field(1.0, ge=0, le=1)
+
+
+PathKind = Literal["lane", "road", "trail", "river", "stream", "wall", "fence"]
+
+
+class MapPath(_M):
+    id: str = Field(default_factory=lambda: new_id("path-"))
+    name: str = ""
+    kind: PathKind = "road"
+    points: list[Point]
+    width: float = Field(6.0, gt=0)
+    material: str | None = None
+    flatten: bool = True           # levels the terrain along the path (roads, lanes)
+    carve: float = Field(0.0, ge=0, description="meters dug below the surrounding terrain (rivers)")
+    closed: bool = False
+    smooth: bool = True            # Catmull-Rom through the points
+    team: str | None = None
+    layer: str = "paths"
+
+
+RegionKind = Literal["base", "jungle", "lane", "river", "water", "forest", "town", "plaza", "brush", "spawn",
+                     "objective", "exclusion", "custom"]
+
+
+class Region(_M):
+    id: str = Field(default_factory=lambda: new_id("region-"))
+    name: str = ""
+    kind: RegionKind = "custom"
+    polygon: list[Point]
+    material: str | None = None
+    height: float | None = Field(None, ge=0, le=1, description="levels the terrain inside to this height (0..1)")
+    feather: float = Field(4.0, ge=0, description="meters of soft edge")
+    team: str | None = None
+    layer: str = "regions"
+
+
+class MapObject(_M):
+    id: str = Field(default_factory=lambda: new_id("obj-"))
+    name: str = ""
+    kind: str = "prop"              # see kinds.KINDS
+    asset: str | None = Field(None, description="slug, slug@v003, project:slug or project:slug@v003; empty = "
+                                                "placeholder shape")
+    x: float
+    y: float
+    z: float = Field(0.0, description="meters above the terrain")
+    rotation: float = 0.0
+    scale: float = Field(1.0, gt=0)
+    radius: float | None = Field(None, gt=0, description="footprint in meters (empty = the kind's default)")
+    team: str | None = None
+    layer: str = "objects"
+    props: dict[str, Any] = Field(default_factory=dict)
+
+
+class ScatterItem(_M):
+    kind: str = "tree"
+    asset: str | None = None
+    weight: float = Field(1.0, gt=0)
+    scale_min: float = Field(0.8, gt=0)
+    scale_max: float = Field(1.2, gt=0)
+    radius: float | None = Field(None, gt=0)
+
+
+class ScatterRule(_M):
+    """Fills an area with instances (Poisson disk), filtered by rules. Evaluated at build time (scatter.json)."""
+
+    id: str = Field(default_factory=lambda: new_id("scatter-"))
+    name: str = ""
+    items: list[ScatterItem]
+    density: float = Field(1.0, ge=0, le=100, description="instances per 100 m² where every rule passes")
+    min_distance: float = Field(3.0, gt=0, description="meters between instances")
+    regions: list[str] = Field(default_factory=list, description="region ids or kinds where it may appear "
+                                                                 "(empty = the whole map)")
+    exclude_regions: list[str] = Field(default_factory=list, description="region ids or kinds to avoid")
+    materials: list[str] = Field(default_factory=list, description="only on these materials (dominant layer)")
+    height_min: float | None = None
+    height_max: float | None = None
+    slope_max: float | None = Field(None, description="degrees")
+    path_distance_min: float | None = Field(None, description="keep this far from paths (meters)")
+    path_distance_max: float | None = Field(None, description="stay this close to paths (meters): lamps, fences")
+    paths: list[str] = Field(default_factory=list, description="path ids or kinds the path distances refer to "
+                                                               "(empty = all except rivers)")
+    object_distance_min: float = Field(2.0, ge=0, description="meters from placed objects' footprints")
+    mode: Literal["area", "along_path"] = Field("area", description="area: fills the allowed area; along_path: "
+                                                "rows on both sides of the matching paths every min_distance meters "
+                                                "(lamps, fences), path_distance_max meters from the edge")
+    avoid_water: bool = True
+    align_to_path: bool = False    # faces along the nearest path (fences, lamps)
+    seed: int = 0
+    enabled: bool = True
+    layer: str = "scatter"
+
+
+class Layer(_M):
+    id: str
+    name: str = ""
+    visible: bool = True
+    locked: bool = False
+
+
+class Team(_M):
+    id: str
+    name: str = ""
+    color: str = "#3b82f6"
+
+
+class Look(_M):
+    """How the top-down render is lit (does not change exports, except the suggested sun)."""
+
+    tint: str = "#ffffff"          # multiplies the whole image (dusk, night)
+    ambient: float = Field(1.0, ge=0.2, le=1.5)
+    sun_azimuth: float = 315.0     # degrees, light from the top-left
+    sun_altitude: float = 45.0
+    relief: float = Field(1.0, ge=0, le=3, description="hillshade strength")
+    vignette: float = Field(0.25, ge=0, le=1)
+    glow: float = Field(1.0, ge=0, le=2, description="strength of lamps, fires and magic glows")
+    water_color: str = "#2b5d78"
+    colors: dict[str, str] = Field(default_factory=dict, description="kind -> color of its placeholder icon")
+
+
+DEFAULT_LAYERS = [Layer(id="regions", name="Regions"), Layer(id="paths", name="Paths"),
+                  Layer(id="scatter", name="Scatter"), Layer(id="objects", name="Objects")]
+
+
+class MapDoc(_M):
+    format: str = FORMAT
+    name: str = "map"
+    size: tuple[float, float] = (128.0, 128.0)
+    seed: int = 1
+    theme: str = Field("", description="what the place is (used in AI prompts with the project style)")
+    theme_preset: str | None = None
+    template: str | None = None
+    terrain: Terrain = Field(default_factory=Terrain)
+    materials: list[Material] = Field(default_factory=list)
+    paint: list[PaintStroke] = Field(default_factory=list)
+    paths: list[MapPath] = Field(default_factory=list)
+    regions: list[Region] = Field(default_factory=list)
+    objects: list[MapObject] = Field(default_factory=list)
+    scatter: list[ScatterRule] = Field(default_factory=list)
+    layers: list[Layer] = Field(default_factory=lambda: [layer.model_copy() for layer in DEFAULT_LAYERS])
+    teams: list[Team] = Field(default_factory=list)
+    look: Look = Field(default_factory=Look)
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("size")
+    @classmethod
+    def _size(cls, v: tuple[float, float]) -> tuple[float, float]:
+        w, h = float(v[0]), float(v[1])
+        if not (4 <= w <= 16384 and 4 <= h <= 16384):
+            raise ValueError("size must be between 4 and 16384 meters per side")
+        return (w, h)
+
+    # ---- lookups --------------------------------------------------------
+    def material(self, mid: str | None) -> Material | None:
+        return next((m for m in self.materials if m.id == mid), None) if mid else None
+
+    def team(self, tid: str | None) -> Team | None:
+        return next((t for t in self.teams if t.id == tid), None) if tid else None
+
+    def regions_matching(self, keys: list[str]) -> list[Region]:
+        """Regions whose id or kind is in `keys`."""
+        ks = set(keys)
+        return [r for r in self.regions if r.id in ks or r.kind in ks]
+
+    def grid_shape(self) -> tuple[int, int]:
+        """(rows, cols) of the height grid: `terrain.resolution` samples along the longest side."""
+        w, h = self.size
+        n = self.terrain.resolution
+        if w >= h:
+            return max(2, round((n - 1) * h / w) + 1), n
+        return n, max(2, round((n - 1) * w / h) + 1)
+
+    def to_json(self) -> str:
+        return json.dumps(self.model_dump(mode="json"), ensure_ascii=False, indent=1)
+
+
+def parse(data: str | bytes | dict[str, Any]) -> MapDoc:
+    """Reads a map document (JSON text or dict). Raises ValueError with a readable message."""
+    if isinstance(data, (str, bytes)):
+        data = json.loads(data)
+    if not isinstance(data, dict):
+        raise ValueError("a map document is a JSON object")
+    fmt = data.get("format", FORMAT)
+    if fmt != FORMAT:
+        raise ValueError(f"unsupported map format: {fmt} (expected {FORMAT})")
+    return MapDoc.model_validate(data)

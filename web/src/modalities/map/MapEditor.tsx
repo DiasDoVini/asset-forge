@@ -1,0 +1,602 @@
+// Top-down map editor: the server evaluates the document (terrain, materials, scatter, render, validators) and the
+// browser draws the editable layers on top. Tools: select/move, place object, draw path, draw region, sculpt terrain,
+// paint material, pan. Symmetric editing mirrors objects and strokes (MOBA maps are point-symmetric).
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import {
+  Eye, EyeOff, Grid3x3, Hand, Layers, Loader2, Maximize, Mountain, MousePointer2, Paintbrush, PanelRightClose, PanelRightOpen,
+  Pentagon, Redo2, Save, Spline, Tag, Undo2, MapPin,
+} from 'lucide-react'
+import type { Project } from '@/core/api'
+import { Button } from '@/components/ui/button'
+import { NativeSelect } from '@/components/ui/native-select'
+import { cn } from '@/lib/utils'
+import { tr } from '@/core/i18n'
+import { drawMap, objectRadius, type Selection } from './draw'
+import {
+  clampToMap, fitView, hitTest, mirrorPoint, mirrorRotation, newId, otherTeam, round2, rotationToward, snap,
+  thinStroke, toWorld, zoomAt, type Symmetry, type View,
+} from './geometry'
+import { useHistory } from './history'
+import { AssetsPanel, InspectorPanel, LayersPanel, ReportPanel, ScatterPanel } from './panels'
+import { docRefs, mapApi, PATH_KINDS, REGION_KINDS, type Evaluation, type Kind, type MapDoc, type MapObject, type PathKind, type Point, type RegionKind, type ResolvedRef } from './types'
+
+export type Tool = 'select' | 'object' | 'path' | 'region' | 'sculpt' | 'paint' | 'pan'
+export type ToolOptions = {
+  kind: string
+  team: string | null
+  pathKind: PathKind
+  pathWidth: number
+  regionKind: RegionKind
+  sculpt: 'raise' | 'lower' | 'flatten' | 'smooth'
+  brush: number
+  strength: number
+  material: string
+  symmetry: Symmetry
+  snap: number
+}
+
+type Drag =
+  | { mode: 'pan'; sx: number; sy: number; view: View }
+  | { mode: 'move'; ids: string[]; start: Point; orig: Record<string, Point>; mirror: boolean }
+  | { mode: 'vertex'; type: 'path' | 'region'; id: string; index: number }
+  | { mode: 'shape'; type: 'path' | 'region'; id: string; start: Point; orig: Point[] }
+  | { mode: 'stroke'; points: Point[] }
+
+const TOOLS: { id: Tool; icon: typeof Hand; label: string; key: string }[] = [
+  { id: 'select', icon: MousePointer2, label: tr('Select and move (V)'), key: 'v' },
+  { id: 'object', icon: MapPin, label: tr('Place object (O)'), key: 'o' },
+  { id: 'path', icon: Spline, label: tr('Draw path: lane, road, river, wall (P)'), key: 'p' },
+  { id: 'region', icon: Pentagon, label: tr('Draw region: base, jungle, water, exclusion (G)'), key: 'g' },
+  { id: 'sculpt', icon: Mountain, label: tr('Sculpt terrain (S)'), key: 's' },
+  { id: 'paint', icon: Paintbrush, label: tr('Paint material (B)'), key: 'b' },
+  { id: 'pan', icon: Hand, label: tr('Pan (H, or middle button / Space)'), key: 'h' },
+]
+
+const SIDE_TABS = ['inspector', 'scatter', 'assets', 'report', 'layers'] as const
+type SideTab = (typeof SIDE_TABS)[number]
+const SIDE_LABEL: Record<SideTab, string> = {
+  inspector: tr('Properties'), scatter: tr('Fill'), assets: tr('Assets'), report: tr('Report'), layers: tr('Layers'),
+}
+
+export function useMapCatalog() {
+  return useQuery({ queryKey: ['map-catalog'], queryFn: mapApi.catalog, staleTime: Infinity })
+}
+
+/** Loads the previews of asset references (any project) as images for the canvas. */
+function useRefImages(project: string, doc: MapDoc, onLoad: () => void) {
+  const refs = useMemo(() => docRefs(doc).sort(), [doc])
+  const key = refs.join('|')
+  const q = useQuery({ queryKey: ['map-refs', project, key], queryFn: () => mapApi.resolve(project, refs), enabled: refs.length > 0, staleTime: 30_000 })
+  const cache = useRef(new Map<string, HTMLImageElement>())
+  return useMemo(() => {
+    const out = new Map<string, { ref: ResolvedRef; img: HTMLImageElement | null }>()
+    for (const [r, info] of Object.entries(q.data ?? {})) {
+      if (!info) continue
+      const url = info.preview_url ?? info.image_url
+      let img: HTMLImageElement | null = null
+      if (url) {
+        img = cache.current.get(url) ?? null
+        if (!img) {
+          img = new Image()
+          img.onload = onLoad
+          img.src = url
+          cache.current.set(url, img)
+        }
+      }
+      out.set(r, { ref: info, img })
+    }
+    return out
+  }, [q.data, onLoad])
+}
+
+export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Save version'), extraActions, compact }: {
+  project: Project
+  initial: MapDoc
+  onSave: (doc: MapDoc) => void
+  saving?: boolean
+  saveLabel?: string
+  extraActions?: React.ReactNode
+  compact?: boolean // narrow host (asset page tab): side panel starts closed
+}) {
+  const catalog = useMapCatalog()
+  const kinds = useMemo(() => new Map<string, Kind>((catalog.data?.kinds ?? []).map((k) => [k.id, k])), [catalog.data])
+  const hist = useHistory(initial)
+  const doc = hist.value
+  const [tool, setTool] = useState<Tool>('select')
+  const [opts, setOpts] = useState<ToolOptions>(() => ({
+    kind: 'tower', team: initial.teams[0]?.id ?? null, pathKind: 'road', pathWidth: 5, regionKind: 'jungle', sculpt: 'raise',
+    brush: Math.max(3, initial.size[0] / 40), strength: 0.5, material: initial.materials[0]?.id ?? '', snap: 0,
+    symmetry: initial.template === 'moba' ? 'point' : 'none',
+  }))
+  const [selection, setSelection] = useState<Selection>(null)
+  const [side, setSide] = useState<SideTab>('inspector')
+  const [panel, setPanel] = useState(!compact)
+  const [labels, setLabels] = useState(false)
+  const [grid, setGrid] = useState(false)
+  const [hidden, setHidden] = useState<Set<string>>(new Set())
+  const [draft, setDraft] = useState<Point[] | null>(null)
+  const [cursor, setCursor] = useState<Point | null>(null)
+  const [view, setView] = useState<View | null>(null)
+  const [evalState, setEvalState] = useState<{ data: Evaluation | null; img: HTMLImageElement | null; key: string; busy: boolean; error: string | null }>({ data: null, img: null, key: '', busy: false, error: null })
+  const [, force] = useState(0)
+  const redraw = useCallback(() => force((n) => n + 1), [])
+  const refs = useRefImages(project.slug, doc, redraw)
+  const box = useRef<HTMLDivElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const drag = useRef<Drag | null>(null)
+  const space = useRef(false)
+  const [size, setSize] = useState({ w: 800, h: 600 })
+  const autoFit = useRef(true) // keep fitting on resize until the user pans or zooms
+
+  // ---- canvas size and initial fit
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }))
+    ro.observe(el)
+    setSize({ w: el.clientWidth, h: el.clientHeight })
+    return () => ro.disconnect()
+  }, [])
+  useEffect(() => {
+    if ((!view || autoFit.current) && size.w > 50) setView(fitView(size.w, size.h, doc.size[0], doc.size[1]))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size, doc.size])
+
+  // ---- evaluation (debounced; objects only matter through scatter exclusion, labels do not)
+  const evalKey = useMemo(() => JSON.stringify({ ...doc, objects: doc.objects.map((o) => [o.kind, o.x, o.y, o.radius, o.scale, o.layer]) }), [doc])
+  useEffect(() => {
+    if (evalKey === evalState.key) return
+    const ctl = new AbortController()
+    const t = setTimeout(() => {
+      setEvalState((s) => ({ ...s, busy: true }))
+      mapApi.evaluate(project.slug, doc, Math.min(2048, Math.max(768, Math.round(Math.max(size.w, size.h) * 1.25))), ctl.signal)
+        .then((data) => {
+          const img = new Image()
+          img.onload = () => setEvalState({ data, img, key: evalKey, busy: false, error: null })
+          img.src = data.image
+        })
+        .catch((e: unknown) => {
+          if (!ctl.signal.aborted) setEvalState((s) => ({ ...s, busy: false, error: String(e instanceof Error ? e.message : e) }))
+        })
+    }, 450)
+    return () => {
+      clearTimeout(t)
+      ctl.abort()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [evalKey, project.slug])
+  const stale = evalKey !== evalState.key
+
+  // ---- draw
+  useEffect(() => {
+    const c = canvas.current
+    if (!c || !view) return
+    const dpr = window.devicePixelRatio || 1
+    if (c.width !== Math.round(size.w * dpr) || c.height !== Math.round(size.h * dpr)) {
+      c.width = Math.round(size.w * dpr)
+      c.height = Math.round(size.h * dpr)
+    }
+    const ctx = c.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    const extra = selection?.type === 'object' && drag.current?.mode === 'move' ? drag.current.ids.filter((i) => i !== selection.id) : []
+    drawMap(ctx, {
+      doc, view, base: evalState.img, scatter: null, kinds, refs, selection, extraSelection: extra, draft,
+      draftClosed: tool === 'region', cursor, brush: tool === 'sculpt' || tool === 'paint' ? opts.brush : null, grid, labels, hidden,
+    }, size.w, size.h)
+  })
+
+  // ---- helpers
+  const world = (e: { clientX: number; clientY: number }): Point => {
+    const r = canvas.current!.getBoundingClientRect()
+    const p = toWorld(view!, e.clientX - r.left, e.clientY - r.top)
+    return opts.snap > 0 ? [snap(p[0], opts.snap), snap(p[1], opts.snap)] : p
+  }
+  const locked = useMemo(() => new Set(doc.layers.filter((l) => l.locked).map((l) => l.id)), [doc.layers])
+  const hiddenLayers = useMemo(() => new Set([...hidden, ...doc.layers.filter((l) => !l.visible).map((l) => l.id)]), [hidden, doc.layers])
+  const tolerance = () => 8 / (view?.scale ?? 1)
+
+  /** The mirrored partner of an object: same kind at the symmetric point (within 1.5 m). */
+  const partnerOf = (o: MapObject): MapObject | null => {
+    const m = mirrorPoint([o.x, o.y], doc.size, opts.symmetry)
+    if (!m) return null
+    const near = doc.objects.filter((x) => x.id !== o.id && x.kind === o.kind && Math.hypot(x.x - m[0], x.y - m[1]) < 1.5)
+    return near[0] ?? null
+  }
+
+  const placeObject = (p: Point) => {
+    const k = kinds.get(opts.kind)
+    const base: MapObject = {
+      id: newId('obj-'), name: '', kind: opts.kind, asset: null, x: round2(p[0]), y: round2(p[1]), z: 0, rotation: 0, scale: 1,
+      radius: null, team: k && ['structure', 'spawn'].includes(k.category) || opts.kind === 'shop' ? opts.team : null, layer: 'objects', props: {},
+    }
+    // face the map center by default
+    base.rotation = Math.round(rotationToward(base.x, base.y, doc.size[0] / 2, doc.size[1] / 2))
+    const add = [base]
+    const m = mirrorPoint(p, doc.size, opts.symmetry)
+    if (m && Math.hypot(m[0] - p[0], m[1] - p[1]) > 1) {
+      add.push({ ...base, id: newId('obj-'), x: round2(m[0]), y: round2(m[1]), rotation: Math.round(mirrorRotation(base.rotation, opts.symmetry)), team: otherTeam(doc, base.team) })
+    }
+    hist.commit({ ...doc, objects: [...doc.objects, ...add] })
+    setSelection({ type: 'object', id: base.id })
+  }
+
+  const finishDraft = () => {
+    if (!draft) return
+    const pts = draft
+    setDraft(null)
+    if (tool === 'path' && pts.length >= 2) {
+      const id = newId('path-')
+      const water = opts.pathKind === 'river' || opts.pathKind === 'stream'
+      const path = {
+        id, name: '', kind: opts.pathKind, points: pts.map((p) => [round2(p[0]), round2(p[1])] as Point), width: opts.pathWidth,
+        material: null, flatten: !water && opts.pathKind !== 'wall' && opts.pathKind !== 'fence', carve: water ? Math.max(0.6, opts.pathWidth * 0.12) : 0,
+        closed: false, smooth: true, team: null, layer: 'paths',
+      }
+      const paths = [...doc.paths, path]
+      const mp = pts.map((p) => mirrorPoint(p, doc.size, opts.symmetry))
+      if (mp.every(Boolean) && opts.pathKind !== 'lane') paths.push({ ...path, id: newId('path-'), points: (mp as Point[]).map((p) => [round2(p[0]), round2(p[1])] as Point) })
+      hist.commit({ ...doc, paths })
+      setSelection({ type: 'path', id })
+    } else if (tool === 'region' && pts.length >= 3) {
+      const id = newId('region-')
+      const region = {
+        id, name: '', kind: opts.regionKind, polygon: pts.map((p) => [round2(p[0]), round2(p[1])] as Point), material: null,
+        height: null, feather: 4, team: opts.regionKind === 'base' ? opts.team : null, layer: 'regions',
+      }
+      const regions = [...doc.regions, region]
+      const mp = pts.map((p) => mirrorPoint(p, doc.size, opts.symmetry))
+      if (mp.every(Boolean)) regions.push({ ...region, id: newId('region-'), polygon: (mp as Point[]).map((p) => [round2(p[0]), round2(p[1])] as Point), team: otherTeam(doc, region.team) })
+      hist.commit({ ...doc, regions })
+      setSelection({ type: 'region', id })
+    }
+  }
+
+  const finishStroke = (pts: Point[]) => {
+    const line = thinStroke(pts, Math.max(0.5, opts.brush / 3)).map((p) => [round2(p[0]), round2(p[1])] as Point)
+    if (!line.length) return
+    const mirrored = line.map((p) => mirrorPoint(p, doc.size, opts.symmetry))
+    const both = mirrored.every(Boolean) ? [line, (mirrored as Point[]).map((p) => [round2(p[0]), round2(p[1])] as Point)] : [line]
+    if (tool === 'sculpt') {
+      const ops = both.map((points) => ({ type: opts.sculpt, points, radius: opts.brush, strength: opts.strength, height: null }))
+      hist.commit({ ...doc, terrain: { ...doc.terrain, ops: [...doc.terrain.ops, ...ops] } })
+    } else if (tool === 'paint' && opts.material) {
+      const strokes = both.map((points) => ({ material: opts.material, points, radius: opts.brush, strength: opts.strength }))
+      hist.commit({ ...doc, paint: [...doc.paint, ...strokes] })
+    }
+  }
+
+  // ---- pointer
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (!view) return
+    canvas.current!.setPointerCapture(e.pointerId)
+    const p = world(e)
+    if (e.button === 1 || tool === 'pan' || space.current) {
+      drag.current = { mode: 'pan', sx: e.clientX, sy: e.clientY, view }
+      return
+    }
+    if (e.button !== 0) return
+    if (tool === 'object') return placeObject(clampToMap(p, doc.size))
+    if (tool === 'path' || tool === 'region') {
+      setDraft((d) => [...(d ?? []), clampToMap(p, doc.size)])
+      return
+    }
+    if (tool === 'sculpt' || tool === 'paint') {
+      drag.current = { mode: 'stroke', points: [p] }
+      return
+    }
+    // select
+    const hit = hitTest(doc, p[0], p[1], { radiusOf: (o) => objectRadius(o, kinds), tolerance: tolerance(), hidden: hiddenLayers, locked })
+    if (!hit) {
+      setSelection(null)
+      return
+    }
+    setSelection({ type: hit.type, id: hit.id })
+    if (side !== 'inspector') setSide('inspector')
+    hist.checkpoint()
+    if (hit.type === 'object') {
+      const o = doc.objects.find((x) => x.id === hit.id)!
+      const partner = e.altKey ? null : partnerOf(o)
+      const ids = partner ? [o.id, partner.id] : [o.id]
+      drag.current = { mode: 'move', ids, start: p, orig: Object.fromEntries(ids.map((id) => { const ob = doc.objects.find((x) => x.id === id)!; return [id, [ob.x, ob.y]] })), mirror: !!partner }
+    } else if (hit.vertex !== null) {
+      drag.current = { mode: 'vertex', type: hit.type, id: hit.id, index: hit.vertex }
+    } else {
+      const shape = hit.type === 'path' ? doc.paths.find((x) => x.id === hit.id)!.points : doc.regions.find((x) => x.id === hit.id)!.polygon
+      drag.current = { mode: 'shape', type: hit.type, id: hit.id, start: p, orig: shape }
+    }
+  }
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!view) return
+    const p = world(e)
+    setCursor(p)
+    const d = drag.current
+    if (!d) return
+    if (d.mode === 'pan') {
+      autoFit.current = false
+      setView({ ...d.view, ox: d.view.ox + e.clientX - d.sx, oy: d.view.oy + e.clientY - d.sy })
+    } else if (d.mode === 'stroke') {
+      d.points.push(p)
+    } else if (d.mode === 'move') {
+      const dx = p[0] - d.start[0]
+      const dy = p[1] - d.start[1]
+      const [lead, partner] = d.ids
+      hist.live({
+        ...doc,
+        objects: doc.objects.map((o) => {
+          if (o.id === lead) {
+            const q = clampToMap([d.orig[lead][0] + dx, d.orig[lead][1] + dy], doc.size)
+            return { ...o, x: round2(q[0]), y: round2(q[1]) }
+          }
+          if (o.id === partner && d.mirror) {
+            const q = mirrorPoint(clampToMap([d.orig[lead][0] + dx, d.orig[lead][1] + dy], doc.size), doc.size, opts.symmetry)!
+            return { ...o, x: round2(q[0]), y: round2(q[1]) }
+          }
+          return o
+        }),
+      })
+    } else if (d.mode === 'vertex') {
+      const q = clampToMap(p, doc.size)
+      const pt: Point = [round2(q[0]), round2(q[1])]
+      if (d.type === 'path') hist.live({ ...doc, paths: doc.paths.map((x) => (x.id === d.id ? { ...x, points: x.points.map((v, i) => (i === d.index ? pt : v)) } : x)) })
+      else hist.live({ ...doc, regions: doc.regions.map((x) => (x.id === d.id ? { ...x, polygon: x.polygon.map((v, i) => (i === d.index ? pt : v)) } : x)) })
+    } else if (d.mode === 'shape') {
+      const dx = p[0] - d.start[0]
+      const dy = p[1] - d.start[1]
+      const moved = d.orig.map((v) => [round2(v[0] + dx), round2(v[1] + dy)] as Point)
+      if (d.type === 'path') hist.live({ ...doc, paths: doc.paths.map((x) => (x.id === d.id ? { ...x, points: moved } : x)) })
+      else hist.live({ ...doc, regions: doc.regions.map((x) => (x.id === d.id ? { ...x, polygon: moved } : x)) })
+    }
+  }
+
+  const onPointerUp = () => {
+    const d = drag.current
+    drag.current = null
+    if (d?.mode === 'stroke') finishStroke(d.points)
+  }
+
+  const onWheel = (e: React.WheelEvent) => {
+    if (!view) return
+    const r = canvas.current!.getBoundingClientRect()
+    autoFit.current = false
+    setView(zoomAt(view, Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top))
+  }
+
+  const deleteSelection = useCallback(() => {
+    if (!selection) return
+    if (selection.type === 'object') hist.commit({ ...doc, objects: doc.objects.filter((o) => o.id !== selection.id) })
+    if (selection.type === 'path') hist.commit({ ...doc, paths: doc.paths.filter((o) => o.id !== selection.id) })
+    if (selection.type === 'region') hist.commit({ ...doc, regions: doc.regions.filter((o) => o.id !== selection.id) })
+    setSelection(null)
+  }, [selection, doc, hist])
+
+  // ---- keyboard
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      if (e.type === 'keyup') {
+        if (e.code === 'Space') space.current = false
+        return
+      }
+      if (e.code === 'Space') {
+        space.current = true
+        e.preventDefault()
+        return
+      }
+      const mod = e.ctrlKey || e.metaKey
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) hist.redo()
+        else hist.undo()
+      } else if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault()
+        hist.redo()
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        deleteSelection()
+      } else if (e.key === 'Escape') {
+        setDraft(null)
+        setSelection(null)
+      } else if (e.key === 'Enter') {
+        finishDraft()
+      } else if (e.key.toLowerCase() === 'r' && selection?.type === 'object') {
+        const step = e.shiftKey ? -15 : 15
+        hist.commit({ ...doc, objects: doc.objects.map((o) => (o.id === selection.id ? { ...o, rotation: (o.rotation + step + 360) % 360 } : o)) })
+      } else if (!mod) {
+        const t2 = TOOLS.find((x) => x.key === e.key.toLowerCase())
+        if (t2) {
+          setTool(t2.id)
+          setDraft(null)
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKey)
+    }
+  })
+
+  const set = <K extends keyof ToolOptions>(k: K, v: ToolOptions[K]) => setOpts((o) => ({ ...o, [k]: v }))
+  const report = evalState.data?.report
+  const errors = report ? report.checks.filter((c) => !c.ok && c.level === 'error').length : 0
+  const kindGroups = useMemo(() => {
+    const g = new Map<string, Kind[]>()
+    for (const k of catalog.data?.kinds ?? []) g.set(k.category, [...(g.get(k.category) ?? []), k])
+    return [...g.entries()]
+  }, [catalog.data])
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {/* toolbar */}
+      <div className="flex flex-wrap items-center gap-1 border-b px-2 py-1.5">
+        {TOOLS.map((t) => (
+          <Button key={t.id} size="icon-sm" variant={tool === t.id ? 'secondary' : 'ghost'} title={t.label} aria-label={t.label} aria-pressed={tool === t.id}
+            onClick={() => { setTool(t.id); setDraft(null) }}>
+            <t.icon />
+          </Button>
+        ))}
+        <span className="mx-1 h-5 w-px bg-border" />
+        {tool === 'object' && (
+          <>
+            <NativeSelect size="sm" aria-label={tr('Object kind')} value={opts.kind} onChange={(e) => set('kind', e.target.value)}>
+              {kindGroups.map(([cat, ks]) => (
+                <optgroup key={cat} label={cat}>
+                  {ks.map((k) => <option key={k.id} value={k.id}>{k.title}</option>)}
+                </optgroup>
+              ))}
+            </NativeSelect>
+            {doc.teams.length > 0 && (
+              <NativeSelect size="sm" aria-label={tr('Team')} value={opts.team ?? ''} onChange={(e) => set('team', e.target.value || null)}>
+                <option value="">{tr('No team')}</option>
+                {doc.teams.map((t) => <option key={t.id} value={t.id}>{t.name || t.id}</option>)}
+              </NativeSelect>
+            )}
+          </>
+        )}
+        {tool === 'path' && (
+          <>
+            <NativeSelect size="sm" aria-label={tr('Path kind')} value={opts.pathKind} onChange={(e) => set('pathKind', e.target.value as PathKind)}>
+              {PATH_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+            </NativeSelect>
+            <NumberField label={tr('width')} value={opts.pathWidth} min={0.5} step={0.5} onChange={(v) => set('pathWidth', v)} />
+            <span className="text-xs text-muted-foreground">{tr('click to add points, Enter or double-click to finish')}</span>
+          </>
+        )}
+        {tool === 'region' && (
+          <>
+            <NativeSelect size="sm" aria-label={tr('Region kind')} value={opts.regionKind} onChange={(e) => set('regionKind', e.target.value as RegionKind)}>
+              {REGION_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+            </NativeSelect>
+            <span className="text-xs text-muted-foreground">{tr('click to add corners, Enter or double-click to close')}</span>
+          </>
+        )}
+        {(tool === 'sculpt' || tool === 'paint') && (
+          <>
+            {tool === 'sculpt' ? (
+              <NativeSelect size="sm" aria-label={tr('Sculpt mode')} value={opts.sculpt} onChange={(e) => set('sculpt', e.target.value as ToolOptions['sculpt'])}>
+                <option value="raise">{tr('raise')}</option>
+                <option value="lower">{tr('lower')}</option>
+                <option value="flatten">{tr('flatten')}</option>
+                <option value="smooth">{tr('smooth')}</option>
+              </NativeSelect>
+            ) : (
+              <NativeSelect size="sm" aria-label={tr('Material')} value={opts.material} onChange={(e) => set('material', e.target.value)}>
+                {doc.materials.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+              </NativeSelect>
+            )}
+            <NumberField label={tr('brush')} value={opts.brush} min={0.5} step={0.5} onChange={(v) => set('brush', v)} />
+            <NumberField label={tr('strength')} value={opts.strength} min={0.05} max={1} step={0.05} onChange={(v) => set('strength', v)} />
+          </>
+        )}
+        <span className="ml-auto" />
+        <NativeSelect size="sm" aria-label={tr('Symmetry')} title={tr('Symmetric editing: objects, paths, regions and strokes get a mirrored copy')} value={opts.symmetry}
+          onChange={(e) => set('symmetry', e.target.value as Symmetry)}>
+          <option value="none">{tr('No symmetry')}</option>
+          <option value="point">{tr('Point symmetry (MOBA)')}</option>
+          <option value="mirror_x">{tr('Mirror left/right')}</option>
+          <option value="mirror_y">{tr('Mirror top/bottom')}</option>
+          <option value="diagonal">{tr('Mirror diagonal')}</option>
+        </NativeSelect>
+        <NumberField label={tr('snap')} value={opts.snap} min={0} step={0.5} onChange={(v) => set('snap', v)} />
+        <Button size="icon-sm" variant="ghost" title={tr('Undo (Ctrl+Z)')} aria-label={tr('Undo (Ctrl+Z)')} disabled={!hist.canUndo} onClick={hist.undo}><Undo2 /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Redo (Ctrl+Shift+Z)')} aria-label={tr('Redo (Ctrl+Shift+Z)')} disabled={!hist.canRedo} onClick={hist.redo}><Redo2 /></Button>
+        <Button size="icon-sm" variant={labels ? 'secondary' : 'ghost'} title={tr('Labels')} aria-label={tr('Labels')} aria-pressed={labels} onClick={() => setLabels(!labels)}><Tag /></Button>
+        <Button size="icon-sm" variant={grid ? 'secondary' : 'ghost'} title={tr('Grid')} aria-label={tr('Grid')} aria-pressed={grid} onClick={() => setGrid(!grid)}><Grid3x3 /></Button>
+        <Button size="icon-sm" variant="ghost" title={tr('Fit to view')} aria-label={tr('Fit to view')} onClick={() => { autoFit.current = true; setView(fitView(size.w, size.h, doc.size[0], doc.size[1])) }}><Maximize /></Button>
+        {extraActions}
+        <Button size="icon-sm" variant="ghost" title={panel ? tr('Hide side panel') : tr('Show side panel')} aria-label={panel ? tr('Hide side panel') : tr('Show side panel')}
+          aria-pressed={panel} onClick={() => setPanel(!panel)}>
+          {panel ? <PanelRightClose /> : <PanelRightOpen />}
+        </Button>
+        <Button size="sm" onClick={() => onSave(doc)} disabled={saving}>
+          {saving ? <Loader2 className="animate-spin" /> : <Save />}{' '}{saveLabel}
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-1">
+        {/* canvas */}
+        <div ref={box} className="relative min-w-0 flex-1 overflow-hidden bg-[#111316]">
+          <canvas
+            ref={canvas}
+            className={cn('absolute inset-0 h-full w-full touch-none', tool === 'pan' ? 'cursor-grab' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair')}
+            style={{ width: size.w, height: size.h }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerLeave={() => setCursor(null)}
+            onDoubleClick={() => finishDraft()}
+            onWheel={onWheel}
+            onContextMenu={(e) => e.preventDefault()}
+            aria-label={tr('Map canvas')}
+            role="application"
+          />
+          <div className="pointer-events-none absolute bottom-2 left-2 flex flex-wrap items-center gap-2 rounded bg-black/60 px-2 py-1 font-mono text-[11px] text-white/85">
+            <span>{doc.size[0]}×{doc.size[1]} m</span>
+            {cursor && <span>x {cursor[0].toFixed(1)} · y {cursor[1].toFixed(1)}</span>}
+            {evalState.data && <span>{tr('{count} scattered', { count: evalState.data.scatter.length })}</span>}
+            {(evalState.busy || stale) && <span className="flex items-center gap-1 text-amber-300"><Loader2 className="size-3 animate-spin" />{tr('updating render…')}</span>}
+            {evalState.error && <span className="text-red-300">{evalState.error}</span>}
+          </div>
+          {report && (
+            <button type="button" className={cn('absolute top-2 right-2 rounded px-2 py-1 text-xs font-medium', report.ok ? 'bg-emerald-600/90 text-white' : 'bg-destructive/90 text-white')}
+              onClick={() => { setSide('report'); setPanel(true) }}>
+              {report.ok ? tr('Validators pass') : tr('{count} validator errors', { count: errors })}
+            </button>
+          )}
+        </div>
+        {/* side panel */}
+        {panel && <aside className="flex w-80 shrink-0 flex-col border-l">
+          <div className="flex border-b" role="tablist">
+            {SIDE_TABS.map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={side === t}
+                className={cn('flex-1 px-1 py-1.5 text-xs', side === t ? 'border-b-2 border-primary font-medium' : 'text-muted-foreground hover:text-foreground')}
+                onClick={() => setSide(t)}>
+                {SIDE_LABEL[t]}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            {side === 'inspector' && <InspectorPanel project={project} doc={doc} kinds={kinds} catalog={catalog.data} selection={selection} refs={refs} commit={hist.commit} onDelete={deleteSelection} />}
+            {side === 'scatter' && <ScatterPanel project={project} doc={doc} kinds={kinds} commit={hist.commit} evaluation={evalState.data} />}
+            {side === 'assets' && <AssetsPanel project={project} doc={doc} kinds={kinds} refs={refs} commit={hist.commit} getDoc={() => hist.value} />}
+            {side === 'report' && <ReportPanel report={report} stale={stale} />}
+            {side === 'layers' && <LayersPanel doc={doc} commit={hist.commit} hidden={hidden} setHidden={setHidden} />}
+          </div>
+          <div className="flex items-center gap-1 border-t px-3 py-1.5 text-[11px] text-muted-foreground">
+            <Layers className="size-3" />
+            {doc.layers.map((l) => (
+              <button key={l.id} type="button" className="flex items-center gap-0.5 rounded px-1 hover:bg-muted" title={tr('Show/hide {layer}', { layer: l.name || l.id })}
+                onClick={() => setHidden((h) => { const n = new Set(h); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n })}>
+                {hidden.has(l.id) ? <EyeOff className="size-3" /> : <Eye className="size-3" />}{l.name || l.id}
+              </button>
+            ))}
+          </div>
+        </aside>}
+      </div>
+    </div>
+  )
+}
+
+export function NumberField({ label, value, onChange, min, max, step = 1, className }: {
+  label: string
+  value: number
+  onChange: (v: number) => void
+  min?: number
+  max?: number
+  step?: number
+  className?: string
+}) {
+  return (
+    <label className={cn('flex items-center gap-1 text-xs text-muted-foreground', className)}>
+      {label}
+      <input type="number" className="h-7 w-16 rounded-md border bg-transparent px-1.5 text-xs text-foreground" value={value} min={min} max={max} step={step}
+        onChange={(e) => {
+          const v = parseFloat(e.target.value)
+          if (!Number.isNaN(v)) onChange(v)
+        }} />
+    </label>
+  )
+}

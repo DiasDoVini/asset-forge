@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Local generator of 2D/3D, audio, VFX and video assets for games (monorepo)"
 requires-python = ">=3.12"
 license = "MIT"
-dependencies = ["forge-core", "forge-2d", "forge-3d", "forge-audio", "forge-vfx", "forge-video", "forge-pixel"]
+dependencies = ["forge-core", "forge-2d", "forge-3d", "forge-audio", "forge-vfx", "forge-video", "forge-pixel", "forge-map"]
 
 [tool.uv]
 package = false
@@ -20,6 +20,7 @@ forge-audio = { workspace = true }
 forge-vfx = { workspace = true }
 forge-video = { workspace = true }
 forge-pixel = { workspace = true }
+forge-map = { workspace = true }
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]

@@ -1,0 +1,563 @@
+// Side panels of the map editor: properties of the selection (or of the map), fill from prompt + scatter rules,
+// assets (pick from any project or generate the missing ones in the project style), validators and layers.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { CircleCheck, CircleX, Eye, EyeOff, Info, Loader2, Lock, LockOpen, Plus, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
+import { api, type Project } from '@/core/api'
+import { onForgeEvent } from '@/core/events'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
+import { tr } from '@/core/i18n'
+import { AssetRefPicker } from './AssetRefPicker'
+import type { Selection } from './draw'
+import { newId } from './geometry'
+import {
+  mapApi, PATH_KINDS, REGION_KINDS, type AssetJob, type Evaluation, type Kind, type MapCatalog, type MapDoc, type MapReport,
+  type Material, type ResolvedRef, type ScatterRule,
+} from './types'
+
+type Commit = (d: MapDoc) => void
+type Refs = Map<string, { ref: ResolvedRef; img: HTMLImageElement | null }>
+
+function Row({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+  return (
+    <label className="grid grid-cols-[6.5rem_1fr] items-center gap-2 text-xs" title={hint}>
+      <span className="text-muted-foreground">{label}</span>
+      <div className="min-w-0">{children}</div>
+    </label>
+  )
+}
+
+/** Shown text of a number: at most 3 decimals ("53.333", not "53.3333333333333"). */
+const fmt = (v: number | null | undefined) => (v == null ? '' : String(Math.round(v * 1000) / 1000))
+
+function Num({ value, onChange, step = 0.1, min, max, allowEmpty }: { value: number | null | undefined; onChange: (v: number | null) => void; step?: number; min?: number; max?: number; allowEmpty?: boolean }) {
+  const [text, setText] = useState(fmt(value))
+  useEffect(() => setText(fmt(value)), [value])
+  return (
+    <Input className="h-7 text-xs" type="number" value={text} step={step} min={min} max={max}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        if (text.trim() === '' && allowEmpty) return onChange(null)
+        const v = parseFloat(text)
+        if (!Number.isNaN(v)) onChange(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v)))
+        else setText(fmt(value))
+      }}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+  )
+}
+
+function Text({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+  const [text, setText] = useState(value)
+  useEffect(() => setText(value), [value])
+  return <Input className="h-7 text-xs" value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onBlur={() => text !== value && onChange(text)}
+    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+}
+
+function Color({ value, onChange }: { value: string | null; onChange: (v: string) => void }) {
+  return <input type="color" className="h-7 w-full cursor-pointer rounded-md border bg-transparent" value={value ?? '#808080'} onChange={(e) => onChange(e.target.value)} />
+}
+
+function Section({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }) {
+  return (
+    <section className="space-y-2 border-b pb-3 last:border-b-0">
+      <div className="flex items-center gap-2">
+        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
+        <span className="ml-auto flex gap-1">{actions}</span>
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function TeamSelect({ doc, value, onChange }: { doc: MapDoc; value: string | null; onChange: (v: string | null) => void }) {
+  return (
+    <NativeSelect size="sm" wrapperClassName="w-full" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">{tr('No team')}</option>
+      {doc.teams.map((t) => <option key={t.id} value={t.id}>{t.name || t.id}</option>)}
+    </NativeSelect>
+  )
+}
+
+function MaterialSelect({ doc, value, onChange, empty = tr('(none)') }: { doc: MapDoc; value: string | null; onChange: (v: string | null) => void; empty?: string }) {
+  return (
+    <NativeSelect size="sm" wrapperClassName="w-full" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">{empty}</option>
+      {doc.materials.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+    </NativeSelect>
+  )
+}
+
+// ---------------------------------------------------------------- inspector
+
+export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, commit, onDelete }: {
+  project: Project
+  doc: MapDoc
+  kinds: Map<string, Kind>
+  catalog?: MapCatalog
+  selection: Selection
+  refs: Refs
+  commit: Commit
+  onDelete: () => void
+}) {
+  if (selection?.type === 'object') {
+    const o = doc.objects.find((x) => x.id === selection.id)
+    if (!o) return null
+    const up = (patch: Partial<typeof o>) => commit({ ...doc, objects: doc.objects.map((x) => (x.id === o.id ? { ...x, ...patch } : x)) })
+    const k = kinds.get(o.kind)
+    return (
+      <div className="space-y-3">
+        <Section title={tr('Object')} actions={<Button size="icon-xs" variant="ghost" title={tr('Delete (Del)')} aria-label={tr('Delete (Del)')} onClick={onDelete}><Trash2 /></Button>}>
+          <Row label={tr('Name')}><Text value={o.name} placeholder={k?.title} onChange={(v) => up({ name: v })} /></Row>
+          <Row label={tr('Kind')}>
+            <NativeSelect size="sm" wrapperClassName="w-full" value={o.kind} onChange={(e) => up({ kind: e.target.value })}>
+              {(catalog?.kinds ?? []).map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+            </NativeSelect>
+          </Row>
+          {doc.teams.length > 0 && <Row label={tr('Team')}><TeamSelect doc={doc} value={o.team} onChange={(v) => up({ team: v })} /></Row>}
+          <Row label={tr('Asset')}><AssetRefPicker project={project.slug} value={o.asset} resolved={o.asset ? refs.get(o.asset)?.ref : undefined} onChange={(v) => up({ asset: v })} /></Row>
+          <Row label="x / y (m)">
+            <div className="grid grid-cols-2 gap-1"><Num value={o.x} onChange={(v) => up({ x: v ?? o.x })} /><Num value={o.y} onChange={(v) => up({ y: v ?? o.y })} /></div>
+          </Row>
+          <Row label={tr('Rotation (°)')} hint={tr('R / Shift+R rotate by 15°')}><Num value={o.rotation} step={15} onChange={(v) => up({ rotation: ((v ?? 0) % 360 + 360) % 360 })} /></Row>
+          <Row label={tr('Scale')}><Num value={o.scale} step={0.1} min={0.05} onChange={(v) => up({ scale: v ?? 1 })} /></Row>
+          <Row label={tr('Radius (m)')} hint={tr('Footprint; empty = the kind default')}><Num value={o.radius} allowEmpty step={0.25} min={0.1} onChange={(v) => up({ radius: v })} /></Row>
+          <Row label={tr('Elevation (m)')}><Num value={o.z} step={0.25} onChange={(v) => up({ z: v ?? 0 })} /></Row>
+          {Object.keys(o.props).length > 0 && (
+            <p className="font-mono text-[11px] break-all text-muted-foreground">{JSON.stringify(o.props)}</p>
+          )}
+        </Section>
+      </div>
+    )
+  }
+  if (selection?.type === 'path') {
+    const p = doc.paths.find((x) => x.id === selection.id)
+    if (!p) return null
+    const up = (patch: Partial<typeof p>) => commit({ ...doc, paths: doc.paths.map((x) => (x.id === p.id ? { ...x, ...patch } : x)) })
+    return (
+      <Section title={tr('Path')} actions={<Button size="icon-xs" variant="ghost" title={tr('Delete (Del)')} aria-label={tr('Delete (Del)')} onClick={onDelete}><Trash2 /></Button>}>
+        <Row label={tr('Name')}><Text value={p.name} onChange={(v) => up({ name: v })} /></Row>
+        <Row label={tr('Kind')}>
+          <NativeSelect size="sm" wrapperClassName="w-full" value={p.kind} onChange={(e) => up({ kind: e.target.value as typeof p.kind })}>
+            {PATH_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+          </NativeSelect>
+        </Row>
+        <Row label={tr('Width (m)')}><Num value={p.width} step={0.5} min={0.2} onChange={(v) => up({ width: v ?? p.width })} /></Row>
+        <Row label={tr('Material')}><MaterialSelect doc={doc} value={p.material} onChange={(v) => up({ material: v })} empty={tr('(by kind)')} /></Row>
+        <Row label={tr('Carve (m)')} hint={tr('Dig below the terrain (rivers)')}><Num value={p.carve} step={0.1} min={0} onChange={(v) => up({ carve: v ?? 0 })} /></Row>
+        <Row label={tr('Options')}>
+          <div className="flex flex-wrap gap-2">
+            <Check label={tr('flatten')} value={p.flatten} onChange={(v) => up({ flatten: v })} />
+            <Check label={tr('smooth')} value={p.smooth} onChange={(v) => up({ smooth: v })} />
+            <Check label={tr('closed')} value={p.closed} onChange={(v) => up({ closed: v })} />
+          </div>
+        </Row>
+        {doc.teams.length > 0 && <Row label={tr('Team')}><TeamSelect doc={doc} value={p.team} onChange={(v) => up({ team: v })} /></Row>}
+        <p className="text-[11px] text-muted-foreground">{tr('{count} points · drag a point to move it, drag the line to move the path', { count: p.points.length })}</p>
+      </Section>
+    )
+  }
+  if (selection?.type === 'region') {
+    const r = doc.regions.find((x) => x.id === selection.id)
+    if (!r) return null
+    const up = (patch: Partial<typeof r>) => commit({ ...doc, regions: doc.regions.map((x) => (x.id === r.id ? { ...x, ...patch } : x)) })
+    return (
+      <Section title={tr('Region')} actions={<Button size="icon-xs" variant="ghost" title={tr('Delete (Del)')} aria-label={tr('Delete (Del)')} onClick={onDelete}><Trash2 /></Button>}>
+        <Row label={tr('Name')}><Text value={r.name} onChange={(v) => up({ name: v })} /></Row>
+        <Row label={tr('Kind')}>
+          <NativeSelect size="sm" wrapperClassName="w-full" value={r.kind} onChange={(e) => up({ kind: e.target.value as typeof r.kind })}>
+            {REGION_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+          </NativeSelect>
+        </Row>
+        <Row label={tr('Material')}><MaterialSelect doc={doc} value={r.material} onChange={(v) => up({ material: v })} /></Row>
+        <Row label={tr('Level height')} hint={tr('Levels the terrain inside (0..1); empty = keep')}><Num value={r.height} allowEmpty step={0.05} min={0} max={1} onChange={(v) => up({ height: v })} /></Row>
+        <Row label={tr('Soft edge (m)')}><Num value={r.feather} step={0.5} min={0} onChange={(v) => up({ feather: v ?? 0 })} /></Row>
+        {doc.teams.length > 0 && <Row label={tr('Team')}><TeamSelect doc={doc} value={r.team} onChange={(v) => up({ team: v })} /></Row>}
+      </Section>
+    )
+  }
+  return <MapSettings doc={doc} catalog={catalog} commit={commit} />
+}
+
+function Check({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-center gap-1 text-xs">
+      <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      {label}
+    </label>
+  )
+}
+
+function MapSettings({ doc, catalog, commit }: { doc: MapDoc; catalog?: MapCatalog; commit: Commit }) {
+  const t = doc.terrain
+  const upT = (patch: Partial<typeof t>) => commit({ ...doc, terrain: { ...t, ...patch } })
+  const upL = (patch: Partial<MapDoc['look']>) => commit({ ...doc, look: { ...doc.look, ...patch } })
+  const upM = (id: string, patch: Partial<Material>) => commit({ ...doc, materials: doc.materials.map((m) => (m.id === id ? { ...m, ...patch } : m)) })
+  return (
+    <div className="space-y-3">
+      <p className="text-[11px] text-muted-foreground">{tr('Nothing selected: map settings. Click an object, path or region to edit it.')}</p>
+      <Section title={tr('Map')}>
+        <Row label={tr('Name')}><Text value={doc.name} onChange={(v) => commit({ ...doc, name: v.replace(/[^\w-]/g, '_') || 'map' })} /></Row>
+        <Row label={tr('Theme')} hint={tr('Describes the place; used in AI prompts with the project style')}><Text value={doc.theme} onChange={(v) => commit({ ...doc, theme: v })} /></Row>
+        <Row label={tr('Size (m)')}><span className="font-mono text-xs">{doc.size[0]} × {doc.size[1]}</span></Row>
+        <Row label={tr('Seed')}><Num value={doc.seed} step={1} onChange={(v) => commit({ ...doc, seed: Math.round(v ?? 1) })} /></Row>
+      </Section>
+      <Section title={tr('Terrain')} actions={t.ops.length > 0 ? (
+        <Button size="xs" variant="ghost" onClick={() => upT({ ops: [] })} title={tr('Remove every sculpt stroke')}>{tr('Clear sculpt ({count})', { count: t.ops.length })}</Button>
+      ) : undefined}>
+        <Row label={tr('Generator')}>
+          <NativeSelect size="sm" wrapperClassName="w-full" value={t.generator} onChange={(e) => upT({ generator: e.target.value as typeof t.generator })}>
+            {['flat', 'hills', 'mountains', 'island', 'valley', 'plateaus'].map((g) => <option key={g} value={g}>{g}</option>)}
+          </NativeSelect>
+        </Row>
+        <Row label={tr('Base level')}><Num value={t.base} step={0.05} min={0} max={1} onChange={(v) => upT({ base: v ?? 0 })} /></Row>
+        <Row label={tr('Relief')}><Num value={t.relief} step={0.05} min={0} max={1} onChange={(v) => upT({ relief: v ?? 0 })} /></Row>
+        <Row label={tr('Feature size (m)')}><Num value={t.feature_size} step={5} min={1} onChange={(v) => upT({ feature_size: v ?? 40 })} /></Row>
+        <Row label={tr('Height range (m)')}><Num value={t.height_scale} step={1} min={0} onChange={(v) => upT({ height_scale: v ?? 16 })} /></Row>
+        <Row label={tr('Water level')} hint={tr('0..1; empty = no sea')}><Num value={t.water_level} allowEmpty step={0.02} min={0} max={1} onChange={(v) => upT({ water_level: v })} /></Row>
+        <Row label={tr('Erosion')}><Num value={t.erosion} step={5} min={0} max={60} onChange={(v) => upT({ erosion: Math.round(v ?? 0) })} /></Row>
+      </Section>
+      <Section title={tr('Materials')} actions={(
+        <Button size="icon-xs" variant="ghost" title={tr('Add material')} aria-label={tr('Add material')}
+          onClick={() => commit({ ...doc, materials: [...doc.materials, { id: newId('mat-'), name: '', preset: 'grass', color: null, color2: null, texture: null, tiling: 4, roughness: 0.8, rule: null, prompt: '' }] })}>
+          <Plus />
+        </Button>
+      )}>
+        {doc.materials.map((m) => (
+          <div key={m.id} className="space-y-1 rounded-md border p-1.5">
+            <div className="flex items-center gap-1.5">
+              <img src={mapApi.swatchUrl(m.preset, m.color, m.color2)} alt="" className="size-8 rounded" />
+              <div className="min-w-0 flex-1"><Text value={m.name || m.id} onChange={(v) => upM(m.id, { name: v })} /></div>
+              <NativeSelect size="sm" aria-label={tr('Texture preset')} value={m.preset} onChange={(e) => upM(m.id, { preset: e.target.value })}>
+                {(catalog?.materials ?? []).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+              </NativeSelect>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              <Color value={m.color} onChange={(v) => upM(m.id, { color: v })} />
+              <Color value={m.color2} onChange={(v) => upM(m.id, { color2: v })} />
+              <Num value={m.tiling} step={0.5} min={0.1} onChange={(v) => upM(m.id, { tiling: v ?? 4 })} />
+            </div>
+            {m.texture && <p className="truncate font-mono text-[10px] text-muted-foreground" title={m.texture}>{tr('texture: {ref}', { ref: m.texture })}</p>}
+          </div>
+        ))}
+        {doc.paint.length > 0 && (
+          <Button size="xs" variant="ghost" onClick={() => commit({ ...doc, paint: [] })}>{tr('Clear painted strokes ({count})', { count: doc.paint.length })}</Button>
+        )}
+      </Section>
+      <Section title={tr('Lighting')}>
+        <Row label={tr('Tint')}><Color value={doc.look.tint} onChange={(v) => upL({ tint: v })} /></Row>
+        <Row label={tr('Ambient')}><Num value={doc.look.ambient} step={0.05} min={0.2} max={1.5} onChange={(v) => upL({ ambient: v ?? 1 })} /></Row>
+        <Row label={tr('Glow')} hint={tr('Lamps, fires and magic')}><Num value={doc.look.glow} step={0.1} min={0} max={2} onChange={(v) => upL({ glow: v ?? 1 })} /></Row>
+        <Row label={tr('Relief shading')}><Num value={doc.look.relief} step={0.1} min={0} max={3} onChange={(v) => upL({ relief: v ?? 1 })} /></Row>
+        <Row label={tr('Vignette')}><Num value={doc.look.vignette} step={0.05} min={0} max={1} onChange={(v) => upL({ vignette: v ?? 0 })} /></Row>
+        <Row label={tr('Sun azimuth (°)')}><Num value={doc.look.sun_azimuth} step={15} onChange={(v) => upL({ sun_azimuth: v ?? 315 })} /></Row>
+        <Row label={tr('Water color')}><Color value={doc.look.water_color} onChange={(v) => upL({ water_color: v })} /></Row>
+      </Section>
+      {doc.teams.length > 0 && (
+        <Section title={tr('Teams')}>
+          {doc.teams.map((t2) => (
+            <div key={t2.id} className="grid grid-cols-[1fr_3rem] gap-1">
+              <Text value={t2.name} onChange={(v) => commit({ ...doc, teams: doc.teams.map((x) => (x.id === t2.id ? { ...x, name: v } : x)) })} />
+              <Color value={t2.color} onChange={(v) => commit({ ...doc, teams: doc.teams.map((x) => (x.id === t2.id ? { ...x, color: v } : x)) })} />
+            </div>
+          ))}
+        </Section>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- fill and scatter
+
+const FILL_EXAMPLES = [
+  tr('dense dead forest in the jungle, gas lamps along the lanes, graves near the river, night'),
+  tr('rocks and cliffs on the edges, bushes along the roads'),
+  tr('ruins and statues in the jungle, fires in the bases, fog'),
+]
+
+export function ScatterPanel({ project, doc, kinds, commit, evaluation }: { project: Project; doc: MapDoc; kinds: Map<string, Kind>; commit: Commit; evaluation: Evaluation | null }) {
+  const [prompt, setPrompt] = useState('')
+  const [replace, setReplace] = useState(false)
+  const [llm, setLlm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [notes, setNotes] = useState<string[]>([])
+  const counts = useMemo(() => {
+    const c = new Map<string, number>()
+    for (const i of evaluation?.scatter ?? []) c.set(i.rule, (c.get(i.rule) ?? 0) + 1)
+    return c
+  }, [evaluation])
+  const fill = async () => {
+    if (!prompt.trim()) return
+    setBusy(true)
+    try {
+      const r = await mapApi.fillPlan(project.slug, doc, prompt, replace, llm)
+      if (!r.plan.rules.length && !r.plan.look) {
+        toast.error(tr('Nothing in the prompt matches a fill preset (try: forest, rocks, graves, lamps, fences, bushes, ruins, statues, fires, night, fog).'))
+      } else {
+        commit(r.doc)
+        toast.success(tr('{count} fill rules added', { count: r.plan.rules.length }))
+      }
+      setNotes(r.plan.notes)
+    } catch (e) {
+      toast.error(String(e instanceof Error ? e.message : e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const upR = (id: string, patch: Partial<ScatterRule>) => commit({ ...doc, scatter: doc.scatter.map((r) => (r.id === id ? { ...r, ...patch } : r)) })
+  const regionKeys = useMemo(() => [...new Set([...doc.regions.map((r) => r.kind), ...doc.regions.map((r) => r.id)])], [doc.regions])
+  return (
+    <div className="space-y-3">
+      <Section title={tr('Fill from prompt')}>
+        <Textarea className="min-h-20 text-xs" value={prompt} placeholder={FILL_EXAMPLES[0]} onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) fill() }} />
+        <div className="flex flex-wrap gap-1">
+          {FILL_EXAMPLES.map((ex) => (
+            <button key={ex} type="button" className="rounded border px-1.5 py-0.5 text-left text-[10px] text-muted-foreground hover:bg-muted" onClick={() => setPrompt(ex)}>{ex}</button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Check label={tr('replace existing rules')} value={replace} onChange={setReplace} />
+          <Check label={tr('rewrite with local LLM')} value={llm} onChange={setLlm} />
+        </div>
+        <Button size="sm" className="w-full" onClick={fill} disabled={busy || !prompt.trim()}>
+          {busy ? <Loader2 className="animate-spin" /> : <Sparkles />}{' '}{tr('Fill')}
+        </Button>
+        {notes.length > 0 && <ul className="list-disc pl-4 text-[11px] text-muted-foreground">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      </Section>
+      <Section title={tr('Scatter rules ({count})', { count: doc.scatter.length })} actions={(
+        <Button size="icon-xs" variant="ghost" title={tr('Add rule')} aria-label={tr('Add rule')}
+          onClick={() => commit({ ...doc, scatter: [...doc.scatter, {
+            id: newId('scatter-'), name: tr('New rule'), items: [{ kind: 'tree', asset: null, weight: 1, scale_min: 0.8, scale_max: 1.2, radius: null }], density: 2, min_distance: 3,
+            regions: [], exclude_regions: [], materials: [], height_min: null, height_max: null, slope_max: null, path_distance_min: 2, path_distance_max: null, paths: [],
+            object_distance_min: 2, mode: 'area', avoid_water: true, align_to_path: false, seed: 0, enabled: true, layer: 'scatter',
+          }] })}>
+          <Plus />
+        </Button>
+      )}>
+        {doc.scatter.map((r) => (
+          <details key={r.id} className={cn('rounded-md border p-1.5 text-xs', !r.enabled && 'opacity-60')}>
+            <summary className="flex cursor-pointer items-center gap-1.5">
+              <input type="checkbox" checked={r.enabled} aria-label={tr('Enabled')} onClick={(e) => e.stopPropagation()} onChange={(e) => upR(r.id, { enabled: e.target.checked })} />
+              <span className="min-w-0 flex-1 truncate font-medium">{r.name || r.id}</span>
+              <span className="text-muted-foreground">{counts.get(r.id) ?? 0}</span>
+              <Button size="icon-xs" variant="ghost" title={tr('Delete rule')} aria-label={tr('Delete rule')} onClick={(e) => { e.preventDefault(); commit({ ...doc, scatter: doc.scatter.filter((x) => x.id !== r.id) }) }}><Trash2 /></Button>
+            </summary>
+            <div className="mt-2 space-y-1.5">
+              <Row label={tr('Name')}><Text value={r.name} onChange={(v) => upR(r.id, { name: v })} /></Row>
+              <Row label={tr('Mode')}>
+                <NativeSelect size="sm" wrapperClassName="w-full" value={r.mode} onChange={(e) => upR(r.id, { mode: e.target.value as ScatterRule['mode'] })}>
+                  <option value="area">{tr('fill area')}</option>
+                  <option value="along_path">{tr('rows along paths')}</option>
+                </NativeSelect>
+              </Row>
+              <Row label={tr('Density')} hint={tr('Instances per 100 m²')}><Num value={r.density} step={0.5} min={0} max={100} onChange={(v) => upR(r.id, { density: v ?? 0 })} /></Row>
+              <Row label={tr('Spacing (m)')}><Num value={r.min_distance} step={0.5} min={0.2} onChange={(v) => upR(r.id, { min_distance: v ?? 1 })} /></Row>
+              <Row label={tr('Only in')} hint={tr('Region kinds or ids, comma separated; empty = whole map')}>
+                <Text value={r.regions.join(', ')} placeholder={regionKeys.slice(0, 3).join(', ')} onChange={(v) => upR(r.id, { regions: v.split(',').map((s) => s.trim()).filter(Boolean) })} />
+              </Row>
+              <Row label={tr('Avoid')}><Text value={r.exclude_regions.join(', ')} onChange={(v) => upR(r.id, { exclude_regions: v.split(',').map((s) => s.trim()).filter(Boolean) })} /></Row>
+              <Row label={tr('Path distance')} hint={tr('Min / max meters from paths')}>
+                <div className="grid grid-cols-2 gap-1">
+                  <Num value={r.path_distance_min} allowEmpty step={0.5} min={0} onChange={(v) => upR(r.id, { path_distance_min: v })} />
+                  <Num value={r.path_distance_max} allowEmpty step={0.5} min={0} onChange={(v) => upR(r.id, { path_distance_max: v })} />
+                </div>
+              </Row>
+              <Row label={tr('Max slope (°)')}><Num value={r.slope_max} allowEmpty step={5} min={0} max={90} onChange={(v) => upR(r.id, { slope_max: v })} /></Row>
+              <Row label={tr('Seed')}><Num value={r.seed} step={1} onChange={(v) => upR(r.id, { seed: Math.round(v ?? 0) })} /></Row>
+              <div className="space-y-1">
+                {r.items.map((it, i) => (
+                  <div key={i} className="grid grid-cols-[1fr_3.5rem_1.5rem] items-center gap-1">
+                    <NativeSelect size="sm" value={it.kind} onChange={(e) => upR(r.id, { items: r.items.map((x, j) => (j === i ? { ...x, kind: e.target.value } : x)) })}>
+                      {[...kinds.values()].map((k) => <option key={k.id} value={k.id}>{k.title}</option>)}
+                    </NativeSelect>
+                    <Num value={it.weight} step={0.5} min={0.1} onChange={(v) => upR(r.id, { items: r.items.map((x, j) => (j === i ? { ...x, weight: v ?? 1 } : x)) })} />
+                    <Button size="icon-xs" variant="ghost" aria-label={tr('Remove item')} disabled={r.items.length < 2} onClick={() => upR(r.id, { items: r.items.filter((_, j) => j !== i) })}><Trash2 /></Button>
+                    <div className="col-span-3">
+                      <AssetRefPicker project={project.slug} value={it.asset} compact onChange={(v) => upR(r.id, { items: r.items.map((x, j) => (j === i ? { ...x, asset: v } : x)) })} />
+                    </div>
+                  </div>
+                ))}
+                <Button size="xs" variant="ghost" onClick={() => upR(r.id, { items: [...r.items, { kind: 'rock', asset: null, weight: 1, scale_min: 0.8, scale_max: 1.2, radius: null }] })}>
+                  <Plus />{' '}{tr('Item')}
+                </Button>
+              </div>
+            </div>
+          </details>
+        ))}
+      </Section>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- assets
+
+export function AssetsPanel({ project, doc, kinds, refs, commit, getDoc }: { project: Project; doc: MapDoc; kinds: Map<string, Kind>; refs: Refs; commit: Commit; getDoc: () => MapDoc }) {
+  const [target, setTarget] = useState<'auto' | '2d' | '3d'>('auto')
+  const plan = useQuery({
+    queryKey: ['map-asset-plan', project.slug, target, JSON.stringify([doc.objects.map((o) => [o.kind, o.asset, o.team]), doc.scatter.map((r) => r.items), doc.teams])],
+    queryFn: () => mapApi.assetPlan(project.slug, doc, target),
+  })
+  // kinds used in the map with the asset currently set on them
+  const used = useMemo(() => {
+    const m = new Map<string, { count: number; assets: Set<string> }>()
+    const add = (k: string, a: string | null) => {
+      const e = m.get(k) ?? { count: 0, assets: new Set<string>() }
+      e.count++
+      if (a) e.assets.add(a)
+      m.set(k, e)
+    }
+    for (const o of doc.objects) add(o.kind, o.asset)
+    for (const r of doc.scatter) for (const it of r.items) add(it.kind, it.asset)
+    return [...m.entries()].sort((a, b) => b[1].count - a[1].count)
+  }, [doc])
+  const setKindAsset = (k: string, ref: string | null, team?: string | null) => {
+    const d = getDoc()
+    commit({
+      ...d,
+      objects: d.objects.map((o) => (o.kind === k && (team === undefined || o.team === team) ? { ...o, asset: ref } : o)),
+      scatter: team === undefined ? d.scatter.map((r) => ({ ...r, items: r.items.map((it) => (it.kind === k ? { ...it, asset: ref } : it)) })) : d.scatter,
+    })
+  }
+  // generation: submits the jobs; jobs that depend on a master wait for it; each result is linked to the map
+  const [running, setRunning] = useState<Record<string, { job: string; status: string }>>({})
+  const queue = useRef<{ jobs: AssetJob[] }>({ jobs: [] })
+  const submitJob = async (j: AssetJob, input?: string) => {
+    const params = { ...j.params, ...(input ? { input_asset: input } : {}) }
+    const r = await api.submitJob({ project: project.slug, pipeline: j.pipeline, params, asset: j.asset, folder: j.folder, category: j.category })
+    setRunning((s) => ({ ...s, [j.id]: { job: r.id, status: 'queued' } }))
+  }
+  useEffect(() => onForgeEvent((e) => {
+    if (e.type !== 'job') return
+    const entry = Object.entries(running).find(([, v]) => v.job === e.job.id)
+    if (!entry) return
+    const [jid] = entry
+    setRunning((s) => ({ ...s, [jid]: { ...s[jid], status: e.job.status } }))
+    if (e.job.status === 'done' && e.job.result) {
+      const j = queue.current.jobs.find((x) => x.id === jid)
+      if (!j) return
+      const slug = e.job.result.split('@')[0]
+      setKindAsset(j.kind, slug, j.team ?? undefined)
+      for (const dep of queue.current.jobs.filter((x) => x.depends_on === jid)) void submitJob(dep, slug).catch((err) => toast.error(String(err)))
+    }
+  }))
+  const generate = async (jobs: AssetJob[]) => {
+    queue.current.jobs = [...queue.current.jobs.filter((x) => !jobs.some((y) => y.id === x.id)), ...jobs]
+    try {
+      for (const j of jobs.filter((x) => !x.depends_on || !jobs.some((y) => y.id === x.depends_on))) await submitJob(j)
+      toast.message(tr('{count} generation jobs queued; results are linked to the map as they finish (then save)', { count: jobs.length }))
+    } catch (err) {
+      toast.error(String(err))
+    }
+  }
+  const jobs = plan.data?.jobs ?? []
+  return (
+    <div className="space-y-3">
+      <Section title={tr('Assets in the map')}>
+        <p className="text-[11px] text-muted-foreground">{tr('Pick an asset for every object or scatter item of a kind, from this or another project. Without an asset the exports use a placeholder shape.')}</p>
+        {used.map(([k, e]) => {
+          const first = [...e.assets][0] ?? null
+          return (
+            <div key={k} className="space-y-1 rounded-md border p-1.5">
+              <div className="flex items-center gap-1 text-xs">
+                <span className="font-medium">{kinds.get(k)?.title ?? k}</span>
+                <span className="text-muted-foreground">×{e.count}</span>
+                {e.assets.size > 1 && <span className="ml-auto text-[10px] text-muted-foreground">{tr('{count} different assets', { count: e.assets.size })}</span>}
+              </div>
+              <AssetRefPicker project={project.slug} value={first} resolved={first ? refs.get(first)?.ref : undefined} onChange={(v) => setKindAsset(k, v)} />
+            </div>
+          )
+        })}
+      </Section>
+      <Section title={tr('Generate the missing assets')}>
+        <p className="text-[11px] text-muted-foreground">
+          {plan.data?.souls
+            ? tr('The project has a Creator Soul: props are generated with it (2d.soul).')
+            : tr('Generated in the project style (style written first in the prompt). The second team gets an edit of the first team\'s asset, so both stay identical except for the colors.')}
+        </p>
+        <Row label={tr('Output')}>
+          <NativeSelect size="sm" wrapperClassName="w-full" value={target} onChange={(e) => setTarget(e.target.value as typeof target)}>
+            <option value="auto">{tr('auto (3D structures, 2D props)')}</option>
+            <option value="2d">{tr('2D top-down sprites')}</option>
+            <option value="3d">{tr('3D models (for the engines)')}</option>
+          </NativeSelect>
+        </Row>
+        {plan.isLoading && <p className="text-xs text-muted-foreground">{tr('loading…')}</p>}
+        {jobs.length === 0 && plan.data && <p className="text-xs text-emerald-500">{tr('Every kind has an asset.')}</p>}
+        {jobs.map((j) => (
+          <div key={j.id} className="flex items-center gap-1.5 text-xs">
+            <span className="min-w-0 flex-1 truncate" title={String(j.params.prompt ?? j.params.instruction ?? '')}>
+              {j.title}{j.team ? ` · ${doc.teams.find((t) => t.id === j.team)?.name ?? j.team}` : ''} <span className="text-muted-foreground">({j.pipeline})</span>
+            </span>
+            {running[j.id] ? <span className="text-[10px] text-muted-foreground">{running[j.id].status}</span> : (
+              <Button size="xs" variant="ghost" onClick={() => generate(j.depends_on ? jobs.filter((x) => x.id === j.depends_on || x.id === j.id) : [j])}>{tr('Generate')}</Button>
+            )}
+          </div>
+        ))}
+        {jobs.length > 1 && (
+          <Button size="sm" className="w-full" onClick={() => generate(jobs)} disabled={Object.keys(running).length > 0}>
+            <Sparkles />{' '}{tr('Generate all ({count})', { count: jobs.length })}
+          </Button>
+        )}
+      </Section>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- report and layers
+
+export function ReportPanel({ report, stale }: { report?: MapReport; stale: boolean }) {
+  if (!report) return <p className="text-xs text-muted-foreground">{tr('loading…')}</p>
+  const checks = [...report.checks].sort((a, b) => Number(a.ok) - Number(b.ok) || (a.level === 'error' ? -1 : 1))
+  return (
+    <div className="space-y-2 text-xs">
+      <div className={cn('rounded px-2 py-1 font-medium', report.ok ? 'bg-emerald-600/15 text-emerald-500' : 'bg-destructive/15 text-destructive')}>
+        {report.ok ? tr('Validators pass') : tr('The map has errors')}{stale && ` · ${tr('updating…')}`}
+      </div>
+      <ul className="space-y-1">
+        {checks.map((c, i) => (
+          <li key={`${c.id}-${i}`} className="flex gap-1.5">
+            {c.ok ? <CircleCheck className="mt-0.5 size-3.5 shrink-0 text-emerald-500" /> : c.level === 'error' ? <CircleX className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+              : c.level === 'warning' ? <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-500" /> : <Info className="mt-0.5 size-3.5 shrink-0 text-sky-500" />}
+            <span><span className="font-mono text-[10px] text-muted-foreground">{c.id}</span> {c.message}</span>
+          </li>
+        ))}
+      </ul>
+      {Object.keys(report.stats).length > 0 && (
+        <dl className="grid grid-cols-2 gap-x-2 gap-y-0.5 border-t pt-2">
+          {Object.entries(report.stats).map(([k, v]) => (
+            <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="font-mono">{String(v)}</dd></div>
+          ))}
+        </dl>
+      )}
+    </div>
+  )
+}
+
+export function LayersPanel({ doc, commit, hidden, setHidden }: { doc: MapDoc; commit: Commit; hidden: Set<string>; setHidden: (s: Set<string>) => void }) {
+  const counts: Record<string, number> = {}
+  for (const x of [...doc.objects, ...doc.paths, ...doc.regions, ...doc.scatter]) counts[x.layer] = (counts[x.layer] ?? 0) + 1
+  return (
+    <div className="space-y-1 text-xs">
+      {doc.layers.map((l) => (
+        <div key={l.id} className="flex items-center gap-1.5 rounded border px-2 py-1">
+          <button type="button" aria-label={tr('Show/hide {layer}', { layer: l.name || l.id })}
+            onClick={() => { const n = new Set(hidden); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); setHidden(n) }}>
+            {hidden.has(l.id) ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+          </button>
+          <button type="button" aria-label={tr('Lock/unlock {layer}', { layer: l.name || l.id })}
+            onClick={() => commit({ ...doc, layers: doc.layers.map((x) => (x.id === l.id ? { ...x, locked: !x.locked } : x)) })}>
+            {l.locked ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5 text-muted-foreground" />}
+          </button>
+          <span className="flex-1">{l.name || l.id}</span>
+          <span className="text-muted-foreground">{counts[l.id] ?? 0}</span>
+        </div>
+      ))}
+      <p className="pt-1 text-[11px] text-muted-foreground">{tr('Hidden layers are only hidden in the editor; locked layers cannot be selected. Engine exports put each layer in its own group.')}</p>
+    </div>
+  )
+}

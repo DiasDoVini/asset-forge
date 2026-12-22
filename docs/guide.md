@@ -29,6 +29,7 @@ and references) and export to engines (Godot, Unity, XNA/tModLoader).
 - [VFX (`forge_vfx`)](#vfx-forge_vfx)
 - [Video (`forge_video`)](#video-forge_video)
 - [Pixel Studio (`forge_pixel`)](#pixel-studio-forge_pixel)
+- [Maps (`forge_map`)](#maps-forge_map)
 - [Adult content (18+)](#adult-content-18)
 - [Creator Souls (references reusable across projects)](#creator-souls-references-reusable-across-projects)
 - [Job history](#job-history)
@@ -50,6 +51,7 @@ packages/forge_audio   SFX, music, retro sounds (sfxr), editing and mixing
 packages/forge_vfx     portable shaders (GLSL) and particle systems, with export to engines
 packages/forge_video   text/image→video (Wan 2.2), extension, segment regeneration and editing
 packages/forge_pixel   Pixel Studio: deterministic pixel art (no AI), with acceptance validators
+packages/forge_map     Maps: top-down map generator/editor with Godot, Unity, Unreal and Tiled export
 web/                   UI (Vite + React + shadcn/ui); modules in web/src/modalities/<name>
 comfy/                 dedicated ComfyUI instances (Hunyuan3D :8189, TRELLIS.2 :8190), models and custom nodes
 scripts/               launch.ps1, comfy-desktop.ps1, install-shortcut.ps1, download_models.py
@@ -593,6 +595,13 @@ follow a reference platformer game (16 PPU). The project configuration (canvas, 
 
 The package also includes bone-based character assembly (`rig.py`) and preview utilities (zoom, contact sheet,
 onion skin). The acceptance tests are in `packages/forge_pixel/tests/`.
+
+## Maps (`forge_map`)
+
+Top-down game maps: generate one from a template (MOBA, arena, island, highlands, river valley, town, blank) and a
+theme, edit it in the browser (objects, paths, regions, sculpting, material painting, symmetric editing), fill it
+from a prompt with rule-based scatter, use assets from any project, generate the missing ones in the project style,
+and export it to Godot 4, Unity, Unreal Engine 5 and Tiled. See [maps.md](maps.md).
 
 ## Adult content (18+)
 

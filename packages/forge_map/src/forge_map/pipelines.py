@@ -1,0 +1,331 @@
+"""Pipelines of the Map modality (CPU and deterministic, except map.textures which uses the image models).
+
+- map.generate  new map from a layout template and a theme, optionally filled from a prompt
+- map.build     saves an edited map document (the web editor and agents) and bakes it again
+- map.fill      adds scatter rules from a prompt ("dense dead forest in the jungle, lamps along the lanes, night")
+- map.link      points objects/scatter of some kinds at assets (any project: other-project:slug)
+- map.textures  generates the materials' textures with AI in the project style (seamless), stored in the map
+
+Each version writes:
+    map.json          primary  — the editable document (asset-forge-map/1)
+    topdown.png       preview  — top-down render with objects
+    base.png          part     — render without objects (background of the web editor)
+    heightmap.png     texture  — 16-bit heights (0 = lowest, 65535 = highest)
+    terrain.glb       part     — terrain mesh with the baked albedo
+    scatter.json      part     — the scatter instances
+    textures/*.png    texture  — material textures (AI or picked), when there are any
+    report.json/.md   report   — validators (generic + genre rules)
+"""
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any, Literal
+
+import numpy as np
+from pydantic import Field
+
+from forge_core import OutputFile, Pipeline, PipelineParams
+from forge_core.i18n import tr
+from forge_core.pipeline import Context
+
+from . import doc as docmod
+from .assets import AssetResolver
+from .build import build
+from .materials import hex_rgb, rgb_hex
+from .render import RenderOptions, render
+from .templates import TEMPLATES, TemplateParams, generate
+from .themes import THEMES
+from .validate import validate
+
+TemplateId = Literal["blank", "island", "highlands", "river_valley", "town", "arena", "moba"]
+ThemeId = Literal["gothic_victorian", "verdant_fantasy", "arid_desert", "frozen_north"]
+
+
+def _resolver(ctx: Context) -> AssetResolver:
+    return AssetResolver(ctx.project, ctx.version_dir)
+
+
+def _input_doc(ctx: Context) -> docmod.MapDoc:
+    files = [f for f in ctx.input_files() if f.name == "map.json"] or ctx.input_files("primary")
+    if not files:
+        raise ValueError(tr("input asset has no map.json"))
+    return docmod.parse(files[0].read_text(encoding="utf-8"))
+
+
+def _carry_textures(ctx: Context) -> None:
+    """Copies textures/ of the input version (AI or picked material textures) into the new version."""
+    if ctx.input is None:
+        return
+    src = ctx.project.store.version_dir(ctx.input.slug, ctx.input.version) / "textures"
+    if src.is_dir():
+        shutil.copytree(src, ctx.version_dir / "textures", dirs_exist_ok=True)
+
+
+def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, labels: bool = False) -> list[OutputFile]:
+    """Bakes the document and writes every file of a map version; fills ctx.meta."""
+    from .engines.common import height16, png16
+    from .mesh import write_glb
+
+    out = ctx.version_dir
+    ctx.progress(0.1, tr("terrain and materials"))
+    b = build(d, _resolver(ctx))
+    ctx.check_cancelled()
+    ctx.progress(0.45, tr("rendering the top-down view"))
+    top = render(b, RenderOptions(size=render_size, labels=labels))
+    base = render(b, RenderOptions(size=min(render_size, 1536), objects=False))
+    ctx.check_cancelled()
+    ctx.progress(0.75, tr("terrain mesh"))
+    (out / "map.json").write_text(d.to_json(), encoding="utf-8")
+    top.save(out / "topdown.png")
+    base.save(out / "base.png")
+    rows, cols = b.grid.shape
+    h16, top_m = height16(b, rows, cols)
+    png16(h16).save(out / "heightmap.png")
+    write_glb(b, out / "terrain.glb")
+    (out / "scatter.json").write_text(json.dumps([i.to_dict() for i in b.instances]), encoding="utf-8")
+    ctx.progress(0.9, tr("validating"))
+    rep = validate(b)
+    (out / "report.json").write_text(json.dumps(rep.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "report.md").write_text(rep.to_markdown(), encoding="utf-8")
+    files = [OutputFile(out / "map.json", "primary", "application/json"),
+             OutputFile(out / "topdown.png", "preview", "image/png"),
+             OutputFile(out / "base.png", "part", "image/png"),
+             OutputFile(out / "heightmap.png", "texture", "image/png"),
+             OutputFile(out / "terrain.glb", "part", "model/gltf-binary"),
+             OutputFile(out / "scatter.json", "part", "application/json"),
+             OutputFile(out / "report.json", "report", "application/json"),
+             OutputFile(out / "report.md", "report", "text/markdown")]
+    tex = out / "textures"
+    if tex.is_dir():
+        files += [OutputFile(p, "texture", "image/png") for p in sorted(tex.glob("*.png"))]
+    ctx.meta["kind"] = "map"
+    ex = ctx.meta.setdefault("extra", {})
+    ex["map"] = {"size": list(d.size), "template": d.template, "theme": d.theme_preset, "objects": len(d.objects),
+                 "scatter": len(b.instances), "materials": len(d.materials), "max_height_m": round(top_m, 2),
+                 "base_size": list(base.size)}
+    ex["validation"] = rep.summary()
+    ctx.log(tr("map: {objects} objects, {scatter} scattered, report {status}", objects=len(d.objects),
+               scatter=len(b.instances), status=tr("OK") if rep.ok else tr("with errors")))
+    return files
+
+
+def tint_to_palette(d: docmod.MapDoc, palette: list[str], amount: float = 0.45) -> None:
+    """Moves each material color toward the nearest color of the project palette (style / Creator Soul)."""
+    pal = [hex_rgb(c) for c in palette if c]
+    if not pal:
+        return
+    from .materials import preset
+
+    for m in d.materials:
+        for attr, fallback in (("color", preset(m.preset).color), ("color2", preset(m.preset).color2)):
+            c = hex_rgb(getattr(m, attr) or fallback)
+            near = min(pal, key=lambda p: float(np.sum((p - c) ** 2)))
+            setattr(m, attr, rgb_hex(c * (1 - amount) + near * amount))
+
+
+# ---------------------------------------------------------------- map.generate
+
+class GenerateParams(PipelineParams):
+    template: TemplateId = Field("moba", description="layout: blank, island, highlands, river_valley, town, arena, moba")
+    theme: ThemeId = Field("verdant_fantasy", description="look: materials, lighting, scatter, names and asset prompts")
+    size: float | None = Field(None, ge=16, le=4096, description="side in meters (empty = the template's)")
+    seed: int = 1
+    lanes: int = Field(3, ge=1, le=3, description="moba: number of lanes")
+    density: float = Field(1.0, ge=0, le=4, description="multiplies every scatter density")
+    resolution: int | None = Field(None, ge=65, le=2049, description="height samples per side (empty = by size)")
+    prompt: str = Field("", description="fill from a prompt after building the layout (see map.fill)")
+    use_llm: bool = Field(False, description="rewrite the prompt with the local LLM before parsing it")
+    use_palette: bool = Field(True, description="tint the materials toward the project's palette (style or Soul)")
+    name: str = Field("", description="map name (used in exports)")
+    render_size: int = Field(2048, ge=256, le=4096)
+
+
+class GenerateMap(Pipeline):
+    id = "map.generate"
+    title = "Generate map"
+    description = ("Builds a complete, editable game map from a layout template (MOBA, island, highlands, river "
+                   "valley, town, arena) and a theme: terrain, materials, paths, regions, objects and rule-based "
+                   "scatter, with a top-down render and validators. Runs on CPU.")
+    resources = {"cpu"}
+    kind = "map"
+    Params = GenerateParams
+
+    def default_slug(self, params: GenerateParams) -> str:
+        return params.name or f"{params.theme.split('_')[0]} {params.template}"
+
+    def run(self, ctx: Context, p: GenerateParams) -> list[OutputFile]:
+        t = TEMPLATES[p.template]
+        d = generate(p.template, TemplateParams(size=p.size or t.default_size, seed=p.seed, theme=p.theme,
+                                                 lanes=p.lanes, resolution=p.resolution, density=p.density))
+        d.name = docmod_name(p.name or ctx.slug)
+        style = ctx.style("map")
+        if style.get("prompt"):
+            d.meta["style_prompt"] = style["prompt"][:400]
+        if p.use_palette and style.get("palette"):
+            tint_to_palette(d, style["palette"])
+        if p.prompt.strip():
+            from .fill import apply, plan
+
+            fp = plan(p.prompt, d, p.use_llm)
+            d = apply(d, fp)
+            for note in fp.notes:
+                ctx.log(note)
+        ctx.meta.update(seed=p.seed, prompt=p.prompt or None)
+        return write_outputs(ctx, d, p.render_size)
+
+
+def docmod_name(text: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in text).strip("_")[:48] or "map"
+
+
+# ---------------------------------------------------------------- map.build
+
+class BuildParams(PipelineParams):
+    input_asset: str | None = Field(None, description="map to update (empty with doc = new map)")
+    doc: dict[str, Any] | None = Field(None, description="the full map document (asset-forge-map/1); empty = rebuild "
+                                                         "the input as it is")
+    render_size: int = Field(2048, ge=256, le=4096)
+    labels: bool = Field(False, description="write object names on the top-down render")
+
+
+class BuildMap(Pipeline):
+    id = "map.build"
+    title = "Save map"
+    description = "Saves an edited map document as a new version and bakes terrain, render, mesh and report."
+    resources = {"cpu"}
+    kind = "map"
+    accepts_input = True
+    same_asset = True
+    Params = BuildParams
+
+    def default_slug(self, params: BuildParams) -> str:
+        return str((params.doc or {}).get("name") or "map")
+
+    def run(self, ctx: Context, p: BuildParams) -> list[OutputFile]:
+        if p.doc is not None:
+            d = docmod.parse(p.doc)
+        elif ctx.input is not None:
+            d = _input_doc(ctx)
+        else:
+            raise ValueError(tr("provide doc (map document) or input_asset"))
+        _carry_textures(ctx)
+        return write_outputs(ctx, d, p.render_size, p.labels)
+
+
+# ---------------------------------------------------------------- map.fill
+
+class FillParams(PipelineParams):
+    input_asset: str = Field(..., description="map to fill")
+    prompt: str = Field(..., description="what to add and where, e.g. 'dense dead forest in the jungle, gas lamps "
+                                         "along the lanes, graves near the river, night'")
+    use_llm: bool = Field(False, description="rewrite the prompt with the local LLM before parsing it")
+    replace: bool = Field(False, description="remove the existing scatter rules first")
+
+
+class FillMap(Pipeline):
+    id = "map.fill"
+    title = "Fill map from prompt"
+    description = ("Adds scatter rules (forests, rocks, graves, lamps along paths, fences, ruins...) and lighting "
+                   "from a prompt, in the map's theme. Understands places (jungle, base, river, lanes, roads, "
+                   "edges) and density words.")
+    resources = {"cpu"}
+    kind = "map"
+    requires_input = True
+    same_asset = True
+    Params = FillParams
+
+    def run(self, ctx: Context, p: FillParams) -> list[OutputFile]:
+        from .fill import apply, plan
+
+        d = _input_doc(ctx)
+        fp = plan(p.prompt, d, p.use_llm)
+        if not fp.rules and not fp.look:
+            raise ValueError(tr("nothing in the prompt matches a fill preset (try: forest, rocks, graves, lamps, "
+                                "fences, bushes, ruins, statues, fires, night, fog)"))
+        for note in fp.notes:
+            ctx.log(note)
+        _carry_textures(ctx)
+        ctx.meta["prompt"] = p.prompt
+        return write_outputs(ctx, apply(d, fp, p.replace))
+
+
+# ---------------------------------------------------------------- map.link
+
+class LinkParams(PipelineParams):
+    input_asset: str = Field(..., description="map to update")
+    assets: dict[str, str] = Field(..., description="kind -> asset ref (slug, slug@v003 or other-project:slug), "
+                                                    "e.g. {\"tower\": \"spire-tower\"}")
+    overwrite: bool = Field(False, description="also replace assets already set")
+
+
+class LinkAssets(Pipeline):
+    id = "map.link"
+    title = "Use assets in map"
+    description = "Points every object and scatter item of the given kinds at an asset, from this or another project."
+    resources = {"cpu"}
+    kind = "map"
+    requires_input = True
+    same_asset = True
+    Params = LinkParams
+
+    def run(self, ctx: Context, p: LinkParams) -> list[OutputFile]:
+        from .asset_plan import link
+
+        d, n = link(_input_doc(ctx), p.assets, p.overwrite)
+        ctx.log(tr("{n} objects and scatter items now use an asset", n=n))
+        _carry_textures(ctx)
+        return write_outputs(ctx, d)
+
+
+# ---------------------------------------------------------------- map.textures
+
+class TexturesParams(PipelineParams):
+    input_asset: str = Field(..., description="map whose materials get AI textures")
+    materials: list[str] = Field(default_factory=list, description="material ids (empty = every material)")
+    size: int = Field(1024, ge=256, le=2048)
+    seed: int | None = None
+
+
+class MapTextures(Pipeline):
+    id = "map.textures"
+    title = "AI textures for map materials"
+    description = ("Generates a seamless texture for each material in the project style (theme + material "
+                   "description), stores it in the map and uses it in the render and the exports.")
+    resources = {"gpu"}
+    kind = "map"
+    requires_input = True
+    same_asset = True
+    Params = TexturesParams
+
+    def run(self, ctx: Context, p: TexturesParams) -> list[OutputFile]:
+        from forge_2d.surface import Seamless, SeamlessParams
+
+        d = _input_doc(ctx)
+        _carry_textures(ctx)
+        tex_dir = ctx.version_dir / "textures"
+        tex_dir.mkdir(exist_ok=True)
+        todo = [m for m in d.materials if not p.materials or m.id in p.materials]
+        seamless = Seamless()
+        for i, m in enumerate(todo):
+            ctx.check_cancelled()
+            ctx.progress(0.05 + 0.6 * i / max(1, len(todo)), tr("texture {name}", name=m.name or m.id))
+            what = m.prompt or f"{m.name or m.preset} ground surface"
+            prompt = f"{what}, {d.theme}" if d.theme else what
+            tmp = ctx.version_dir / f".tex-{m.id}"
+            tmp.mkdir(exist_ok=True)
+            sub = Context(project=ctx.project, pipeline=seamless, version_dir=tmp, slug=ctx.slug, version=ctx.version,
+                      comfy_url=ctx.comfy_url, _on_log=ctx._on_log, _cancel=ctx._cancel)
+            outs = seamless.run(sub, SeamlessParams(prompt=prompt, size=p.size,
+                                                    seed=None if p.seed is None else p.seed + i))
+            src = next(o.path for o in outs if o.role == "primary")
+            dst = tex_dir / f"{docmod_name(m.id)}.png"
+            shutil.move(str(src), dst)
+            shutil.rmtree(tmp, ignore_errors=True)
+            m.texture = f"file:textures/{dst.name}"
+        return write_outputs(ctx, d)
+
+
+PIPELINES: list[Pipeline] = [GenerateMap(), BuildMap(), FillMap(), LinkAssets(), MapTextures()]
+__all__ = ["PIPELINES", "THEMES", "write_outputs"]

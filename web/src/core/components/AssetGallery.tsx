@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { NewPixelButton } from '@/modalities/pixel'
+import { NewMapButton } from '@/modalities/map'
 import { NewSpriteButton } from '@/modalities/2d/sprite/NewSprite'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -160,6 +161,7 @@ export function AssetGallery({ project }: { project: Project }) {
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
             <NewSpriteButton project={project} folder={folder || undefined} />
             <NewPixelButton project={project.slug} folder={folder || undefined} />
+            <NewMapButton project={project.slug} folder={folder || undefined} />
             <Button size="sm" variant="ghost" onClick={pickSheet} title={tr('Choose a PNG with several sprites in a grid: it is imported and opens in the slice editor')}>
               <Scissors />{' '}{tr('Slice sheet…')}
             </Button>

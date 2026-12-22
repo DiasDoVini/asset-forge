@@ -554,6 +554,9 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
     from .pixel_server import build_router as pixel_router
 
     app.include_router(pixel_router(projects))
+    from .map_server import build_router as map_router
+
+    app.include_router(map_router(projects))
     from .ai_server import build_router as ai_router
 
     app.include_router(ai_router(projects, jobs))
