@@ -63,6 +63,13 @@ def _carry_textures(ctx: Context) -> None:
         shutil.copytree(src, ctx.version_dir / "textures", dirs_exist_ok=True)
 
 
+def _water_height(b) -> float | None:
+    from .engines.common import water_height
+
+    h = water_height(b)
+    return None if h is None else round(h, 3)
+
+
 def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, labels: bool = False) -> list[OutputFile]:
     """Bakes the document and writes every file of a map version; fills ctx.meta."""
     from .engines.common import height16, png16
@@ -104,7 +111,7 @@ def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, label
     ex = ctx.meta.setdefault("extra", {})
     ex["map"] = {"size": list(d.size), "template": d.template, "theme": d.theme_preset, "objects": len(d.objects),
                  "scatter": len(b.instances), "materials": len(d.materials), "max_height_m": round(top_m, 2),
-                 "base_size": list(base.size)}
+                 "base_size": list(base.size), "water_height_m": _water_height(b)}
     ex["validation"] = rep.summary()
     ctx.log(tr("map: {objects} objects, {scatter} scattered, report {status}", objects=len(d.objects),
                scatter=len(b.instances), status=tr("OK") if rep.ok else tr("with errors")))

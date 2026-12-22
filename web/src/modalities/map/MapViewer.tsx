@@ -9,8 +9,8 @@ import { ImageViewer } from '@/core/components/ImageViewer'
 import type { PanelProps, ViewerProps } from '@/core/registry'
 import { useJobNav } from '@/core/useJobNav'
 import { Button } from '@/components/ui/button'
-import { MeshViewer } from '@/modalities/3d/MeshViewer'
 import { tr } from '@/core/i18n'
+import { Map3DView } from './Map3DView'
 import { MapEditor } from './MapEditor'
 import { ReportPanel } from './panels'
 import type { MapDoc, MapReport } from './types'
@@ -36,7 +36,7 @@ export function MapViewer({ asset, project }: ViewerProps) {
         )}
       </div>
       <div className="min-h-0 flex-1">
-        {mode === '3d' && glb ? <MeshViewer url={glb.url} file={glb} asset={asset} project={project} />
+        {mode === '3d' && glb ? <Map3DView asset={asset} />
           : top ? <ImageViewer url={top.url} file={top} asset={asset} project={project} />
             : <p className="p-4 text-sm text-muted-foreground">{tr('No render.')}</p>}
       </div>

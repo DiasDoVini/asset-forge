@@ -2023,5 +2023,13 @@
  "Hidden layers are only hidden in the editor; locked layers cannot be selected. Engine exports put each layer in its own group.": "Camadas ocultas ficam ocultas só no editor; camadas travadas não podem ser selecionadas. As exportações para engines põem cada camada no seu próprio grupo.",
  "Hide side panel": "Ocultar painel lateral",
  "Show side panel": "Mostrar painel lateral",
- "Open the editor in full page": "Abrir o editor em tela cheia"
+ "Open the editor in full page": "Abrir o editor em tela cheia",
+ "Objects": "Objetos",
+ "Scatter": "Espalhamento",
+ "Perspective": "Perspectiva",
+ "Top view": "Vista de cima",
+ "Reset view": "Redefinir vista",
+ "Vertical exaggeration of the relief (view only)": "Exagero vertical do relevo (só na visualização)",
+ "Stand-in shapes per kind; the engine exports place the linked assets.": "Formas provisórias por tipo; as exportações para engines posicionam os assets vinculados.",
+ "No 3D terrain in this version.": "Sem terreno 3D nesta versão."
 }
