@@ -1,6 +1,6 @@
 // Generic export: lists the exporters applicable to the asset (from any modality),
 // form from params_schema and download of the generated file/zip.
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Download, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { tr } from '@/core/i18n'
+import { exporterDescription, exporterTitle, translateParamsSchema } from '@/core/i18n/exporters'
 
 export function ExportDialog({ asset, project, trigger, initial }: {
   asset: AssetVersion
@@ -28,6 +29,9 @@ export function ExportDialog({ asset, project, trigger, initial }: {
   })
   const list = (exporters.data ?? []).filter((e) => e.show_in_dialog !== false)
   const current = list.find((e) => e.id === sel) ?? list[0]
+
+  const paramsSchema = useMemo(() => current && translateParamsSchema(current.params_schema), [current])
+  const currentDescription = current && exporterDescription(current)
 
   useEffect(() => setValues({}), [current?.id])
 
@@ -66,14 +70,14 @@ export function ExportDialog({ asset, project, trigger, initial }: {
                   type="button"
                   onClick={() => setSel(e.id)}
                   className={cn('rounded-md border px-2.5 py-1 text-sm', current?.id === e.id ? 'border-primary bg-primary/10' : 'hover:bg-muted')}
-                  title={e.description}
+                  title={exporterDescription(e)}
                 >
-                  {e.title}
+                  {exporterTitle(e)}
                 </button>
               ))}
             </div>
-            {current?.description && <p className="text-xs text-muted-foreground">{current.description}</p>}
-            {current && <SchemaForm schema={current.params_schema} value={values} onChange={setValues} />}
+            {currentDescription && <p className="text-xs text-muted-foreground">{currentDescription}</p>}
+            {paramsSchema && <SchemaForm schema={paramsSchema} value={values} onChange={setValues} />}
           </div>
         )}
         <DialogFooter>
