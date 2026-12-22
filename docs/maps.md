@@ -112,6 +112,8 @@ The asset page (**3D terrain**) and the 3D editor share one scene:
 - **Objects:** an object or scatter instance whose asset is a 3D model is drawn with that model (instanced, base on the
   ground, the model's size in meters times the instance scale). Kinds without a model get stand-ins built from a few
   parts (team-colored roofs, glowing lamps and crystals, layered tree crowns).
+- **Light:** the look's sun, tint (softened) and ambient, plus an environment map so metallic models have something to
+  reflect. **Daylight** switches to a neutral light to edit dark maps; it only changes the view.
 - **Cameras:** Orbit, Top view and **Walk / fly**. Walk/fly is first person with the pointer locked: the mouse looks,
   WASD or the arrows move, Shift runs, Space jumps (walk) or rises (fly), C descends, F switches walk and fly, the wheel
   changes the speed and Esc leaves. Walking follows the ground with gravity, stops at slopes over about 42° and slides
