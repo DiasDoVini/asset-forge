@@ -130,23 +130,21 @@ def weights_at(b: Built, rows: int, cols: int) -> np.ndarray:
     return w / np.maximum(s, 1e-6)
 
 
-def write_textures(pkg: Package, normal: str = "opengl", size: int = 512) -> dict[str, dict[str, Any]]:
-    """textures/<material>_albedo.png and _normal.png for each material. Returns {material: {albedo, normal, ...}}."""
-    from forge_2d.surface import height_from_albedo, normal_from_height
+def write_textures(pkg: Package, normal: str = "opengl", size: int = 2048) -> dict[str, dict[str, Any]]:
+    """textures/<material>_albedo.png and _normal.png for each material, up to `size` px (AI/picked textures keep
+    their resolution up to it, procedural ones are made at 1024; a 2d.material normal map next to the texture is
+    reused). Returns {material: {albedo, normal, ...}}."""
+    from ..surface import material_maps
 
     out = {}
     for m in pkg.doc.materials:
-        tex = pkg.built.texture(m.id).convert("RGB")
-        if tex.width != size:
-            tex = tex.resize((size, size), Image.LANCZOS)
+        mm = material_maps(m, pkg.built.resolver.file, max_side=size, seed=pkg.doc.seed, directx=normal == "directx")
         a = f"textures/{safe_name(m.id)}_albedo.png"
-        pkg.add_image(a, tex)
-        h = height_from_albedo(tex.convert("RGBA"), 1.0, wrap=True)
-        nm = Image.fromarray(normal_from_height(h, 4.0, wrap=True, directx=normal == "directx"), "RGB")
+        pkg.add_image(a, mm.albedo)
         n = f"textures/{safe_name(m.id)}_normal.png"
-        pkg.add_image(n, nm)
+        pkg.add_image(n, mm.normal)
         out[m.id] = {"albedo": a, "normal": n, "tiling": m.tiling, "name": m.name or m.id,
-                     "roughness": m.roughness}
+                     "roughness": m.roughness, "size": mm.albedo.width}
     return out
 
 

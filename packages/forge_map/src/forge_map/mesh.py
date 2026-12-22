@@ -46,7 +46,7 @@ def write_glb(b: Built, path: Path, texture: Image.Image | None = None, max_side
     from trimesh.visual.material import PBRMaterial
 
     v, f, uv = terrain_arrays(b, max_side)
-    tex = texture or albedo(b, 1024)
+    tex = texture or albedo(b, 2048)
     mat = PBRMaterial(name="terrain", baseColorTexture=tex, metallicFactor=0.0, roughnessFactor=0.9)
     mesh = trimesh.Trimesh(vertices=v, faces=f, visual=trimesh.visual.TextureVisuals(uv=uv, material=mat),
                            process=False)

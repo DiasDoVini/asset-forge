@@ -65,6 +65,14 @@ class AssetPlanBody(BaseModel):
     kinds: list[str] | None = None
 
 
+class SurfaceBody(BaseModel):
+    doc: dict[str, Any]
+    map: str | None = Field(None, max_length=200, description="map asset ref (slug@v003) whose folder holds the "
+                                                              "materials' file: textures")
+    splat_size: int = Field(1024, ge=64, le=2048)
+    texture_size: int = Field(1024, ge=128, le=2048)
+
+
 class ResolveBody(BaseModel):
     refs: list[str]
 
@@ -91,6 +99,10 @@ def _file_url(path: Path | None, projects_root: Path) -> str | None:
     except ValueError:
         return None
     return "/files/" + rel.as_posix()
+
+
+_TEX_CACHE: dict[tuple, bytes] = {}
+_TEX_CACHE_MAX = 48
 
 
 def build_router(projects) -> APIRouter:
@@ -203,6 +215,118 @@ def build_router(projects) -> APIRouter:
 
         async with _EVAL_SLOTS:
             return Response(await asyncio.to_thread(run), media_type="image/png")
+
+    @r.post("/api/projects/{slug}/map/heights.bin")
+    async def map_heights_bin(slug: str, body: EvalBody) -> Response:
+        """Heights in meters as little-endian float32, row-major (row 0 = map top, corners on the map corners), with
+        X-Rows / X-Cols headers: full precision for the 3D view (a 16-bit PNG is decoded to 8 bits by browsers)."""
+        doc_mod = _map()
+        import numpy as np
+        from forge_map.terrain import evaluate, water_mask
+
+        project_or_404(slug)
+        d = _parse(doc_mod, body.doc)
+
+        def run() -> tuple[bytes, int, int, str]:
+            hm, g = evaluate(d)
+            meters = hm * d.terrain.height_scale
+            water = ""
+            wm = water_mask(d, hm, g)
+            if float(wm.max()) >= 0.5:      # same plane as the exports (engines.common.water_height)
+                level = (d.terrain.water_level * d.terrain.height_scale if d.terrain.water_level is not None
+                         else float(np.percentile(meters[wm > 0.5], 85)) + 0.15)
+                water = f"{level:.3f}"
+            m = np.ascontiguousarray(meters, dtype="<f4")
+            return m.tobytes(), g.rows, g.cols, water
+
+        async with _EVAL_SLOTS:
+            data, rows, cols, water = await asyncio.to_thread(run)
+        return Response(data, media_type="application/octet-stream",
+                        headers={"X-Rows": str(rows), "X-Cols": str(cols), "X-Water": water,
+                                 "Access-Control-Expose-Headers": "X-Rows, X-Cols, X-Water"})
+
+    def _map_resolver(p, map_ref: str | None):
+        from forge_map.assets import AssetResolver
+
+        vdir = None
+        if map_ref:
+            try:
+                av = p.store.get(map_ref)
+                vdir = p.store.version_dir(av.slug, av.version)
+            except (FileNotFoundError, KeyError, ValueError):
+                vdir = None
+        return AssetResolver(p, vdir)
+
+    @r.post("/api/projects/{slug}/map/surface")
+    async def map_surface(slug: str, body: SurfaceBody) -> dict[str, Any]:
+        """Splat maps (RGBA, 4 materials each) and per-material texture URLs of a document, for the 3D view."""
+        from urllib.parse import urlencode
+
+        doc_mod = _map()
+        from forge_map import materials as mat
+        from forge_map import surface
+        from forge_map.geometry import Grid
+        from forge_map.terrain import evaluate
+
+        p = project_or_404(slug)
+        d = _parse(doc_mod, body.doc)
+
+        def run() -> dict[str, Any]:
+            hm, g = evaluate(d, Grid(d))
+            w = mat.weights(d, hm, g)
+            # raw RGBA bytes, not PNG: browsers premultiply a PNG's alpha when decoding it, and the 4th weight channel
+            # would lose every material under a low alpha
+            pages = surface.splat_images(w, body.splat_size)
+            sw, sh = pages[0].size
+            splat = ["data:application/octet-stream;base64," + base64.b64encode(im.convert("RGBA").tobytes()).decode()
+                     for im in pages]
+            mats = surface.describe(d)
+            for m, info in zip(d.materials, mats):
+                q = {"preset": m.preset, "size": body.texture_size, "seed": d.seed, "id": m.id}
+                for k in ("color", "color2", "texture"):
+                    if getattr(m, k):
+                        q[k] = getattr(m, k)
+                if body.map:
+                    q["map"] = body.map
+                base = f"/api/projects/{slug}/map/material.png?"
+                info["albedo_url"] = base + urlencode(q)
+                info["normal_url"] = base + urlencode({**q, "normal": 1})
+            return {"splat": splat, "splat_width": sw, "splat_height": sh, "materials": mats}
+
+        async with _EVAL_SLOTS:
+            return await asyncio.to_thread(run)
+
+    @r.get("/api/projects/{slug}/map/material.png")
+    async def map_material_texture(slug: str, preset: str = "grass", id: str = "m", color: str | None = None,
+                                   color2: str | None = None, texture: str | None = None, map: str | None = None,
+                                   normal: bool = False, size: int = 1024, seed: int = 0) -> Response:
+        """A material's seamless albedo (or normal map, OpenGL): its texture asset/file, else the procedural preset."""
+        doc_mod = _map()
+        from forge_map import surface
+
+        p = project_or_404(slug)
+        try:
+            m = doc_mod.Material(id=id[:64] or "m", preset=preset, color=color, color2=color2, texture=texture)
+        except ValueError as e:
+            raise HTTPException(422, str(e)[:400]) from None
+        size = max(128, min(2048, size))
+        key = (slug, preset, id, color, color2, texture, map, normal, size, seed)
+
+        def run() -> bytes:
+            if key in _TEX_CACHE:
+                return _TEX_CACHE[key]
+            mm = surface.material_maps(m, _map_resolver(p, map).file, max_side=size, procedural_size=size, seed=seed)
+            buf = io.BytesIO()
+            (mm.normal if normal else mm.albedo).save(buf, "PNG")
+            data = buf.getvalue()
+            if len(_TEX_CACHE) >= _TEX_CACHE_MAX:
+                _TEX_CACHE.pop(next(iter(_TEX_CACHE)))
+            _TEX_CACHE[key] = data
+            return data
+
+        async with _EVAL_SLOTS:
+            data = await asyncio.to_thread(run)
+        return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=600"})
 
     @r.post("/api/projects/{slug}/map/fill-plan")
     async def map_fill_plan(slug: str, body: FillBody) -> dict[str, Any]:

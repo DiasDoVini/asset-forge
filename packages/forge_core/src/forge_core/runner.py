@@ -118,7 +118,9 @@ def run_pipeline(
             modality=pipeline.modality, kind=meta.pop("kind", pipeline.kind), pipeline=pipeline.id,
             prompt=meta.pop("prompt", getattr(p, "prompt", None)), seed=meta.pop("seed", getattr(p, "seed", None)),
             workflow=meta.pop("workflow", None), params=p.model_dump(mode="json"),
-            parent=input_av.ref if input_av else None, name=name or meta.pop("name", slug),
+            parent=input_av.ref if input_av else None,
+            # a new version of the same asset keeps its name (a renamed map stays renamed after a rebuild)
+            name=name or meta.pop("name", None) or (input_av.name if input_av and input_av.slug == slug else slug),
             tags=tags or [], extra={**extra, **meta},
         )
         _organize(store, slug, version, input_av, folder, category)

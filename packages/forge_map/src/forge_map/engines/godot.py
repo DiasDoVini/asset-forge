@@ -187,11 +187,11 @@ def build_scene(pkg: Package, include_lights: bool = True, include_nav: bool = T
 
 
 def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_scatter: bool = True,
-           include_lights: bool = True, include_nav: bool = True) -> list[Path]:
+           include_lights: bool = True, include_nav: bool = True, texture_size: int = 2048) -> list[Path]:
     pkg = new_package(b, out_dir, "godot")
     write_common(pkg, topdown)
     collect_placements(pkg, include_scatter)
-    textures = write_textures(pkg, "opengl")
+    textures = write_textures(pkg, "opengl", texture_size)
     rows, cols = b.grid.shape
     h16, top = height16(b, rows, cols)
     pkg.add("heightmap.r16", h16.astype("<u2").tobytes())

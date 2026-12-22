@@ -86,6 +86,37 @@ Side panels:
 - **Report:** the validators.
 - **Layers:** show/hide and lock layers.
 
+### 3D editing
+
+The **2D / 3D** switch in the tool bar (key 3) edits the same document in the 3D scene, with the same history, symmetry
+and snapping. Select, Object, Sculpt and Paint work in 3D; the other tools are 2D only.
+
+- **Select/move:** click an object to select it and drag it over the ground. R rotates, Del removes.
+- **Object:** a ghost of the kind follows the cursor; click to place.
+- **Sculpt / Paint:** a brush ring follows the terrain. The stroke is applied at once in the view (heights and splat
+  weights on the client) and committed to the document on release, then the server result replaces the preview.
+  Ctrl swaps raise and lower, Shift smooths, flatten levels to the height under the first point, `[` and `]` resize
+  the brush.
+- **Camera:** in brush tools the left button edits and the right button orbits; otherwise left orbits and right pans.
+
+### 3D scene, walk and fly
+
+The asset page (**3D terrain**) and the 3D editor share one scene:
+
+- **Terrain:** heights from `POST /api/projects/{slug}/map/heights.bin` (float32 meters, `X-Rows`/`X-Cols`, plus
+  `X-Water` when the map has water) and a splat material from `POST /api/projects/{slug}/map/surface`: up to 12
+  materials blended by the splat weights, each an albedo and a normal map in texture arrays, repeated every `tiling`
+  meters, with a second rotated sample that hides the repetition. Textures come from
+  `GET /api/projects/{slug}/map/material.png` (procedural, or the material's texture asset; a `normal.png` next to the
+  asset's image is used as its normal map).
+- **Objects:** an object or scatter instance whose asset is a 3D model is drawn with that model (instanced, base on the
+  ground, the model's size in meters times the instance scale). Kinds without a model get stand-ins built from a few
+  parts (team-colored roofs, glowing lamps and crystals, layered tree crowns).
+- **Cameras:** Orbit, Top view and **Walk / fly**. Walk/fly is first person with the pointer locked: the mouse looks,
+  WASD or the arrows move, Shift runs, Space jumps (walk) or rises (fly), C descends, F switches walk and fly, the wheel
+  changes the speed and Esc leaves. Walking follows the ground with gravity, stops at slopes over about 42° and slides
+  around blocking objects; flying never goes under the ground.
+
 ## Assets in a map
 
 An object or scatter item has a `kind`, such as tower, tree or lamp. It can also have an `asset` reference: `slug`,
@@ -147,8 +178,13 @@ and objects, with their properties. When the map has a tile layer, each used ter
 tileset image (`tilesets/terrain_N.png`) and a corner Wang set, so Tiled's terrain brush can keep editing it; the map's
 tile size is then the cell size.
 
-The asset page also has a **3D view**: the terrain with the relief exaggerated (view only, adjustable), theme
-lighting, water, and stand-in shapes per kind for every object and scatter instance.
+**Textures.** Every version writes `splat_<i>.png` (RGBA, 4 materials per page, weights summing to 255) and, for each
+material, `materials/<id>.png` and `materials/<id>_n.png` (OpenGL normal map), at most 2048 px. The engine packages
+write their textures at `texture_size` (default 2048; Unreal gets DirectX normal maps) and the version's
+`terrain.glb` bakes a 2048 albedo. Good material textures come from `2d.seamless` (a seamless 2048 texture) followed by
+`2d.material` (normal, height, AO and roughness); point the material's `texture` at the `-material` asset.
+
+The asset page also has a **3D view**; see [3D scene, walk and fly](#3d-scene-walk-and-fly).
 
 **Top-down picture (`map.topdown`)** renders a large PNG, with or without labels and objects.
 

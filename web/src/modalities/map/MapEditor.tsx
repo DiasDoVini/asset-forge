@@ -1,11 +1,13 @@
 // Top-down map editor: the server evaluates the document (terrain, materials, scatter, render, validators) and the
 // browser draws the editable layers on top. Tools: select/move, place object, draw path, draw region, sculpt terrain,
 // paint material, paint tiles (auto-tiled terrain cells), pan. Symmetric editing mirrors objects and strokes (MOBA maps are point-symmetric).
+// The 3D view (toolbar 2D/3D) edits the same document in place: select and drag objects over the ground, place
+// objects, sculpt and paint with a brush on the terrain, and walk or fly through the map.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Eye, EyeOff, Grid3x3, Hand, Layers, LayoutGrid, Loader2, Maximize, Mountain, MousePointer2, Paintbrush, PanelRightClose, PanelRightOpen,
-  Pentagon, Redo2, Save, Spline, Tag, Undo2, MapPin,
+  Pentagon, Redo2, Save, Spline, Tag, Undo2, MapPin, Box, Square,
 } from 'lucide-react'
 import type { Project } from '@/core/api'
 import { Button } from '@/components/ui/button'
@@ -20,6 +22,8 @@ import {
 import { useHistory } from './history'
 import { AssetsPanel, InspectorPanel, LayersPanel, ReportPanel, ScatterPanel } from './panels'
 import { defaultCell, MAX_TILE_BRUSH, paintTiles, TILE_EMPTY, tileTerrains } from './tiles'
+import { MapScene, type Edit3D } from './scene3d/MapScene'
+import type { SculptMode } from './scene3d/terrain'
 import { docRefs, mapApi, PATH_KINDS, REGION_KINDS, type Evaluation, type Kind, type MapDoc, type MapObject, type PathKind, type Point, type RegionKind, type ResolvedRef } from './types'
 
 export type Tool = 'select' | 'object' | 'path' | 'region' | 'sculpt' | 'paint' | 'tiles' | 'pan'
@@ -95,8 +99,11 @@ function useRefImages(project: string, doc: MapDoc, onLoad: () => void) {
   }, [q.data, onLoad])
 }
 
-export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Save version'), extraActions, compact }: {
+const TOOLS_3D: Tool[] = ['select', 'object', 'sculpt', 'paint']
+
+export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Save version'), extraActions, compact, mapRef }: {
   project: Project
+  mapRef?: string | null // the map version being edited (its file: textures, for the 3D view)
   initial: MapDoc
   onSave: (doc: MapDoc) => void
   saving?: boolean
@@ -116,6 +123,8 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     symmetry: initial.template === 'moba' ? 'point' : 'none',
   }))
   const [selection, setSelection] = useState<Selection>(null)
+  const [view3d, setView3d] = useState(false)
+  const move3d = useRef<{ ids: string[]; mirror: boolean } | null>(null)
   const [side, setSide] = useState<SideTab>('inspector')
   const [panel, setPanel] = useState(!compact)
   const [labels, setLabels] = useState(false)
@@ -273,13 +282,13 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     }
   }
 
-  const finishStroke = (pts: Point[]) => {
+  const finishStroke = (pts: Point[], sculpt: ToolOptions['sculpt'] = opts.sculpt, height: number | null = null) => {
     const line = thinStroke(pts, Math.max(0.5, opts.brush / 3)).map((p) => [round2(p[0]), round2(p[1])] as Point)
     if (!line.length) return
     const mirrored = line.map((p) => mirrorPoint(p, doc.size, opts.symmetry))
     const both = mirrored.every(Boolean) ? [line, (mirrored as Point[]).map((p) => [round2(p[0]), round2(p[1])] as Point)] : [line]
     if (tool === 'sculpt') {
-      const ops = both.map((points) => ({ type: opts.sculpt, points, radius: opts.brush, strength: opts.strength, height: null }))
+      const ops = both.map((points) => ({ type: sculpt, points, radius: opts.brush, strength: opts.strength, height: sculpt === 'flatten' ? height : null }))
       hist.commit({ ...doc, terrain: { ...doc.terrain, ops: [...doc.terrain.ops, ...ops] } })
     } else if (tool === 'paint' && opts.material) {
       const strokes = both.map((points) => ({ material: opts.material, points, radius: opts.brush, strength: opts.strength }))
@@ -407,6 +416,53 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     setSelection(null)
   }, [selection, doc, hist])
 
+  // ---- 3D view editing (same document, same history)
+  const moveObjects = (ids: string[], mirror: boolean, to: Point) => {
+    const [lead, partner] = ids
+    const q = clampToMap(to, doc.size)
+    hist.live({
+      ...hist.value,
+      objects: hist.value.objects.map((o) => {
+        if (o.id === lead) return { ...o, x: round2(q[0]), y: round2(q[1]) }
+        if (o.id === partner && mirror) {
+          const m = mirrorPoint(q, doc.size, opts.symmetry)!
+          return { ...o, x: round2(m[0]), y: round2(m[1]) }
+        }
+        return o
+      }),
+    })
+  }
+  const edit3d: Edit3D = {
+    tool: TOOLS_3D.includes(tool) ? tool : 'select',
+    sculpt: opts.sculpt,
+    brush: opts.brush,
+    strength: opts.strength,
+    material: opts.material,
+    kind: opts.kind,
+    selection: selection?.type === 'object' ? selection.id : null,
+    onSelect: (id) => {
+      setSelection(id ? { type: 'object', id } : null)
+      if (id && side !== 'inspector') setSide('inspector')
+    },
+    onPlace: (p) => placeObject(clampToMap(opts.snap > 0 ? [snap(p[0], opts.snap), snap(p[1], opts.snap)] : p, doc.size)),
+    onStroke: (pts, sculpt: SculptMode, height) => finishStroke(pts, sculpt, height),
+    onMoveStart: (id) => {
+      const o = doc.objects.find((x) => x.id === id)
+      if (!o || locked.has(o.layer)) return
+      hist.checkpoint()
+      const partner = partnerOf(o)
+      const ids = partner ? [o.id, partner.id] : [o.id]
+      move3d.current = { ids, mirror: !!partner }
+    },
+    onMove: (_id, p) => {
+      const m = move3d.current
+      if (m) moveObjects(m.ids, m.mirror, opts.snap > 0 ? [snap(p[0], opts.snap), snap(p[1], opts.snap)] : p)
+    },
+    onMoveEnd: () => { move3d.current = null },
+    onBrush: (r) => set('brush', r),
+  }
+  const scene3dScatter = useMemo(() => (evalState.data?.scatter ?? []).map((i) => ({ ...i, radius: i.radius ?? null })), [evalState.data])
+
   // ---- keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -439,6 +495,8 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
       } else if (e.key.toLowerCase() === 'r' && selection?.type === 'object') {
         const step = e.shiftKey ? -15 : 15
         hist.commit({ ...doc, objects: doc.objects.map((o) => (o.id === selection.id ? { ...o, rotation: (o.rotation + step + 360) % 360 } : o)) })
+      } else if (!mod && e.key === '3') {
+        setView3d((v) => !v)
       } else if (!mod) {
         const t2 = TOOLS.find((x) => x.key === e.key.toLowerCase())
         if (t2) {
@@ -468,8 +526,14 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     <div className="flex h-full min-h-0 flex-col">
       {/* toolbar */}
       <div className="flex flex-wrap items-center gap-1 border-b px-2 py-1.5">
+        <div className="mr-1 flex rounded-md border p-0.5" role="group" aria-label={tr('View')}>
+          <Button size="xs" variant={!view3d ? 'secondary' : 'ghost'} aria-pressed={!view3d} onClick={() => setView3d(false)} title={tr('Top-down editor (3)')}><Square />{' '}2D</Button>
+          <Button size="xs" variant={view3d ? 'secondary' : 'ghost'} aria-pressed={view3d} onClick={() => { setView3d(true); if (!TOOLS_3D.includes(tool)) setTool('select'); setDraft(null) }}
+            title={tr('3D editor: sculpt, paint, place and move objects on the terrain, walk or fly (3)')}><Box />{' '}3D</Button>
+        </div>
         {TOOLS.map((t) => (
           <Button key={t.id} size="icon-sm" variant={tool === t.id ? 'secondary' : 'ghost'} title={t.label} aria-label={t.label} aria-pressed={tool === t.id}
+            disabled={view3d && !TOOLS_3D.includes(t.id)}
             onClick={() => { setTool(t.id); setDraft(null) }}>
             <t.icon />
           </Button>
@@ -565,6 +629,11 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
       <div className="flex min-h-0 flex-1">
         {/* canvas */}
         <div ref={box} className="relative min-w-0 flex-1 overflow-hidden bg-[#111316]">
+          {view3d && (
+            <div className="absolute inset-0 z-10">
+              <MapScene project={project.slug} doc={doc} mapRef={mapRef} scatter={scene3dScatter} edit={edit3d} className="min-h-0" />
+            </div>
+          )}
           <canvas
             ref={canvas}
             className={cn('absolute inset-0 h-full w-full touch-none', tool === 'pan' ? 'cursor-grab' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair')}

@@ -49,7 +49,7 @@ export function MapViewer({ asset, project }: ViewerProps) {
         )}
       </div>
       <div className="min-h-0 flex-1">
-        {mode === '3d' && glb ? <Map3DView asset={asset} />
+        {mode === '3d' && glb ? <Map3DView asset={asset} project={project.slug} />
           : navOn ? <NavOverlay top={top!.url} nav={navPng!.url} alt={asset.name} />
           : top ? <ImageViewer url={top.url} file={top} asset={asset} project={project} />
             : <p className="p-4 text-sm text-muted-foreground">{tr('No render.')}</p>}
@@ -93,7 +93,7 @@ export function MapEditorTab({ asset, project }: PanelProps) {
   if (q.isError) return <p className="p-4 text-sm text-destructive">{String(q.error)}</p>
   if (!q.data) return <p className="p-4 text-sm text-muted-foreground">{tr('loading…')}</p>
   return (
-    <MapEditor key={asset.ref} project={project} initial={q.data} saving={busy} compact
+    <MapEditor key={asset.ref} project={project} initial={q.data} saving={busy} compact mapRef={asset.ref}
       onSave={(doc) => submit('map.build', { input_asset: asset.ref, doc })}
       extraActions={(
         <Button size="icon-sm" variant="ghost" title={tr('Open the editor in full page')} aria-label={tr('Open the editor in full page')} nativeButton={false}
@@ -128,7 +128,7 @@ function EditMapInner({ project, asset }: { project: PanelProps['project']; asse
         <span className="font-mono text-xs text-muted-foreground">{asset.ref}</span>
       </div>
       <div className="min-h-0 flex-1">
-        <MapEditor key={asset.ref} project={project} initial={q.data} saving={busy}
+        <MapEditor key={asset.ref} project={project} initial={q.data} saving={busy} mapRef={asset.ref}
           onSave={(doc) => submit('map.build', { input_asset: asset.ref, doc })} />
       </div>
     </div>

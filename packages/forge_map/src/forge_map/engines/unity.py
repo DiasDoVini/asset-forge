@@ -27,11 +27,11 @@ def resolution_for(n: int) -> int:
 
 
 def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_scatter: bool = True,
-           include_nav: bool = True) -> list[Path]:
+           include_nav: bool = True, texture_size: int = 2048) -> list[Path]:
     pkg = new_package(b, out_dir, "unity")
     write_common(pkg, topdown)
     collect_placements(pkg, include_scatter)
-    textures = write_textures(pkg, "opengl")
+    textures = write_textures(pkg, "opengl", texture_size)
     W, H = b.doc.size
     res = resolution_for(max(b.grid.shape))
     h16, top = height16(b, res, res)

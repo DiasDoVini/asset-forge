@@ -113,5 +113,6 @@
   "Fires": "Fogueiras",
   "Clutter": "Entulho",
   "an agent can walk every lane end to end ({n} lanes)": "um agente consegue percorrer cada rota de ponta a ponta ({n} rotas)",
-  "lanes cut by water, obstacles, walls or slopes: {names}": "rotas interrompidas por água, obstáculos, muros ou encostas: {names}"
+  "lanes cut by water, obstacles, walls or slopes: {names}": "rotas interrompidas por água, obstáculos, muros ou encostas: {names}",
+  "material textures": "texturas dos materiais"
 }

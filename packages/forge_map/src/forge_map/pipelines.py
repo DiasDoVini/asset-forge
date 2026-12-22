@@ -14,6 +14,8 @@ Each version writes:
     terrain.glb       part     — terrain mesh with the baked albedo
     scatter.json      part     — the scatter instances
     nav.png           part     — navigation overlay (walkable / blocked / water, semi-transparent, see nav.py)
+    splat_<i>.png     texture  — material weights, 4 materials per RGBA image (see surface.py)
+    materials/*.png   texture  — per-material seamless albedo (<id>.png) and normal map (<id>_n.png), HD
     textures/*.png    texture  — material textures (AI or picked), when there are any
     report.json/.md   report   — validators (generic + genre rules)
 """
@@ -95,6 +97,9 @@ def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, label
     h16, top_m = height16(b, rows, cols)
     png16(h16).save(out / "heightmap.png")
     write_glb(b, out / "terrain.glb")
+    ctx.progress(0.82, tr("material textures"))
+    from . import surface
+    srf = surface.write(d, b.weights, out, b.resolver.file)
     (out / "scatter.json").write_text(json.dumps([i.to_dict() for i in b.instances]), encoding="utf-8")
     ctx.progress(0.9, tr("validating"))
     rep = validate(b)
@@ -109,6 +114,9 @@ def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, label
              OutputFile(out / "nav.png", "part", "image/png"),
              OutputFile(out / "report.json", "report", "application/json"),
              OutputFile(out / "report.md", "report", "text/markdown")]
+    files += [OutputFile(out / n, "texture", "image/png") for n in srf["splat"]]
+    for m in srf["materials"]:
+        files += [OutputFile(out / m["albedo"], "texture", "image/png"), OutputFile(out / m["normal"], "texture", "image/png")]
     tex = out / "textures"
     if tex.is_dir():
         files += [OutputFile(p, "texture", "image/png") for p in sorted(tex.glob("*.png"))]
@@ -116,7 +124,8 @@ def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, label
     ex = ctx.meta.setdefault("extra", {})
     ex["map"] = {"size": list(d.size), "template": d.template, "theme": d.theme_preset, "objects": len(d.objects),
                  "scatter": len(b.instances), "materials": len(d.materials), "max_height_m": round(top_m, 2),
-                 "base_size": list(base.size), "water_height_m": _water_height(b), "nav": nav.stats(b, walk)}
+                 "base_size": list(base.size), "water_height_m": _water_height(b), "nav": nav.stats(b, walk),
+                 "surface": srf}
     ex["validation"] = rep.summary()
     ctx.log(tr("map: {objects} objects, {scatter} scattered, report {status}", objects=len(d.objects),
                scatter=len(b.instances), status=tr("OK") if rep.ok else tr("with errors")))
