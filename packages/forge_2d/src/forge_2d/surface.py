@@ -190,16 +190,21 @@ class Seamless(Pipeline):
             return Path(params.input_asset.split("@")[0]).stem + "-seamless"
         return super().default_slug(params)
 
+    def full_prompt(self, prompt: str, style: dict) -> str:
+        from . import prompts
+
+        return prompts.compose(f"seamless tileable texture, {prompt}, flat even lighting, top-down, no shadows, "
+                               "fills the whole frame", style, "tile", False, True)
+
     def run(self, ctx: Context, p: SeamlessParams) -> list[OutputFile]:
         if ctx.input is not None or ctx.input_path is not None:
             img = _input(ctx)
         elif p.prompt:
-            from . import graphs, prompts
+            from . import graphs
             from .pipelines import _ensure_comfy, _models, _run, _seed
 
             style = ctx.style()
-            full = prompts.compose(f"seamless tileable texture, {p.prompt}, flat even lighting, top-down, no shadows, "
-                                   "fills the whole frame", style, "tile", False, True)
+            full = self.full_prompt(p.prompt, style)
             models = _models(style)
             _ensure_comfy(ctx, {"diffusion_models": models["zimage_unet"], "text_encoders": models["zimage_clip"], "vae": models["zimage_vae"]})
             seed = _seed(p.seed)

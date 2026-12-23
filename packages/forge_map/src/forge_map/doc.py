@@ -95,7 +95,8 @@ class Material(_M):
     tiling: float = Field(4.0, gt=0, description="meters covered by one repeat of the texture")
     roughness: float = Field(0.8, ge=0, le=1)
     rule: MaterialRule | None = None
-    prompt: str = Field("", description="describes the texture for AI generation (the theme and project style are added)")
+    prompt: str = Field("", description="the surface for AI generation: what it is made of, without places or objects "
+                                    "(the project style is added, the theme is not)")
 
 
 class PaintStroke(_M):

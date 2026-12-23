@@ -302,6 +302,19 @@ class LinkAssets(Pipeline):
 
 # ---------------------------------------------------------------- map.textures
 
+def ground_prompt(what: str, style: dict[str, Any]) -> str:
+    """Prompt of a ground material: what it is made of, plus the project's art style.
+
+    The map's theme stays out: it names trees, bridges and ruins, and the model paints them as a little scene. The model
+    runs without a negative prompt, so the view is stated in positive words. "Tile" is avoided too: it turns grass and
+    earth into a grid of tiles."""
+    from forge_2d import prompts
+
+    return prompts.compose(f"seamless repeating pattern, {what.strip().rstrip('.')}, continuous surface, flat "
+                           "top-down view straight from above, even lighting, uniform density, fills the entire frame "
+                           "edge to edge", style, "free")
+
+
 class TexturesParams(PipelineParams):
     input_asset: str = Field(..., description="map whose materials get AI textures")
     materials: list[str] = Field(default_factory=list, description="material ids (empty = every material)")
@@ -312,8 +325,8 @@ class TexturesParams(PipelineParams):
 class MapTextures(Pipeline):
     id = "map.textures"
     title = "AI textures for map materials"
-    description = ("Generates a seamless texture for each material in the project style (theme + material "
-                   "description), stores it in the map and uses it in the render and the exports.")
+    description = ("Generates a seamless texture for each material in the project style, from the material "
+                   "description, stores it in the map and uses it in the render and the exports.")
     resources = {"gpu"}
     kind = "map"
     requires_input = True
@@ -323,22 +336,25 @@ class MapTextures(Pipeline):
     def run(self, ctx: Context, p: TexturesParams) -> list[OutputFile]:
         from forge_2d.surface import Seamless, SeamlessParams
 
+        class Ground(Seamless):
+            def full_prompt(self, prompt: str, style: dict[str, Any]) -> str:
+                return ground_prompt(prompt, style)
+
         d = _input_doc(ctx)
         _carry_textures(ctx)
         tex_dir = ctx.version_dir / "textures"
         tex_dir.mkdir(exist_ok=True)
         todo = [m for m in d.materials if not p.materials or m.id in p.materials]
-        seamless = Seamless()
+        seamless = Ground()
         for i, m in enumerate(todo):
             ctx.check_cancelled()
             ctx.progress(0.05 + 0.6 * i / max(1, len(todo)), tr("texture {name}", name=m.name or m.id))
             what = m.prompt or f"{m.name or m.preset} ground surface"
-            prompt = f"{what}, {d.theme}" if d.theme else what
             tmp = ctx.version_dir / f".tex-{m.id}"
             tmp.mkdir(exist_ok=True)
             sub = Context(project=ctx.project, pipeline=seamless, version_dir=tmp, slug=ctx.slug, version=ctx.version,
                       comfy_url=ctx.comfy_url, _on_log=ctx._on_log, _cancel=ctx._cancel)
-            outs = seamless.run(sub, SeamlessParams(prompt=prompt, size=p.size,
+            outs = seamless.run(sub, SeamlessParams(prompt=what, size=p.size,
                                                     seed=None if p.seed is None else p.seed + i))
             src = next(o.path for o in outs if o.role == "primary")
             dst = tex_dir / f"{docmod_name(m.id)}.png"
