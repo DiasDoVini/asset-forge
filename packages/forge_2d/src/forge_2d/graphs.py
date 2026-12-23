@@ -85,8 +85,10 @@ def _save(g: Graph, images: N, prefix: str) -> N:
 
 def text2img_zimage(prompt: str, width: int, height: int, seed: int, steps: int = 8, *,
                     models: dict[str, str], remove_bg: bool = False, loras: list[dict] | None = None,
-                    shift: float = 3.0) -> tuple[Graph, str, str | None]:
-    """Z-Image Turbo (cfg 1, zeroed negative). Returns (graph, image node, mask node|None)."""
+                    shift: float = 3.0, init_image: str | None = None,
+                    denoise: float = 1.0) -> tuple[Graph, str, str | None]:
+    """Z-Image Turbo (cfg 1, zeroed negative). Returns (graph, image node, mask node|None).
+    init_image: uploaded image (width×height) to start from, with denoise < 1."""
     g = Graph()
     model: N = g("UNETLoader", unet_name=models["zimage_unet"], weight_dtype="default")
     for lr in loras or []:
@@ -96,9 +98,13 @@ def text2img_zimage(prompt: str, width: int, height: int, seed: int, steps: int 
     model = g("ModelSamplingAuraFlow", model=model, shift=shift)
     pos = g("CLIPTextEncode", clip=clip, text=prompt)
     neg = g("ConditioningZeroOut", conditioning=pos)
-    latent = g("EmptySD3LatentImage", width=width, height=height, batch_size=1)
+    if init_image:
+        latent = g("VAEEncode", pixels=g("LoadImage", image=init_image), vae=vae)
+    else:
+        latent = g("EmptySD3LatentImage", width=width, height=height, batch_size=1)
     samples = g("KSampler", model=model, seed=seed, steps=steps, cfg=1.0, sampler_name="res_multistep",
-                scheduler="simple", positive=pos, negative=neg, latent_image=latent, denoise=1.0)
+                scheduler="simple", positive=pos, negative=neg, latent_image=latent,
+                denoise=denoise if init_image else 1.0)
     image = g("VAEDecode", samples=samples, vae=vae)
     img_node = _save(g, image, "forge/2d/t2i")
     mask_node = None

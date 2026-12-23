@@ -37,7 +37,7 @@ and engine packages, is rebuilt from that document, so a map stays editable afte
 | `map.build` | Builds a map from a document (`doc`), or rebuilds the input map. The editor saves through this. |
 | `map.fill` | Adds scatter rules and lighting from a prompt (English or Portuguese; optional rewrite with the local LLM). |
 | `map.link` | Sets assets per kind (`tower`, or `tower:team_a` for one team). |
-| `map.textures` | Generates a seamless texture per material (GPU), so engine exports use real textures. The prompt is the material's `prompt` plus the project style; the theme is left out, because its trees and buildings end up painted on the ground. Describe the surface, not the place: "soil covered in dry brown needles" instead of "pine forest floor", which draws plants. |
+| `map.textures` | Generates a seamless texture per material (GPU), so engine exports use real textures. The prompt is the material's `prompt` plus the project style; the theme is left out, because its trees and buildings end up painted on the ground. Describe the surface, not the place: "soil covered in dry brown needles" instead of "pine forest floor", which draws plants. Loose ground (presets grass, dirt, mud, gravel, sand, moss, leaves, snow) is generated from noise in the material's `color`, so keep color and prompt in agreement; the other presets are laid out from the prompt. |
 
 Each version stores:
 

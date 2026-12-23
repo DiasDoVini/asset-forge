@@ -196,6 +196,10 @@ class Seamless(Pipeline):
         return prompts.compose(f"seamless tileable texture, {prompt}, flat even lighting, top-down, no shadows, "
                                "fills the whole frame", style, "tile", False, True)
 
+    def start_image(self, p: SeamlessParams, seed: int) -> tuple[Image.Image, float] | None:
+        """(image to generate from, denoise), or None to start from nothing."""
+        return None
+
     def run(self, ctx: Context, p: SeamlessParams) -> list[OutputFile]:
         if ctx.input is not None or ctx.input_path is not None:
             img = _input(ctx)
@@ -208,7 +212,13 @@ class Seamless(Pipeline):
             models = _models(style)
             _ensure_comfy(ctx, {"diffusion_models": models["zimage_unet"], "text_encoders": models["zimage_clip"], "vae": models["zimage_vae"]})
             seed = _seed(p.seed)
-            g, img_id, _ = graphs.text2img_zimage(full, p.size, p.size, seed, 8, models=models, remove_bg=False)
+            init: dict = {}
+            if start := self.start_image(p, seed):
+                path = ctx.version_dir / f"start-{ctx.slug}-{seed}.png"
+                start[0].save(path)
+                init = {"init_image": ctx.comfy.upload_image(path), "denoise": start[1]}
+                path.unlink()
+            g, img_id, _ = graphs.text2img_zimage(full, p.size, p.size, seed, 8, models=models, remove_bg=False, **init)
             img = _run(ctx, g, [img_id], label=tr("generating the texture"))[img_id].convert("RGBA")
             ctx.meta.update(seed=seed, prompt=p.prompt)
         else:

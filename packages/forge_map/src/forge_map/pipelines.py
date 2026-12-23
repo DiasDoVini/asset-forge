@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
+from PIL import Image
 from pydantic import Field
 
 from forge_core import OutputFile, Pipeline, PipelineParams
@@ -37,7 +38,8 @@ from . import doc as docmod
 from . import nav
 from .assets import AssetResolver
 from .build import build
-from .materials import hex_rgb, rgb_hex
+from .materials import average_color, hex_rgb, rgb_hex
+from .noise import fbm
 from .render import RenderOptions, render
 from .templates import TEMPLATES, TemplateParams, generate
 from .themes import THEMES
@@ -302,14 +304,30 @@ class LinkAssets(Pipeline):
 
 # ---------------------------------------------------------------- map.textures
 
-def ground_prompt(what: str, style: dict[str, Any]) -> str:
+# presets without a layout of their own; the others (stones, planks) have one, and need it from the prompt
+LOOSE_GROUND = {"grass", "dirt", "mud", "gravel", "sand", "moss", "leaves", "snow"}
+
+
+def ground_noise(color: np.ndarray, size: int, seed: int) -> Image.Image:
+    """Wrapping noise around a color. Loose ground is generated from it: from nothing, the image model lays out stones
+    or tufts in a grid."""
+    n = sum(w * fbm((size, size), period, seed + i, octaves=1, wrap=True)
+            for i, (period, w) in enumerate(((size / 24, 0.3), (size / 96, 0.35), (3.0, 0.35))))
+    n = (n - n.mean()) / max(1e-6, float(n.std()))
+    return Image.fromarray(np.clip(np.asarray(color, np.float32) + n[..., None] * 22, 0, 255).astype(np.uint8), "RGB")
+
+
+def ground_prompt(what: str, style: dict[str, Any], loose: bool = False) -> str:
     """Prompt of a ground material: what it is made of, plus the project's art style.
 
     The map's theme stays out: it names trees, bridges and ruins, and the model paints them as a little scene. The model
     runs without a negative prompt, so the view is stated in positive words. "Tile" is avoided too: it turns grass and
-    earth into a grid of tiles."""
+    earth into a grid of tiles, and so does "pattern" for loose ground."""
     from forge_2d import prompts
 
+    if loose:
+        return prompts.compose(f"{what.strip().rstrip('.')}, continuous irregular surface, flat top-down view straight "
+                               "from above, even lighting, fills the entire frame edge to edge", style, "free")
     return prompts.compose(f"seamless repeating pattern, {what.strip().rstrip('.')}, continuous surface, flat "
                            "top-down view straight from above, even lighting, uniform density, fills the entire frame "
                            "edge to edge", style, "free")
@@ -337,19 +355,25 @@ class MapTextures(Pipeline):
         from forge_2d.surface import Seamless, SeamlessParams
 
         class Ground(Seamless):
+            def __init__(self, material: docmod.Material):
+                self.material, self.loose = material, material.preset in LOOSE_GROUND
+
             def full_prompt(self, prompt: str, style: dict[str, Any]) -> str:
-                return ground_prompt(prompt, style)
+                return ground_prompt(prompt, style, self.loose)
+
+            def start_image(self, sp: SeamlessParams, seed: int) -> tuple[Image.Image, float] | None:
+                return (ground_noise(average_color(self.material), sp.size, seed), 0.8) if self.loose else None
 
         d = _input_doc(ctx)
         _carry_textures(ctx)
         tex_dir = ctx.version_dir / "textures"
         tex_dir.mkdir(exist_ok=True)
         todo = [m for m in d.materials if not p.materials or m.id in p.materials]
-        seamless = Ground()
         for i, m in enumerate(todo):
             ctx.check_cancelled()
             ctx.progress(0.05 + 0.6 * i / max(1, len(todo)), tr("texture {name}", name=m.name or m.id))
             what = m.prompt or f"{m.name or m.preset} ground surface"
+            seamless = Ground(m)
             tmp = ctx.version_dir / f".tex-{m.id}"
             tmp.mkdir(exist_ok=True)
             sub = Context(project=ctx.project, pipeline=seamless, version_dir=tmp, slug=ctx.slug, version=ctx.version,
