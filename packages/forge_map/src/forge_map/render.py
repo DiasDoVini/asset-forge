@@ -432,6 +432,8 @@ def render(b: Built, opts: RenderOptions | None = None) -> Image.Image:
     visible = {layer.id for layer in doc.layers if layer.visible}
     # walls and fences drawn as paths
     for p in doc.paths:
+        if p.kind == "wall" and p.height > 0:
+            continue  # part of the terrain: its material and the light show it
         if p.kind in ("wall", "fence") and p.layer in visible and len(p.points) >= 2:
             pts = [o.p(*q) for q in path_points(p)]
             col = (58, 54, 52, 255) if p.kind == "wall" else (26, 26, 30, 255)

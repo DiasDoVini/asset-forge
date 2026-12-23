@@ -16,7 +16,7 @@ from .doc import MapDoc, Material
 from .geometry import Grid, smoothstep
 from .noise import fbm, worley
 from .tiles import masks as tile_masks
-from .terrain import slope_degrees
+from .terrain import raised_walls, slope_degrees, wall_band
 
 
 def hex_rgb(c: str | None, default: tuple[int, int, int] = (128, 128, 128)) -> np.ndarray:
@@ -278,6 +278,13 @@ def weights(doc: MapDoc, hm: np.ndarray, g: Grid) -> np.ndarray:
             d = g.path_distance(p) + (edge_noise - 0.5) * min(1.6, p.width * 0.25)
             half = p.width / 2
             _alpha_over(w, index[p.material], smoothstep(half + 0.6, half - 0.6, d))
+    rock = next((m.id for m in mats if m.id == "rock"), next((m.id for m in mats if m.preset == "rock"), None))
+    for p in raised_walls(doc):  # over the ground and the roads, down to the foot of the wall
+        mid = p.material if p.material in index else rock
+        band = wall_band(p, g, reach=g.cell) if mid else None
+        if band:
+            box, outside, _ = band
+            _alpha_over(w[(slice(None), *box)], index[mid], smoothstep(g.cell * 2, g.cell, outside))
     for s in doc.paint:
         if s.material in index and s.points:
             d = g.stroke_distance(s.points)

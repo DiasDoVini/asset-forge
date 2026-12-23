@@ -67,6 +67,11 @@ def raised_walls(doc: MapDoc) -> list[MapPath]:
     return [p for p in doc.paths if p.kind == "wall" and p.height > 0 and len(p.points) >= 2]
 
 
+def wall_band(p: MapPath, g: Grid, reach: float = 0.0):
+    """Grid.band of a raised wall: at least one sample wide, or a thin wall would break up between samples."""
+    return g.band(path_points(p), max(p.width / 2, g.cell * 0.75), g.cell + reach)
+
+
 def evaluate(doc: MapDoc, grid: Grid | None = None) -> tuple[np.ndarray, Grid]:
     """Returns (heights 0..1 as float32 rows×cols, grid)."""
     g = grid or Grid(doc)
@@ -122,8 +127,7 @@ def evaluate(doc: MapDoc, grid: Grid | None = None) -> tuple[np.ndarray, Grid]:
     # walls stand on the finished ground; where two of them meet, the higher one wins instead of adding up
     rise = np.zeros(g.shape, np.float32)
     for p in raised_walls(doc):
-        # at least one sample wide, or a thin wall would break up between samples
-        band = g.band(path_points(p), max(p.width / 2, g.cell * 0.75), g.cell)
+        band = wall_band(p, g)
         if band is None:
             continue
         box, outside, _ = band

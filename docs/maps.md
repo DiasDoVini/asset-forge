@@ -84,6 +84,7 @@ Terrain fields worth knowing when writing a document by hand or with an agent:
   radius) is the soft edge outside it. The ends are square. An empty height joins the ground at that end. More than two
   points bend the ramp, with the slope constant along its length.
 - **Wall height:** `height` (meters, default 0) on a `wall` path raises the terrain along the line at the path's width.
+  It is painted with the path's `material`, or the map's rock material when that is empty, and lit like the terrain.
   Walls narrower than one terrain sample (size / (`resolution` - 1)) come out one sample wide.
 - **Jump pad:** an object of kind `jump_pad` with `props.target = [x, y]` (map meters) draws a dashed arc to its landing
   point in the renders and the 2D editor. `mapdata.json` in the engine packages carries it as `target_x`, `target_y` and

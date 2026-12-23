@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from forge_map.build import build
-from forge_map.doc import MapDoc, MapObject, MapPath, Region, ScatterItem, ScatterRule, Terrain, TerrainOp, parse
+from forge_map.doc import MapDoc, Material, MapObject, MapPath, Region, ScatterItem, ScatterRule, Terrain, TerrainOp, parse
 from forge_map.engines import godot, unity
 from forge_map.engines.common import Package, collect_placements
 from forge_map.render import RenderOptions, render
@@ -129,3 +129,22 @@ def test_placements_keep_size_light_and_blocking(tmp_path):
     assert scattered
     for p in (lamp, *scattered):
         assert (p.shape, p.width, p.height, p.light, p.blocks, p.lods) == ("cylinder", 0.8, 4.0, True, True, [])
+
+
+def test_raised_walls_are_painted_and_lit():
+    mats = [Material(id="grass", preset="grass", color="#30a030"), Material(id="rock", preset="rock", color="#c0c0c0"),
+            Material(id="brick", preset="cobblestone", color="#c03030")]
+
+    def wall(**kw):
+        d = _doc(paths=[MapPath(kind="wall", points=[(20, 50), (80, 50)], width=2, smooth=False, **kw)], materials=mats)
+        b = build(d)
+        return b, np.asarray(render(b, RenderOptions(size=400)), np.int16)
+
+    b, pic = wall(height=5)
+    assert b.dominant[100, 100] == 1 and b.dominant[98, 100] == 1 and b.dominant[90, 100] == 0  # top, side, ground
+    assert pic[199:202, 150:250].mean() > 90                                                    # not a dark strip
+    side = pic[190:211, 150:250].mean((1, 2))
+    assert abs(side[:10].max() - side[11:].max()) > 5                                           # one side takes the light
+    assert wall(height=5, material="brick")[0].dominant[100, 100] == 2
+    flat, pic = wall()
+    assert flat.dominant[100, 100] == 0 and pic[199:202, 150:250].mean() < 80                   # drawn only, as before
