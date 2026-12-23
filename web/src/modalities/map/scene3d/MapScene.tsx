@@ -225,7 +225,7 @@ function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPrev
     const e = editRef.current
     if (d.paint) {
       if (splat && matIndex >= 0) paintDab(splat, matIndex, p.x, p.z, e.brush, e.strength)
-    } else if (geometry) {
+    } else if (geometry && d.sculpt !== 'ramp') { // a ramp shows on release: it needs both ends
       const box = sculptDab(hm, doc.terrain.height_scale, d.sculpt, p.x, p.z, e.brush, e.strength, d.target)
       refreshGeometry(geometry, hm, exag, box)
       onPreview()

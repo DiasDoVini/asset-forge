@@ -26,7 +26,7 @@ Target = Literal["auto", "2d", "3d"]
 ASSET_TYPE_2D = {"camp": "creature", "buff_camp": "creature", "objective": "creature", "river_spirit": "creature"}
 ASSET_TYPE_3D = {"camp": "creature", "buff_camp": "creature", "objective": "creature", "river_spirit": "creature",
                  "tower": "building", "inhibitor": "building", "core": "building", "shop": "building",
-                 "building": "building", "ruin": "building", "spawn": "building"}
+                 "building": "building", "ruin": "building", "spawn": "building", "portal": "building"}
 # kinds that belong to a team: one master + an edit per other team
 TEAM_KINDS = {"tower", "inhibitor", "core", "spawn", "shop"}
 

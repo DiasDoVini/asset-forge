@@ -10,14 +10,16 @@ from typing import Literal
 
 Shape = Literal["box", "cylinder", "cone", "sphere"]
 Icon = Literal["tower", "inhibitor", "core", "spawn", "camp", "objective", "artifact", "tree", "rock", "grave",
-               "lamp", "bush", "building", "statue", "fence", "crate", "dot", "brazier", "ruin"]
+               "lamp", "bush", "building", "statue", "fence", "crate", "dot", "brazier", "ruin", "jump_pad", "portal",
+               "heal"]
 
 
 @dataclass(frozen=True)
 class Kind:
     id: str
     title: str
-    category: str               # structure, objective, camp, spawn, artifact, vegetation, rock, decor, light, building
+    category: str               # structure, objective, camp, spawn, artifact, vegetation, rock, decor, light, building,
+                                # gameplay
     radius: float               # footprint radius in meters
     height: float               # placeholder height in meters
     shape: Shape
@@ -43,6 +45,10 @@ KINDS: dict[str, Kind] = {k.id: k for k in [
     Kind("river_spirit", "River spirit", "objective", 2.0, 1.5, "sphere", "objective", "#67e8f9", blocks=False),
     Kind("artifact", "Artifact / relic", "artifact", 1.4, 2.0, "cone", "artifact", "#fde047", blocks=False),
     Kind("ward_spot", "Vision spot", "artifact", 1.0, 1.0, "cone", "artifact", "#a3e635", blocks=False),
+    # gameplay devices
+    Kind("jump_pad", "Jump pad", "gameplay", 2.0, 0.4, "cylinder", "jump_pad", "#22d3ee", blocks=False),
+    Kind("portal", "Portal", "gameplay", 2.0, 4.0, "cylinder", "portal", "#8b5cf6", blocks=False),
+    Kind("heal", "Healing fountain", "gameplay", 1.8, 1.5, "cylinder", "heal", "#4ade80", blocks=False),
     # environment
     Kind("tree", "Tree", "vegetation", 2.4, 8.0, "cone", "tree", "#2f5d34"),
     Kind("dead_tree", "Dead tree", "vegetation", 1.8, 7.0, "cone", "tree", "#5b4a3a"),

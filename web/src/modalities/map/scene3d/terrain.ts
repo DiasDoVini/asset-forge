@@ -121,7 +121,7 @@ const smooth = (e0: number, e1: number, x: number) => {
 /** Same falloff as the server (terrain._profile): 1 inside `inner`, 0 beyond `outer`. */
 const profile = (d: number, inner: number, outer: number) => 1 - smooth(inner, outer, d)
 
-export type SculptMode = 'raise' | 'lower' | 'flatten' | 'smooth'
+export type SculptMode = 'raise' | 'lower' | 'flatten' | 'smooth' | 'ramp'
 
 /** Applies one brush dab to `hm` in place (approximation of the server op, for live feedback). Returns the box. */
 export function sculptDab(hm: Heights, heightScale: number, mode: SculptMode, x: number, y: number, radius: number,

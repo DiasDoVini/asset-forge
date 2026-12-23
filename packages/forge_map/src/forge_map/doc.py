@@ -8,10 +8,11 @@ Engine exporters convert this frame (see `engines/`).
 from __future__ import annotations
 
 import json
+import math
 import uuid
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 FORMAT = "asset-forge-map/1"
 
@@ -35,14 +36,29 @@ TerrainGenerator = Literal["flat", "hills", "mountains", "island", "valley", "pl
 
 
 class TerrainOp(_M):
-    """A sculpt step, applied in order: a brush stroke (points) or a single stamp (one point)."""
+    """A sculpt step, applied in order: a brush stroke (points) or a single stamp (one point).
 
-    type: Literal["raise", "lower", "flatten", "smooth"] = "raise"
+    `ramp` climbs in a straight line along its points (two or more), at full width: `radius` is half of it and the soft
+    edge lies outside. Its strength is 1 unless given."""
+
+    type: Literal["raise", "lower", "flatten", "smooth", "ramp"] = "raise"
     points: list[Point] = Field(default_factory=list, max_length=MAX_POINTS)
     radius: float = Field(6.0, gt=0, le=16384, description="meters")
     strength: float = Field(0.5, ge=0, le=1)
     height: float | None = Field(None, ge=0, le=1, description="flatten: target height (0..1); empty = height under "
                                                                    "the first point")
+    height_from: float | None = Field(None, ge=0, le=1, description="ramp: height (0..1) at the first point; empty = "
+                                                                    "the ground there")
+    height_to: float | None = Field(None, ge=0, le=1, description="ramp: height (0..1) at the last point; empty = the "
+                                                                  "ground there")
+    feather: float | None = Field(None, ge=0, le=16384, description="ramp: meters of soft edge outside its width; "
+                                                                    "empty = a quarter of the radius")
+
+    @model_validator(mode="after")
+    def _ramp_strength(self) -> "TerrainOp":
+        if self.type == "ramp" and "strength" not in self.model_fields_set:
+            self.strength = 1.0
+        return self
 
 
 class Terrain(_M):
@@ -101,6 +117,8 @@ class MapPath(_M):
     material: str | None = None
     flatten: bool = True           # levels the terrain along the path (roads, lanes)
     carve: float = Field(0.0, ge=0, description="meters dug below the surrounding terrain (rivers)")
+    height: float = Field(0.0, ge=0, le=2000, description="wall: meters the terrain rises along the line, at the "
+                                                          "path's width (0 = drawn only)")
     closed: bool = False
     smooth: bool = True            # Catmull-Rom through the points
     team: str | None = None
@@ -137,7 +155,16 @@ class MapObject(_M):
     radius: float | None = Field(None, gt=0, le=16384, description="footprint in meters (empty = the kind's default)")
     team: str | None = Field(None, pattern=ID_PATTERN)
     layer: str = "objects"
-    props: dict[str, Any] = Field(default_factory=dict)
+    props: dict[str, Any] = Field(default_factory=dict)  # jump_pad: target = [x, y], where it throws the hero
+
+    @property
+    def target(self) -> Point | None:
+        """props.target as a point in meters, or None when it is missing or not a pair of numbers."""
+        v = self.props.get("target")
+        if isinstance(v, (list, tuple)) and len(v) == 2 and all(
+                isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in v):
+            return float(v[0]), float(v[1])
+        return None
 
 
 class ScatterItem(_M):

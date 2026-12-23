@@ -1,7 +1,7 @@
 // Draws the editor overlay on a 2D canvas: base render (terrain + scatter from the server), painted tile cells (while
 // the render is stale), regions, paths,
 // objects (asset preview or a kind icon in team colors), selection, drafts and brush cursor.
-import { catmullRom, heading, toScreen, type View } from './geometry'
+import { catmullRom, heading, objectTarget, toScreen, type View } from './geometry'
 import type { Kind, MapDoc, MapObject, Point, ResolvedRef, ScatterInstance } from './types'
 
 export type Selection = { type: 'object' | 'path' | 'region'; id: string } | null
@@ -73,6 +73,32 @@ function kindGlyph(ctx: CanvasRenderingContext2D, shape: string, x: number, y: n
     ctx.lineTo(x - r * 0.9, y + r * 0.7)
     ctx.closePath()
   } else ctx.arc(x, y, r, 0, Math.PI * 2)
+}
+
+/** Dashed arc from a jump pad to its target, bent to the same side as in the server's render. */
+function drawJump(ctx: CanvasRenderingContext2D, v: View, from: Point, to: Point, r: number, color: string) {
+  const [ax, ay] = toScreen(v, from[0], from[1])
+  const [bx, by] = toScreen(v, to[0], to[1])
+  if (Math.hypot(bx - ax, by - ay) <= r) return
+  const cx = (ax + bx) / 2 + (by - ay) * 0.22
+  const cy = (ay + by) / 2 - (bx - ax) * 0.22
+  const a = Math.atan2(by - cy, bx - cx)
+  ctx.save()
+  ctx.strokeStyle = ctx.fillStyle = color
+  ctx.lineWidth = 2
+  ctx.setLineDash([7, 5])
+  ctx.beginPath()
+  ctx.moveTo(ax, ay)
+  ctx.quadraticCurveTo(cx, cy, bx, by)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.beginPath()
+  ctx.moveTo(bx, by)
+  ctx.lineTo(bx - 11 * Math.cos(a - 0.45), by - 11 * Math.sin(a - 0.45))
+  ctx.lineTo(bx - 11 * Math.cos(a + 0.45), by - 11 * Math.sin(a + 0.45))
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
 }
 
 /** Painted tile cells as semi-transparent squares, one path per terrain. */
@@ -213,6 +239,8 @@ export function drawMap(ctx: CanvasRenderingContext2D, s: DrawState, w: number, 
       ctx.strokeStyle = sel ? '#fff' : tc ?? 'rgba(0,0,0,0.7)'
       ctx.lineWidth = sel ? 3 : tc ? 2 : 1
       ctx.stroke()
+      const to = o.kind === 'jump_pad' ? objectTarget(o) : null
+      if (to) drawJump(ctx, v, [o.x, o.y], to, r, sel ? '#fff' : color)
       // facing
       const [hx, hy] = heading(o.rotation)
       ctx.beginPath()

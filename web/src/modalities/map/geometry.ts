@@ -154,6 +154,12 @@ export function otherTeam(doc: MapDoc, team: string | null): string | null {
   return doc.teams.find((t) => t.id !== team)?.id ?? team
 }
 
+/** Where a jump pad throws the hero (props.target), or null when it is not set. */
+export function objectTarget(o: { props: Record<string, unknown> }): Point | null {
+  const t = o.props.target
+  return Array.isArray(t) && t.length === 2 && t.every((v) => typeof v === 'number' && Number.isFinite(v)) ? [t[0], t[1]] : null
+}
+
 export function newId(prefix: string): string {
   return `${prefix}${Math.random().toString(16).slice(2, 10)}`
 }

@@ -33,7 +33,7 @@ export type ToolOptions = {
   pathKind: PathKind
   pathWidth: number
   regionKind: RegionKind
-  sculpt: 'raise' | 'lower' | 'flatten' | 'smooth'
+  sculpt: SculptMode
   brush: number
   strength: number
   material: string
@@ -283,8 +283,13 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
   }
 
   const finishStroke = (pts: Point[], sculpt: ToolOptions['sculpt'] = opts.sculpt, height: number | null = null) => {
-    const line = thinStroke(pts, Math.max(0.5, opts.brush / 3)).map((p) => [round2(p[0]), round2(p[1])] as Point)
+    let line = thinStroke(pts, Math.max(0.5, opts.brush / 3)).map((p) => [round2(p[0]), round2(p[1])] as Point)
     if (!line.length) return
+    if (tool === 'sculpt' && sculpt === 'ramp') {
+      // straight from where the drag starts to where it ends, joining the ground heights there
+      line = [line[0], line[line.length - 1]]
+      if (Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]) < 1) return
+    }
     const mirrored = line.map((p) => mirrorPoint(p, doc.size, opts.symmetry))
     const both = mirrored.every(Boolean) ? [line, (mirrored as Point[]).map((p) => [round2(p[0]), round2(p[1])] as Point)] : [line]
     if (tool === 'sculpt') {
@@ -581,6 +586,7 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
                 <option value="lower">{tr('lower')}</option>
                 <option value="flatten">{tr('flatten')}</option>
                 <option value="smooth">{tr('smooth')}</option>
+                <option value="ramp">{tr('ramp (drag from one end to the other)')}</option>
               </NativeSelect>
             ) : (
               <NativeSelect size="sm" aria-label={tr('Material')} value={opts.material} onChange={(e) => set('material', e.target.value)}>

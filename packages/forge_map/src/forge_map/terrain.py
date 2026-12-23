@@ -1,4 +1,5 @@
-"""Height field of a map: generator, erosion, leveled regions, sculpt ops and paths (in this order).
+"""Height field of a map: generator, erosion, leveled regions, sculpt ops and paths (in this order),
+then walls.
 
 Heights are normalized (0..1, times `terrain.height_scale` = meters). Paths go last so lanes and roads stay walkable
 whatever was sculpted under them.
@@ -8,8 +9,8 @@ from __future__ import annotations
 import numpy as np
 from scipy import ndimage
 
-from .doc import MapDoc
-from .geometry import Grid, smoothstep
+from .doc import MapDoc, MapPath
+from .geometry import Grid, path_points, smoothstep
 from .noise import fbm
 
 
@@ -62,6 +63,10 @@ def _profile(dist: np.ndarray, inner: float, outer: float) -> np.ndarray:
     return 1 - smoothstep(inner, max(outer, inner + 1e-3), dist)
 
 
+def raised_walls(doc: MapDoc) -> list[MapPath]:
+    return [p for p in doc.paths if p.kind == "wall" and p.height > 0 and len(p.points) >= 2]
+
+
 def evaluate(doc: MapDoc, grid: Grid | None = None) -> tuple[np.ndarray, Grid]:
     """Returns (heights 0..1 as float32 rows×cols, grid)."""
     g = grid or Grid(doc)
@@ -75,6 +80,17 @@ def evaluate(doc: MapDoc, grid: Grid | None = None) -> tuple[np.ndarray, Grid]:
             hm = hm * (1 - m) + r.height * m
     for op in doc.terrain.ops:
         if not op.points:
+            continue
+        if op.type == "ramp":
+            feather = op.radius * 0.25 if op.feather is None else op.feather
+            band = g.band(op.points, op.radius, feather, square=True)
+            if band is None:
+                continue
+            box, outside, t01 = band
+            h0 = op.height_from if op.height_from is not None else g.sample(hm, *op.points[0])
+            h1 = op.height_to if op.height_to is not None else g.sample(hm, *op.points[-1])
+            m = _profile(outside, 0, feather) * op.strength
+            hm[box] = hm[box] * (1 - m) + (h0 + (h1 - h0) * t01) * m
             continue
         d = g.stroke_distance(op.points)
         m = _profile(d, op.radius * 0.35, op.radius) * op.strength
@@ -90,7 +106,7 @@ def evaluate(doc: MapDoc, grid: Grid | None = None) -> tuple[np.ndarray, Grid]:
             hm = hm * (1 - m) + blur * m
     scale = max(t.height_scale, 1e-3)
     for p in doc.paths:
-        if len(p.points) < 2:
+        if len(p.points) < 2 or (p.kind in ("wall", "fence") and p.carve <= 0):
             continue
         d = g.path_distance(p)
         half = p.width / 2
@@ -103,6 +119,16 @@ def evaluate(doc: MapDoc, grid: Grid | None = None) -> tuple[np.ndarray, Grid]:
             bowl = np.clip(1 - (d / (half + 1e-6)) ** 2, 0, 1)
             bank = _profile(d, half, half + max(2.0, p.width * 0.5))
             hm = hm - depth * np.maximum(bowl, bank * 0.35)
+    # walls stand on the finished ground; where two of them meet, the higher one wins instead of adding up
+    rise = np.zeros(g.shape, np.float32)
+    for p in raised_walls(doc):
+        # at least one sample wide, or a thin wall would break up between samples
+        band = g.band(path_points(p), max(p.width / 2, g.cell * 0.75), g.cell)
+        if band is None:
+            continue
+        box, outside, _ = band
+        rise[box] = np.maximum(rise[box], _profile(outside, 0, g.cell) * (p.height / scale))
+    hm = hm + rise
     return np.clip(hm, 0, 1).astype(np.float32), g
 
 

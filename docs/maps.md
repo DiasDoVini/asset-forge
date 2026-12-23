@@ -61,7 +61,7 @@ The editor is a canvas, a tool bar and side panels. It has these tools:
 | Object | O | Places objects. They face the map center by default. |
 | Path | P | Draws a lane, road, trail, river, stream, wall or fence. |
 | Region | G | Draws a base, jungle, water, forest, brush, exclusion or other region. |
-| Sculpt | S | Raises, lowers, flattens or smooths the terrain. |
+| Sculpt | S | Raises, lowers, flattens or smooths the terrain, or drags a ramp from one end to the other. |
 | Paint | B | Paints a material. |
 | Tiles | T | Paints terrain cells on a grid (2 m by default); edges between cells are auto-tiled with a 16-tile corner set. The first stroke creates the tile layer, edited under Properties > Tiles. |
 | Pan | H | Moves the view. The middle button and Space also pan. |
@@ -74,6 +74,20 @@ Editing:
   draft with Esc.
 - **Live preview:** the server renders the map again about half a second after each change. The validators badge
   shows errors at once.
+
+Terrain fields worth knowing when writing a document by hand or with an agent:
+
+- **Order:** generator, erosion, regions with a `height`, `terrain.ops`, paths, then raised walls. Heights in regions and
+  ops are 0..1 of `terrain.height_scale`; everything is cut at 1, so leave room above the highest ground for walls.
+- **Ramp:** `{"type": "ramp", "points": [[x, y], [x, y]], "radius": 3, "height_from": 0.2, "height_to": 0.6}` in
+  `terrain.ops` climbs in a straight line. `radius` is half the width; `feather` (meters, default a quarter of the
+  radius) is the soft edge outside it. The ends are square. An empty height joins the ground at that end. More than two
+  points bend the ramp, with the slope constant along its length.
+- **Wall height:** `height` (meters, default 0) on a `wall` path raises the terrain along the line at the path's width.
+  Walls narrower than one terrain sample (size / (`resolution` - 1)) come out one sample wide.
+- **Jump pad:** an object of kind `jump_pad` with `props.target = [x, y]` (map meters) draws a dashed arc to its landing
+  point in the renders and the 2D editor. `mapdata.json` in the engine packages carries it as `target_x`, `target_y` and
+  `target_height`, in map meters, and the Godot scene as `metadata/target` (a Vector3 in scene space). `portal` and `heal` are the other gameplay devices.
 
 Side panels:
 

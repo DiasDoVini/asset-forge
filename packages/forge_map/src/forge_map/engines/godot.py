@@ -154,6 +154,8 @@ def build_scene(pkg: Package, include_lights: bool = True, include_nav: bool = T
         meta = {"metadata/kind": json.dumps(p.kind)}
         if p.team:
             meta["metadata/team"] = json.dumps(p.team)
+        if "target_x" in p.props:
+            meta["metadata/target"] = f"Vector3({p.props['target_x']:g}, {p.props['target_height']:g}, {p.props['target_y']:g})"
         if p.asset and p.asset_kind == "mesh":
             sc.node(name, gname, instance=sc.ext_res("PackedScene", p.asset),
                     props={"transform": transform(p.x, p.h, p.y, p.yaw, p.scale), **meta})

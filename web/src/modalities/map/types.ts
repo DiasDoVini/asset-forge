@@ -1,7 +1,16 @@
 // Map document (asset-forge-map/1) and the map editor's HTTP API. Mirrors packages/forge_map/src/forge_map/doc.py.
 export type Point = [number, number]
 
-export type TerrainOp = { type: 'raise' | 'lower' | 'flatten' | 'smooth'; points: Point[]; radius: number; strength: number; height?: number | null }
+export type TerrainOp = {
+  type: 'raise' | 'lower' | 'flatten' | 'smooth' | 'ramp'
+  points: Point[]
+  radius: number
+  strength: number
+  height?: number | null // flatten
+  height_from?: number | null // ramp: 0..1 at the first point (empty = the ground there)
+  height_to?: number | null // ramp: 0..1 at the last point
+  feather?: number | null // ramp: meters of soft edge outside its width
+}
 export type Terrain = {
   resolution: number
   height_scale: number
@@ -38,6 +47,7 @@ export type MapPath = {
   material: string | null
   flatten: boolean
   carve: number
+  height?: number // wall: meters the terrain rises along the line
   closed: boolean
   smooth: boolean
   team: string | null

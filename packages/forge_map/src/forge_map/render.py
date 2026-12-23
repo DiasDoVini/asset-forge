@@ -348,6 +348,26 @@ def _draw_object(o: _Overlay, b: Built, obj: MapObject, labels: bool, font, use_
         o.poly(x, y, r, 5, -90, dark)
         o.poly(x, y, r * 0.75, 5, -90, col)
         o.light(x, y, r * 3.5, col, 0.9)
+    elif icon == "jump_pad":
+        o.circle(x, y, r, dark, outline=team, width=max(2.0, r * 0.12 * o.ppm / SS))
+        to = obj.target
+        a = math.atan2(to[1] - y, to[0] - x) if to else math.radians(obj.rotation - 90)
+        for back in (0.35, -0.2):  # two chevrons pointing where it throws
+            tip = (x + math.cos(a) * r * (0.6 - back), y + math.sin(a) * r * (0.6 - back))
+            wings = [(tip[0] + math.cos(a + s) * r * 0.55, tip[1] + math.sin(a + s) * r * 0.55) for s in (2.35, -2.35)]
+            o.d.line([o.p(*wings[0]), o.p(*tip), o.p(*wings[1])], fill=team, width=max(SS, int(o.r(r * 0.16))), joint="curve")
+        o.light(x, y, r * 1.8, team, 0.7)
+    elif icon == "portal":
+        o.circle(x, y, r, dark)
+        o.circle(x, y, r * 0.9, None, outline=team, width=max(2.0, r * 0.2 * o.ppm / SS))
+        o.circle(x, y, r * 0.5, _lerp_rgb(team, (255, 255, 255, 255), 0.35))
+        o.circle(x, y, r * 0.28, _lerp_rgb(team, (255, 255, 255, 255), 0.75))
+        o.light(x, y, r * 2.5, team, 1.0)
+    elif icon == "heal":
+        o.circle(x, y, r, dark, outline=team, width=max(1.5, r * 0.1 * o.ppm / SS))
+        for w, h in ((0.2, 0.62), (0.62, 0.2)):
+            o.d.rectangle((*o.p(x - r * w, y - r * h), *o.p(x + r * w, y + r * h)), fill=team)
+        o.light(x, y, r * 2.2, team, 0.8)
     elif icon in ("building", "ruin"):
         o.poly(x, y, r, 4, obj.rotation + 45, _lerp_rgb(_rgba(k.color), (0, 0, 0, 255), 0.2), outline=dark, width=1)
         o.poly(x, y, r * 0.7, 4, obj.rotation + 45, _rgba(k.color))
@@ -364,6 +384,41 @@ def _draw_object(o: _Overlay, b: Built, obj: MapObject, labels: bool, font, use_
             cy = o.p(x, y - r - 0.6)[1] - (y1 - y0)
         o.d.text((cx, cy), obj.name, font=font, fill=(245, 242, 235, 255), anchor="mt", stroke_width=SS * 2,
                  stroke_fill=(15, 12, 18, 255))
+
+
+def _draw_jump(o: _Overlay, b: Built, obj: MapObject) -> None:
+    """Dashed arc from a jump pad to its target, with an arrow head and a landing ring."""
+    to = obj.target
+    k = kind(obj.kind)
+    r = (obj.radius or k.radius) * obj.scale
+    if to is None or math.dist((obj.x, obj.y), to) <= r:
+        return
+    a, c = np.array((obj.x, obj.y)), np.array(to)
+    d = c - a
+    # bends to one side of the jump, so a pair of pads that throw at each other shows two arcs
+    mid = (a + c) / 2 + np.array((d[1], -d[0])) * 0.22
+    t = np.linspace(0, 1, 200)[:, None]
+    pts = a * (1 - t) ** 2 + mid * 2 * t * (1 - t) + c * t ** 2
+    pts = pts[np.linalg.norm(pts - a, axis=1) >= r]
+    col = _team_rgba(b, obj, b.doc.look.colors.get(obj.kind) or k.color)
+    wide = max(2 * SS, int(o.r(0.35)))
+    dash = max(wide * 3.0, o.r(1.2))
+    px = pts * o.ppm
+    run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(px, axis=0), axis=1))]
+    head = max(wide * 2.5, o.r(1.1))
+    for width, fill in ((wide + 2 * SS, (15, 12, 18, 200)), (wide, col)):
+        s = 0.0
+        while s < run[-1] - head:
+            e = min(s + dash, run[-1] - head)
+            along = np.r_[s, run[(run > s) & (run < e)], e]
+            o.d.line([(float(np.interp(q, run, px[:, 0])), float(np.interp(q, run, px[:, 1]))) for q in along],
+                     fill=fill, width=width, joint="curve")
+            s += dash * 1.7
+    u = (px[-1] - px[-2]) / max(1e-6, float(np.linalg.norm(px[-1] - px[-2])))
+    n = np.array((-u[1], u[0]))
+    tri = [px[-1], px[-1] - u * head + n * head * 0.6, px[-1] - u * head - n * head * 0.6]
+    o.d.polygon([tuple(map(float, q)) for q in tri], fill=col, outline=(15, 12, 18, 255), width=SS)
+    o.circle(*to, r * 0.6, None, outline=col, width=max(1.5, r * 0.08 * o.ppm / SS))
 
 
 def render(b: Built, opts: RenderOptions | None = None) -> Image.Image:
@@ -393,6 +448,9 @@ def render(b: Built, opts: RenderOptions | None = None) -> Image.Image:
                        key=lambda ob: kind(ob.kind).radius)
         for ob in order:
             _draw_object(o, b, ob, opts.labels, font, opts.assets)
+        for ob in order:
+            if ob.kind == "jump_pad":
+                _draw_jump(o, b, ob)
     if opts.regions and "regions" in visible:
         for r in doc.regions:
             if len(r.polygon) >= 3:

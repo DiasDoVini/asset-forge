@@ -69,7 +69,10 @@ def layers(b: Built, agent_radius: float = 0.5, max_slope: float = 35.0,
     walls = np.zeros(g.shape, bool)
     for p in b.doc.paths:
         if p.kind in BLOCKING_PATHS and len(p.points) >= 2:
-            walls |= g.path_distance(p) <= p.width / 2 + agent_radius
+            band = g.band(path_points(p), p.width / 2 + agent_radius, 0)
+            if band is not None:
+                box, outside, _ = band
+                walls[box] |= outside <= 0
     out = {"water": water, "objects": objects, "slope": slope, "walls": walls,
            "walkable": ~(water | objects | slope | walls)}
     cache[key] = out

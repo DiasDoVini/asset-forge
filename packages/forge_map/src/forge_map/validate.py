@@ -14,6 +14,7 @@ from . import nav
 from .build import Built
 from .geometry import Grid, path_points, point_in_polygon
 from .kinds import kind
+from .terrain import raised_walls
 
 
 @dataclass
@@ -92,6 +93,22 @@ def generic(b: Built, rep: Report) -> None:
                and _on_walkable(b, o.x, o.y)]
     rep.add("paths_clear", not blocked, tr("lanes, roads and trails are clear") if not blocked
             else tr("objects block a path: {names}", names=", ".join(blocked[:8])), "warning")
+    pads = [o for o in doc.objects if o.kind == "jump_pad"]
+    if pads:
+        lost = [o.name or o.id for o in pads if o.target is None or not (0 <= o.target[0] <= W and 0 <= o.target[1] <= H)]
+        rep.add("jump_pads", not lost, tr("every jump pad has a target on the map") if not lost
+                else tr("jump pads without a target on the map: {names}", names=", ".join(lost[:8])), "warning")
+    walls = raised_walls(doc)
+    if walls:
+        # heights stop at height_scale: a wall on high ground loses its top there
+        def tops(p) -> float:
+            band = b.grid.band(path_points(p), p.width / 2 + b.grid.cell, 0)
+            return float(b.heights[band[0]][band[1] <= 0].max(initial=0)) if band else 0.0
+
+        cut = [p.name or p.id for p in walls if tops(p) >= 1]
+        rep.add("wall_height", not cut, tr("walls fit under the maximum terrain height") if not cut
+                else tr("walls cut at the maximum terrain height (raise height_scale): {names}", names=", ".join(cut[:8])),
+                "warning")
     navigation(b, rep)
     rep.stats.update({"objects": len(doc.objects), "scatter_instances": len(b.instances), "paths": len(doc.paths),
                       "regions": len(doc.regions), "materials": len(doc.materials),

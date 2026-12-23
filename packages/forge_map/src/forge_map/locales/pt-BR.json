@@ -114,5 +114,12 @@
   "Clutter": "Entulho",
   "an agent can walk every lane end to end ({n} lanes)": "um agente consegue percorrer cada rota de ponta a ponta ({n} rotas)",
   "lanes cut by water, obstacles, walls or slopes: {names}": "rotas interrompidas por água, obstáculos, muros ou encostas: {names}",
-  "material textures": "texturas dos materiais"
+  "material textures": "texturas dos materiais",
+  "Jump pad": "Plataforma de salto",
+  "Portal": "Portal",
+  "Healing fountain": "Fonte de cura",
+  "every jump pad has a target on the map": "toda plataforma de salto tem um alvo no mapa",
+  "jump pads without a target on the map: {names}": "plataformas de salto sem alvo no mapa: {names}",
+  "walls fit under the maximum terrain height": "os muros cabem na altura máxima do terreno",
+  "walls cut at the maximum terrain height (raise height_scale): {names}": "muros cortados na altura máxima do terreno (aumente height_scale): {names}"
 }

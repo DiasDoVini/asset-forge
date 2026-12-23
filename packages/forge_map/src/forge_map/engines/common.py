@@ -46,13 +46,13 @@ class Placement:
     color: str = "#a3a3a3"
     asset: str | None = None        # path inside the package (assets/...)
     asset_kind: str | None = None   # "mesh" | "image"
-    lods: list[str] = field(default_factory=list)   # lighter copies of the mesh, finest first (see write_lods)
     shape: str = "box"
     width: float = 1.0              # placeholder diameter (m)
     height: float = 1.0             # placeholder height (m)
     light: bool = False
     blocks: bool = False            # blocks movement: engines add a collider / nav obstacle (see nav.py)
     props: dict[str, Any] = field(default_factory=dict)
+    lods: list[str] = field(default_factory=list)   # lighter copies of the mesh, finest first (see write_lods)
 
     def to_dict(self) -> dict[str, Any]:
         d = {k: v for k, v in self.__dict__.items()}
@@ -190,17 +190,21 @@ def collect_placements(pkg: Package, include_scatter: bool = True) -> list[Place
         k = kind(o.kind)
         rel, ak = _copy_asset(pkg, o.asset) if o.asset else (None, None)
         r = (o.radius or k.radius)
+        props = {kk: v for kk, v in o.props.items() if isinstance(v, (str, int, float, bool))}
+        if o.target:  # flat values: engines keep only simple metadata. Map meters, like x and y in map.json
+            props |= {"target_x": o.target[0], "target_y": o.target[1], "target_height": round(b.height_at(*o.target), 3)}
         out.append(Placement(o.id, o.name or k.title, o.kind, o.layer, o.x, o.y, b.height_at(o.x, o.y) + o.z,
                              o.rotation, o.scale, o.team, team_color(o.team, b.doc.look.colors.get(o.kind, k.color)),
-                             rel, ak, k.shape, r * 2, k.height, k.category == "light", k.blocks,
-                             {kk: v for kk, v in o.props.items() if isinstance(v, (str, int, float, bool))}))
+                             rel, ak, shape=k.shape, width=r * 2, height=k.height, light=k.category == "light",
+                             blocks=k.blocks, props=props))
     if include_scatter:
         for i, it in enumerate(b.instances):
             k = kind(it.kind)
             rel, ak = _copy_asset(pkg, it.asset) if it.asset else (None, None)
             out.append(Placement(f"{it.rule}-{i}", k.title, it.kind, "scatter", it.x, it.y, b.height_at(it.x, it.y),
                                  it.rotation, it.scale, None, b.doc.look.colors.get(it.kind, k.color), rel, ak,
-                                 k.shape, k.radius * 2, k.height, k.category == "light", k.blocks))
+                                 shape=k.shape, width=k.radius * 2, height=k.height, light=k.category == "light",
+                                 blocks=k.blocks))
     pkg.placements = out
     return out
 

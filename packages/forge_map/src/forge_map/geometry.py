@@ -137,6 +137,52 @@ class Grid:
             self._cache[key] = self.distance_to(self.line_mask(list(pts)))
         return self._cache[key]
 
+    def band(self, pts: list[Point], half: float, reach: float, square: bool = False,
+             ) -> tuple[tuple[slice, slice], np.ndarray, np.ndarray] | None:
+        """(box, meters outside a band of half width `half` along the line, fraction 0..1 of its length). The arrays
+        cover only `box`, the samples around the line: beyond `reach` meters from the band they may be inf. None when
+        the line has no length or lies off the grid. Exact, unlike `path_distance`,
+        which measures from whole samples. `square` ends stop at the line's ends instead of rounding past them."""
+        a = np.asarray(pts, np.float64)
+        a = a[np.r_[True, np.any(np.diff(a, axis=0) != 0, axis=1)]]
+        if len(a) < 2:
+            return None
+        seg = np.linalg.norm(np.diff(a, axis=0), axis=1)
+        start = np.r_[0.0, np.cumsum(seg)]
+        pad = half + reach + self.cell
+
+        def window(lo: np.ndarray, hi: np.ndarray) -> tuple[slice, slice]:
+            (x0, y0), (x1, y1) = lo - pad, hi + pad
+            r0, c0 = max(0, int(y0 / self.dy)), max(0, int(x0 / self.dx))
+            return (slice(r0, max(r0, min(self.rows, int(y1 / self.dy) + 2))),
+                    slice(c0, max(c0, min(self.cols, int(x1 / self.dx) + 2))))
+
+        whole = window(a.min(0), a.max(0))
+        size = tuple(w.stop - w.start for w in whole)
+        if 0 in size:
+            return None
+        out, near = np.full(size, np.inf, np.float32), np.full(size, np.inf, np.float32)
+        frac = np.zeros(size, np.float32)
+        for i, ln in enumerate(seg):
+            w = window(np.minimum(a[i], a[i + 1]), np.maximum(a[i], a[i + 1]))
+            X, Y = self.coords[0][w] - a[i][0], self.coords[1][w] - a[i][1]
+            if not X.size:
+                continue
+            box = tuple(slice(q.start - o.start, q.stop - o.start) for q, o in zip(w, whole))
+            ux, uy = (a[i + 1] - a[i]) / ln
+            along, across = X * ux + Y * uy, np.abs(Y * ux - X * uy)
+            beyond = np.maximum(-along, 0) + np.maximum(along - ln, 0)
+            to_line = np.hypot(beyond, across)
+            d = np.maximum(to_line - half, 0)
+            if square:  # joints between segments stay round
+                end = ((along < 0) & (i == 0)) | ((along > ln) & (i == len(seg) - 1))
+                d = np.where(end, np.hypot(beyond, np.maximum(across - half, 0)), d)
+            out[box] = np.minimum(out[box], d)
+            closer = to_line < near[box]
+            frac[box] = np.where(closer, (start[i] + np.clip(along, 0, ln)) / start[-1], frac[box])
+            near[box] = np.where(closer, to_line, near[box])
+        return whole, out, frac
+
     def region_soft(self, region: Region, feather: float | None = None) -> np.ndarray:
         """Region mask in [0,1] with a soft edge of `feather` meters (half outside, half inside)."""
         f = region.feather if feather is None else feather

@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 import { tr } from '@/core/i18n'
 import { AssetRefPicker } from './AssetRefPicker'
 import type { Selection } from './draw'
-import { newId } from './geometry'
+import { newId, objectTarget } from './geometry'
 import { cellCounts, newTileLayer, nextTerrainId, removeTerrain, renameTerrain, resizeLayer } from './tiles'
 import {
   mapApi, PATH_KINDS, REGION_KINDS, type AssetJob, type Evaluation, type Kind, type MapCatalog, type MapDoc, type MapReport,
@@ -110,6 +110,8 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
     if (!o) return null
     const up = (patch: Partial<typeof o>) => commit({ ...doc, objects: doc.objects.map((x) => (x.id === o.id ? { ...x, ...patch } : x)) })
     const k = kinds.get(o.kind)
+    const target = objectTarget(o)
+    const setTarget = (x: number, y: number) => up({ props: { ...o.props, target: [x, y] } })
     return (
       <div className="space-y-3">
         <Section title={tr('Object')} actions={<Button size="icon-xs" variant="ghost" title={tr('Delete (Del)')} aria-label={tr('Delete (Del)')} onClick={onDelete}><Trash2 /></Button>}>
@@ -128,6 +130,14 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
           <Row label={tr('Scale')}><Num value={o.scale} step={0.1} min={0.05} onChange={(v) => up({ scale: v ?? 1 })} /></Row>
           <Row label={tr('Radius (m)')} hint={tr('Footprint; empty = the kind default')}><Num value={o.radius} allowEmpty step={0.25} min={0.1} onChange={(v) => up({ radius: v })} /></Row>
           <Row label={tr('Elevation (m)')}><Num value={o.z} step={0.25} onChange={(v) => up({ z: v ?? 0 })} /></Row>
+          {o.kind === 'jump_pad' && (
+            <Row label={tr('Target x / y (m)')} hint={tr('Where the pad throws the hero')}>
+              <div className="grid grid-cols-2 gap-1">
+                <Num value={target?.[0] ?? null} onChange={(v) => v != null && setTarget(v, target?.[1] ?? o.y)} />
+                <Num value={target?.[1] ?? null} onChange={(v) => v != null && setTarget(target?.[0] ?? o.x, v)} />
+              </div>
+            </Row>
+          )}
           {Object.keys(o.props).length > 0 && (
             <p className="font-mono text-[11px] break-all text-muted-foreground">{JSON.stringify(o.props)}</p>
           )}
@@ -150,6 +160,9 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
         <Row label={tr('Width (m)')}><Num value={p.width} step={0.5} min={0.2} onChange={(v) => up({ width: v ?? p.width })} /></Row>
         <Row label={tr('Material')}><MaterialSelect doc={doc} value={p.material} onChange={(v) => up({ material: v })} empty={tr('(by kind)')} /></Row>
         <Row label={tr('Carve (m)')} hint={tr('Dig below the terrain (rivers)')}><Num value={p.carve} step={0.1} min={0} onChange={(v) => up({ carve: v ?? 0 })} /></Row>
+        {p.kind === 'wall' && (
+          <Row label={tr('Wall height (m)')} hint={tr('Raises the terrain along the line; 0 = drawn only')}><Num value={p.height ?? 0} step={0.5} min={0} onChange={(v) => up({ height: v ?? 0 })} /></Row>
+        )}
         <Row label={tr('Options')}>
           <div className="flex flex-wrap gap-2">
             <Check label={tr('flatten')} value={p.flatten} onChange={(v) => up({ flatten: v })} />
