@@ -93,7 +93,7 @@ function JobCard({ job: j, compact, showProject }: { job: Job; compact?: boolean
           <span className="w-10 text-right text-xs tabular-nums">{Math.round(j.progress * 100)}%</span>
         </div>
       )}
-      {j.status === 'running' && j.message && <p className="mt-1 text-xs text-muted-foreground">{j.message}</p>}
+      {(j.status === 'running' || j.status === 'cancelled') && j.message && <p className="mt-1 text-xs text-muted-foreground">{j.message}</p>}
       {j.error && <p className={cn('mt-1 text-xs break-words text-destructive', compact && !open && 'line-clamp-3')}>{j.error}</p>}
       {j.result && (
         <Link to={refLink(j.request.project, j.result)} className="mt-1 inline-block text-xs text-primary underline-offset-2 hover:underline">

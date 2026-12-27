@@ -150,7 +150,13 @@ Models used by 2D (ComfyUI models folder; all with native nodes, no custom nodes
 The names can be changed per project in `project.yaml → 2d.models` (keys in `forge_2d/graphs.py:DEFAULT_MODELS`).
 
 Environment variables: `FORGE_PROJECTS_DIR` (default `~/AssetForge/projects`), `FORGE_COMFY_URL`
-(default `http://127.0.0.1:8188`), `FORGE_PORT` (8765), `FORGE_PROJECT` (the CLI's default project).
+(default `http://127.0.0.1:8188`), `FORGE_PORT` (8765), `FORGE_PROJECT` (the CLI's default project),
+`FORGE_COMFY_IDLE_TIMEOUT` (seconds a workflow may run without any progress before the job gives up, 1800; waiting behind
+other prompts does not count) and `FORGE_COMFY_MAX_WAIT` (limit on the total wait, 21600).
+
+A job that is cancelled, times out or dies takes its prompt out of ComfyUI: it is deleted from the queue, or interrupted
+if it is the one running; prompts from other programs are left alone. TRELLIS only notices an interrupt at the end of the
+current sampling, so the GPU stays busy until then (the job says so).
 
 ## Concepts
 

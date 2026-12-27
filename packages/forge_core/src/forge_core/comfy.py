@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import threading
 import time
 import uuid
@@ -18,13 +19,26 @@ from urllib.parse import urlparse
 
 import httpx
 
+from .comfy_prompts import cancel_prompt, cancelled_message, notify, slow_to_interrupt
 from .i18n import tr
 
 ProgressFn = Callable[[float, str | None], None]
 
 
+POLL_TIMEOUT = 10.0   # per request while waiting; a ComfyUI that is busy is asked again
+DOWN_LIMIT = 30.0     # seconds refusing connections before a wait gives up
+
+
 class ComfyError(RuntimeError):
     pass
+
+
+def _seconds(var: str, default: float) -> float:
+    try:
+        value = float(os.environ.get(var) or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
 
 
 @dataclass
@@ -104,12 +118,6 @@ class ComfyClient:
         except ComfyError:
             return []
 
-    def interrupt(self) -> None:
-        try:
-            self.http.post("/interrupt")
-        except httpx.HTTPError:
-            pass
-
     # ---- files ------------------------------------------------------
     def upload_image(self, path: str | Path, subfolder: str = "forge", overwrite: bool = True) -> str:
         path = Path(path)
@@ -144,72 +152,135 @@ class ComfyClient:
             record(self.url, graph, prompt_id=None, meta=self.meta, error=msg)
             raise ComfyError(msg)
         pid = r.json()["prompt_id"]
+        notify("opened", self.url, pid, slow_to_interrupt(graph))
         record(self.url, graph, prompt_id=pid, meta=self.meta)
         return pid
 
-    def wait(self, prompt_id: str, on_progress: ProgressFn | None = None, timeout: float = 1800) -> dict[str, Any]:
-        """Follows via websocket (per-node progress); falls back to polling /history if the ws fails."""
+    def wait(self, prompt_id: str, on_progress: ProgressFn | None = None, idle_timeout: float | None = None,
+             max_wait: float | None = None, slow_interrupt: bool = False) -> dict[str, Any]:
+        """Waits for the prompt and returns its history entry. If the wait ends early (cancelled, timeout, Ctrl+C...),
+        the prompt is taken out of ComfyUI.
+
+        `idle_timeout`: seconds running without any sign of progress; waiting behind other prompts does not count.
+        `max_wait`: hard limit on the total. Defaults: FORGE_COMFY_IDLE_TIMEOUT (1800) and FORGE_COMFY_MAX_WAIT (21600)."""
+        idle = _seconds("FORGE_COMFY_IDLE_TIMEOUT", 1800) if idle_timeout is None else idle_timeout
+        limit = _seconds("FORGE_COMFY_MAX_WAIT", 6 * 3600) if max_wait is None else max_wait
+        outcome: str | None = "finished"
         try:
-            self._wait_ws(prompt_id, on_progress, timeout)
-        except ComfyError:
+            return self._follow(prompt_id, on_progress, idle, limit)
+        except BaseException as e:
+            try:
+                outcome = cancel_prompt(self.url, prompt_id)
+            except (httpx.HTTPError, ValueError):
+                outcome = None    # still there: the server takes over when this process ends
+            if isinstance(e, ComfyError) and self.cancel_event.is_set():
+                raise ComfyError(cancelled_message(outcome, slow_interrupt)) from None
             raise
-        except Exception:
-            self._wait_poll(prompt_id, timeout)
-        return self._history(prompt_id)
+        finally:
+            if outcome is not None:
+                notify("closed", self.url, prompt_id, outcome)
 
-    def _wait_ws(self, prompt_id: str, on_progress: ProgressFn | None, timeout: float) -> None:
-        from websockets.sync.client import connect
-
-        u = urlparse(self.url)
-        ws_url = f"{'wss' if u.scheme == 'https' else 'ws'}://{u.netloc}/ws?clientId={self.client_id}"
-        deadline = time.monotonic() + timeout
-        # no keepalive: heavy nodes (TRELLIS) hold the GIL for minutes and the ping would drop the connection
-        with connect(ws_url, open_timeout=5, max_size=None, ping_interval=None) as ws:
-            # the prompt may have finished before we connected
-            if self._history(prompt_id, allow_missing=True):
-                return
-            while time.monotonic() < deadline:
+    def _follow(self, prompt_id: str, on_progress: ProgressFn | None, idle: float, limit: float) -> dict[str, Any]:
+        """The websocket gives the progress; the history (polled) decides when the prompt is over."""
+        start = active = time.monotonic()
+        next_poll = next_queue = next_ws = 0.0
+        down_since: float | None = None
+        absent = 0
+        place: Any = None
+        ws: Any = None
+        try:
+            while True:
                 if self.cancel_event.is_set():
-                    self.interrupt()
                     raise ComfyError(tr("cancelled"))
+                now = time.monotonic()
+                if now - start > limit:
+                    raise ComfyError(tr("gave up on ComfyUI after {minutes} min (limit: FORGE_COMFY_MAX_WAIT)",
+                                        minutes=round((now - start) / 60)))
+                if now - active > idle:
+                    raise ComfyError(tr("ComfyUI made no progress for {minutes} min (limit: FORGE_COMFY_IDLE_TIMEOUT)",
+                                        minutes=round((now - active) / 60)))
+                if ws is None and now >= next_ws:
+                    ws, next_ws = self._connect_ws(), now + 15
+                if now >= next_poll:
+                    next_poll = now + 1
+                    try:
+                        entry = self._history(prompt_id, allow_missing=True)
+                        if entry:
+                            return entry
+                        if now >= next_queue:
+                            next_queue = now + 3
+                            seen = self._queue_place(prompt_id)
+                            absent = absent + 1 if seen is None else 0
+                            if absent >= 3:   # several looks: it may be moving from the queue to the history
+                                raise ComfyError(tr("the prompt is no longer in ComfyUI (restarted or queue cleared)"))
+                            if seen != place or (seen or 0) > 0:   # waiting for others is not being stuck
+                                place, active = seen, now
+                        down_since = None
+                    except httpx.TimeoutException:    # heavy nodes keep ComfyUI from answering
+                        down_since = None
+                    except httpx.TransportError as e:
+                        down_since = down_since or now
+                        if now - down_since > DOWN_LIMIT:
+                            raise ComfyError(tr("ComfyUI at {url} went down during the job: {e}", url=self.url, e=e)) from None
+                if ws is None:
+                    self.cancel_event.wait(0.5)
+                    continue
                 try:
                     msg = ws.recv(timeout=1.0)
                 except TimeoutError:
-                    if self._history(prompt_id, allow_missing=True):
-                        return
+                    continue
+                except Exception:   # noqa: BLE001 - connection lost: polling goes on and it reconnects
+                    self._close_ws(ws)
+                    ws = None
                     continue
                 if isinstance(msg, bytes):  # binary previews
                     continue
                 m = json.loads(msg)
-                data = m.get("data", {})
-                if data.get("prompt_id") not in (None, prompt_id):
-                    continue
+                data = m.get("data") or {}
                 t = m.get("type")
+                if data.get("prompt_id") != prompt_id and not (t == "progress" and data.get("prompt_id") is None):
+                    continue
+                active = time.monotonic()
                 if t == "progress" and on_progress and data.get("max"):
                     on_progress(data["value"] / data["max"], tr("node {node}", node=data.get('node')))
-                elif t == "executing" and data.get("node") is None and data.get("prompt_id") == prompt_id:
-                    return
-                elif t == "execution_success":
-                    return
+                elif t == "execution_success" or (t == "executing" and data.get("node") is None):
+                    next_poll = 0.0
                 elif t == "execution_error":
                     raise ComfyError(tr("error in node {node_type}: {exception_message}", node_type=data.get('node_type'), exception_message=data.get('exception_message')))
                 elif t == "execution_interrupted":
                     raise ComfyError(tr("execution interrupted"))
-        raise ComfyError(tr("timed out waiting for ComfyUI"))
+        finally:
+            if ws is not None:
+                self._close_ws(ws)
 
-    def _wait_poll(self, prompt_id: str, timeout: float) -> None:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if self.cancel_event.is_set():
-                self.interrupt()
-                raise ComfyError(tr("cancelled"))
-            if self._history(prompt_id, allow_missing=True):
-                return
-            time.sleep(0.5)
-        raise ComfyError(tr("timed out waiting for ComfyUI"))
+    def _connect_ws(self) -> Any:
+        from websockets.sync.client import connect
+
+        u = urlparse(self.url)
+        ws_url = f"{'wss' if u.scheme == 'https' else 'ws'}://{u.netloc}/ws?clientId={self.client_id}"
+        try:
+            # no keepalive: heavy nodes (TRELLIS) hold the GIL for minutes and the ping would drop the connection
+            return connect(ws_url, open_timeout=5, close_timeout=1, max_size=None, ping_interval=None).__enter__()
+        except Exception:  # noqa: BLE001 - without it there is no progress, only the final result
+            return None
+
+    @staticmethod
+    def _close_ws(ws: Any) -> None:
+        try:
+            ws.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _queue_place(self, prompt_id: str) -> int | None:
+        """0 = running, n = n-th in line, None = not in the queue."""
+        q = self._json(self.http.get("/queue", timeout=POLL_TIMEOUT))
+        if any(e[1] == prompt_id for e in q.get("queue_running", [])):
+            return 0
+        pending = [e[1] for e in sorted(q.get("queue_pending", []), key=lambda e: e[0])]
+        return pending.index(prompt_id) + 1 if prompt_id in pending else None
 
     def _history(self, prompt_id: str, allow_missing: bool = False) -> dict[str, Any]:
-        h = self._json(self.http.get(f"/history/{prompt_id}"))
+        h = self._json(self.http.get(f"/history/{prompt_id}", timeout=POLL_TIMEOUT))
         entry = h.get(prompt_id)
         if not entry:
             if allow_missing:
@@ -217,6 +288,8 @@ class ComfyClient:
             raise ComfyError(tr("prompt {prompt_id} has no history", prompt_id=prompt_id))
         status = entry.get("status", {})
         if status.get("status_str") == "error":
+            if any(m[0] == "execution_interrupted" for m in status.get("messages", [])):
+                raise ComfyError(tr("execution interrupted"))
             msgs = [m for m in status.get("messages", []) if m[0] == "execution_error"]
             detail = msgs[0][1].get("exception_message") if msgs else tr("unknown error")
             raise ComfyError(tr("workflow failed: {detail}", detail=detail))
@@ -235,8 +308,10 @@ class ComfyClient:
         g = fill(graph, vals)
         if self.graph_filter is not None:
             g = self.graph_filter(g)
+        if self.cancel_event.is_set():
+            raise ComfyError(tr("cancelled"))
         pid = self.queue(g)
-        entry = self.wait(pid, on_progress)
+        entry = self.wait(pid, on_progress, slow_interrupt=slow_to_interrupt(g))
         outs: list[ComfyOutput] = []
         for nid, node_out in entry.get("outputs", {}).items():
             if output_nodes and nid not in output_nodes:

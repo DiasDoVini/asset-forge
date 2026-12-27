@@ -43,4 +43,22 @@ class Hang(Pipeline):
         return []
 
 
-modality = Modality(name="crashy", pipelines=[Ok(), Segfault(), Hang()])
+class ComfyHang(Pipeline):
+    id = "crashy.comfy_hang"
+
+    def run(self, ctx, params):
+        ctx.comfy.queue({"1": {"class_type": "Trellis2ShapeGenerator", "inputs": {}}})
+        ctx.log("queued")
+        time.sleep(600)  # stuck outside ComfyClient.wait: only the parent can remove the prompt
+        return []
+
+
+class ComfyWait(Pipeline):
+    id = "crashy.comfy_wait"
+
+    def run(self, ctx, params):
+        ctx.comfy.run_workflow({"1": {"class_type": "Trellis2ShapeGenerator", "inputs": {}}})
+        return []
+
+
+modality = Modality(name="crashy", pipelines=[Ok(), Segfault(), Hang(), ComfyHang(), ComfyWait()])

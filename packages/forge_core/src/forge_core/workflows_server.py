@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from .i18n import tr
 from . import comfy_workflows as cw
+from .comfy_prompts import cancel_prompt
 
 
 def _rec(rid: str) -> dict[str, Any]:
@@ -68,13 +69,8 @@ def build_router() -> APIRouter:
         if not pid:
             raise HTTPException(400, tr("this workflow never made it into the queue"))
         try:
-            async with httpx.AsyncClient(base_url=rec["url"], timeout=10) as c:
-                q = (await c.get("/queue")).json()
-                if any(e[1] == pid for e in q.get("queue_running", [])):
-                    await c.post("/interrupt", json={"prompt_id": pid})
-                    return {"interrupted": pid}
-                await c.post("/queue", json={"delete": [pid]})
-                return {"removed": pid}
+            outcome = await asyncio.to_thread(cancel_prompt, rec["url"], pid, 10)
+            return {"interrupted" if outcome == "interrupted" else "removed": pid}
         except httpx.HTTPError as e:
             raise HTTPException(502, tr("instance is down: {e}", e=e)) from None
 

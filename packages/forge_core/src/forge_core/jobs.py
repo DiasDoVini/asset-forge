@@ -172,6 +172,9 @@ class JobManager:
         job = self.jobs[job_id]
         if job.status in ("queued", "running"):
             self._cancel[job_id].set()
+            if job.status == "running":
+                job.message = tr("cancelling…")
+                self.emit(self._job_event(job))
             if job.status == "queued":
                 self._tasks[job_id].cancel()
         return job
@@ -221,7 +224,7 @@ class JobManager:
                     if res.reserved:  # worker died midway: collect the incomplete version
                         project.store.sweep_incomplete(only=res.reserved)
                     if res.cancelled:
-                        raise Cancelled()
+                        raise Cancelled(res.note or "")
                     raise RuntimeError(res.error or tr("unknown worker failure"))
                 ref = res.ref
             else:
@@ -233,8 +236,8 @@ class JobManager:
                 ref = av.ref
             job.status, job.result, job.progress = "done", ref, 1.0
             self.emit({"type": "asset", "project": project.slug, "ref": ref})
-        except Cancelled:
-            job.status = "cancelled"
+        except Cancelled as e:
+            job.status, job.message = "cancelled", str(e) or None
         except Exception as e:
             job.status = "cancelled" if cancel.is_set() else "error"
             job.error = f"{type(e).__name__}: {e}"
