@@ -218,6 +218,9 @@ says which instance it used and why. This covers a freshly installed Comfy Deskt
 empty. In Setup, **Connect models folder** writes an `extra_model_paths.yaml` next to the Desktop's `main.py`,
 and after a restart it sees the shared `comfy-models` folder.
 
+Right before a workflow is queued, its nodes and model files are compared with what that ComfyUI reports
+(`/object_info`); the job then fails with the names of what is missing instead of ComfyUI's validation JSON.
+
 ```powershell
 uv run forge run 2d.edit -p my-game -i frost-sword -P "instruction=make the blade red"
 uv run forge run 2d.enhance -p my-game -i frost-sword -P 'method="seedvr2"' -P scale=2

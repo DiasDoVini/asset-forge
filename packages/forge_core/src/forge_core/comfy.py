@@ -33,6 +33,20 @@ class ComfyError(RuntimeError):
     pass
 
 
+class ComfyOffline(ComfyError, httpx.ConnectError):
+    """Nothing answers at the URL. Also an httpx error, so code that handles those keeps working."""
+
+
+class _Http(httpx.Client):
+    def send(self, request: httpx.Request, **kw: Any) -> httpx.Response:
+        try:
+            return super().send(request, **kw)
+        except httpx.ConnectError:
+            url = f"{request.url.scheme}://{request.url.netloc.decode()}"
+            raise ComfyOffline(tr("ComfyUI is offline at {url}. Start it in Options > ComfyUI, or install it in Setup.",
+                                  url=url)) from None
+
+
 def _seconds(var: str, default: float) -> float:
     try:
         value = float(os.environ.get(var) or default)
@@ -91,12 +105,13 @@ class ComfyClient:
                  cancel_event: threading.Event | None = None):
         self.url = url.rstrip("/")
         self.client_id = uuid.uuid4().hex
-        self.http = httpx.Client(base_url=self.url, timeout=timeout)
+        self.http = _Http(base_url=self.url, timeout=timeout)
         self.cancel_event = cancel_event or threading.Event()
         # transforms the graph before sending (e.g. hidden safety prompts in 18+ projects)
         self.graph_filter: Any = None
         # project/pipeline/asset of the job, saved with each submitted workflow (Workflows menu)
         self.meta: dict[str, Any] = {}
+        self._uploaded: set[str] = set()
 
     # ---- state --------------------------------------------------------
     def ping(self) -> bool:
@@ -115,6 +130,8 @@ class ComfyClient:
         """Lists files in a models folder (checkpoints, loras, diffusion_models, ...)."""
         try:
             return self._json(self.http.get(f"/models/{folder}"))
+        except ComfyOffline:
+            raise
         except ComfyError:
             return []
 
@@ -126,7 +143,9 @@ class ComfyClient:
             r = self.http.post("/upload/image", files={"image": (name, f, "application/octet-stream")},
                                data={"subfolder": subfolder, "type": "input", "overwrite": str(overwrite).lower()})
         d = self._json(r)
-        return f"{d['subfolder']}/{d['name']}" if d.get("subfolder") else d["name"]
+        ref = f"{d['subfolder']}/{d['name']}" if d.get("subfolder") else d["name"]
+        self._uploaded.add(ref)
+        return ref
 
     def download(self, filename: str, subfolder: str = "", type_: str = "output") -> bytes:
         r = self.http.get("/view", params={"filename": filename, "subfolder": subfolder, "type": type_}, timeout=120)
@@ -136,19 +155,27 @@ class ComfyClient:
 
     # ---- execution ------------------------------------------------------
     def queue(self, graph: dict[str, Any]) -> str:
+        """Submits the graph, after checking that this ComfyUI has the nodes and files it needs."""
+        from .comfy_preflight import explain_rejection, missing_in
         from .comfy_workflows import record
 
+        missing = missing_in(self.url, graph, lambda: self._json(self.http.get("/object_info", timeout=20)), self._uploaded)
+        if missing:
+            msg = missing.message(self.url)
+            record(self.url, graph, prompt_id=None, meta=self.meta, error=msg)
+            raise ComfyError(msg)
         try:
             r = self.http.post("/prompt", json={"prompt": graph, "client_id": self.client_id})
         except httpx.HTTPError as e:
-            record(self.url, graph, prompt_id=None, meta=self.meta, error=tr("ComfyUI unreachable: {e}", e=e))
-            raise
+            msg = str(e) if isinstance(e, ComfyOffline) else tr("ComfyUI unreachable: {e}", e=e)
+            record(self.url, graph, prompt_id=None, meta=self.meta, error=msg)
+            raise e if isinstance(e, ComfyError) else ComfyError(msg) from None
         if r.status_code != 200:
             try:
                 detail = r.json()
             except Exception:
                 detail = r.text
-            msg = tr("ComfyUI rejected the workflow: {dumps}", dumps=json.dumps(detail, ensure_ascii=False)[:2000])
+            msg = explain_rejection(self.url, detail) or tr("ComfyUI rejected the workflow: {dumps}", dumps=json.dumps(detail, ensure_ascii=False)[:2000])
             record(self.url, graph, prompt_id=None, meta=self.meta, error=msg)
             raise ComfyError(msg)
         pid = r.json()["prompt_id"]
@@ -218,10 +245,10 @@ class ComfyClient:
                         down_since = None
                     except httpx.TimeoutException:    # heavy nodes keep ComfyUI from answering
                         down_since = None
-                    except httpx.TransportError as e:
+                    except httpx.TransportError:
                         down_since = down_since or now
                         if now - down_since > DOWN_LIMIT:
-                            raise ComfyError(tr("ComfyUI at {url} went down during the job: {e}", url=self.url, e=e)) from None
+                            raise ComfyError(tr("ComfyUI at {url} went down during the job", url=self.url)) from None
                 if ws is None:
                     self.cancel_event.wait(0.5)
                     continue
