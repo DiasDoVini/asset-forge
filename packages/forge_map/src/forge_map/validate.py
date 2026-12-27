@@ -15,6 +15,7 @@ from .build import Built
 from .geometry import Grid, path_points, point_in_polygon
 from .kinds import kind
 from .terrain import raised_walls
+from .volumes import mouths
 
 
 @dataclass
@@ -55,6 +56,7 @@ class Report:
 
 
 def _on_walkable(b: Built, x: float, y: float) -> bool:
+    """On a lane, road or trail."""
     for p in b.doc.paths:
         if p.kind in ("lane", "road", "trail") and len(p.points) >= 2:
             if b.grid.sample(b.grid.path_distance(p), x, y) <= p.width / 2:
@@ -68,7 +70,7 @@ def generic(b: Built, rep: Report) -> None:
     out = [o.name or o.id for o in doc.objects if not (0 <= o.x <= W and 0 <= o.y <= H)]
     rep.add("bounds", not out, tr("every object is inside the map") if not out
             else tr("objects outside the map: {names}", names=", ".join(out[:8])))
-    wet = [o.name or o.id for o in doc.objects if kind(o.kind).category not in ("objective",)
+    wet = [o.name or o.id for o in doc.objects if not o.on and kind(o.kind).category not in ("objective",)
            and b.grid.sample(b.water, o.x, o.y) > 0.5]
     rep.add("water", not wet, tr("no structure stands in water") if not wet
             else tr("objects in water: {names}", names=", ".join(wet[:8])), "warning")
@@ -77,6 +79,8 @@ def generic(b: Built, rep: Report) -> None:
     for i, a in enumerate(blocking):
         ra = (a.radius or kind(a.kind).radius) * a.scale
         for c in blocking[i + 1:]:
+            if a.on != c.on:
+                continue
             rc = (c.radius or kind(c.kind).radius) * c.scale
             if (a.x - c.x) ** 2 + (a.y - c.y) ** 2 < (ra + rc) ** 2 * 0.8:
                 overlaps.append(f"{a.name or a.id} × {c.name or c.id}")
@@ -89,7 +93,7 @@ def generic(b: Built, rep: Report) -> None:
     placeholders = sum(1 for o in doc.objects if not o.asset)
     rep.add("placeholders", placeholders == 0, tr("every object has an asset") if placeholders == 0
             else tr("{n} objects use placeholder shapes (generate or pick assets)", n=placeholders), "info")
-    blocked = [o.name or o.id for o in blocking if kind(o.kind).category in ("vegetation", "rock", "building")
+    blocked = [o.name or o.id for o in blocking if not o.on and kind(o.kind).category in ("vegetation", "rock", "building")
                and _on_walkable(b, o.x, o.y)]
     rep.add("paths_clear", not blocked, tr("lanes, roads and trails are clear") if not blocked
             else tr("objects block a path: {names}", names=", ".join(blocked[:8])), "warning")
@@ -110,6 +114,7 @@ def generic(b: Built, rep: Report) -> None:
                 else tr("walls cut at the maximum terrain height (raise height_scale): {names}", names=", ".join(cut[:8])),
                 "warning")
     navigation(b, rep)
+    volumes(b, rep)
     rep.stats.update({"objects": len(doc.objects), "scatter_instances": len(b.instances), "paths": len(doc.paths),
                       "regions": len(doc.regions), "materials": len(doc.materials),
                       "max_height_m": round(float(b.height_m.max()), 2)})
@@ -127,6 +132,52 @@ def navigation(b: Built, rep: Report) -> None:
            if not (la := nav.path_end_label(b, labels, p, False)) or la != nav.path_end_label(b, labels, p, True)]
     rep.add("nav.lanes", not cut, tr("an agent can walk every lane end to end ({n} lanes)", n=len(lanes)) if not cut
             else tr("lanes cut by water, obstacles, walls or slopes: {names}", names=", ".join(cut[:8])))
+
+
+def volumes(b: Built, rep: Report) -> None:
+    """Islands, bridges and tunnels: they are where they should be and a hero can get to them."""
+    doc, v = b.doc, b.volumes
+    stray = [o.name or o.id for o in doc.objects if o.on and (
+        v.surface(o.on) is None or (o.on in v.islands and not v.islands[o.on].contains(o.x, o.y)))]
+    if stray:
+        rep.add("standing", False, tr("objects off the island, bridge or tunnel they stand on: {names}",
+                                      names=", ".join(stray[:8])))
+    named = {i.id: i.name or i.id for i in [*doc.islands, *doc.bridges, *doc.tunnels]}
+    names = lambda ids: ", ".join(named[i] for i in list(ids)[:8])  # noqa: E731
+    if doc.islands:
+        flat = [i.id for i in doc.islands if i.id not in v.islands]
+        sunk = [i for i, s in v.islands.items()
+                if (m := b.grid.polygon_mask([tuple(q) for q in s.ring])).any()
+                and float(b.height_m[m].max()) > float(s.bottom[s.edge > 0].min())]
+        rep.add("islands", not (flat or sunk), tr("{n} floating islands clear of the ground", n=len(doc.islands))
+                if not (flat or sunk) else tr("islands that touch the ground or have no area: {names}",
+                                              names=names([*flat, *sunk])), "warning")
+        got = nav.reachable(b)
+        cut = [i for i in v.islands if i not in got]
+        rep.add("islands.access", not cut, tr("every island can be reached (bridge, jump pad or portal)") if not cut
+                else tr("islands without a way up (add a bridge, a jump pad or a portal): {names}", names=names(cut)),
+                "warning")
+    if doc.bridges:
+        steep = [i.id for i in doc.bridges if i.id not in v.bridges or v.bridges[i.id].slope > 40]
+        rep.add("bridges", not steep, tr("{n} bridges can be walked", n=len(doc.bridges)) if not steep
+                else tr("bridges too steep or without length: {names}", names=names(steep)), "warning")
+    if doc.tunnels:
+        open_ = [i.id for i in doc.tunnels if i.id not in v.tunnels or v.tunnels[i.id].roof is None]
+        rep.add("tunnels", not open_, tr("{n} tunnels run under the ground", n=len(doc.tunnels)) if not open_
+                else tr("tunnels that never get under the ground (make them longer, steeper or lower): {names}",
+                        names=names(open_)), "warning")
+        deep = [i for i, p in v.tunnels.items() if p.roof and min(np.interp(p.roof, p.s, p.floor)) < 0]
+        rep.add("tunnels.depth", not deep, tr("the ways down to the tunnels fit in the terrain") if not deep
+                else tr("tunnels whose mouth lies under the lowest terrain height (raise the terrain base): {names}",
+                        names=names(deep)), "warning")
+        thin = [i for i, p in v.tunnels.items() if p.roof and p.tunnel.width < b.grid.cell * 2]
+        if thin:
+            rep.add("tunnels.width", False, tr("tunnels narrower than two terrain samples (raise the resolution or the "
+                                               "width): {names}", names=names(thin)), "warning")
+        labels, _ = nav.components(nav.walkable(b))
+        shut = [i for i, p in v.tunnels.items() if not all(nav.ground_label(b, labels, *m) for m in mouths(p))]
+        rep.add("tunnels.mouths", not shut, tr("both mouths of every tunnel can be walked into") if not shut
+                else tr("tunnels with a blocked mouth: {names}", names=names(shut)), "warning")
 
 
 def _team_base(b: Built, team: str | None):

@@ -41,6 +41,46 @@ def value_noise(shape: tuple[int, int], period: tuple[float, float], rng: np.ran
     return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
 
 
+def gradient_noise(shape: tuple[int, int], period: float, rng: np.random.Generator) -> np.ndarray:
+    """Perlin noise in about [-0.7, 0.7] on a lattice turned by a random angle, so hills do not line up with the map."""
+    rows, cols = shape
+    a = rng.uniform(0, 2 * np.pi)
+    ox, oy = rng.uniform(0, 256, 2)
+    Y, X = np.meshgrid(np.arange(rows, dtype=np.float64), np.arange(cols, dtype=np.float64), indexing="ij")
+    x = (X * np.cos(a) - Y * np.sin(a)) / period + ox + 512
+    y = (X * np.sin(a) + Y * np.cos(a)) / period + oy + 512
+    x0, y0 = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
+    fx, fy = x - x0, y - y0
+    perm = rng.permutation(256)
+    ang = rng.uniform(0, 2 * np.pi, 256)
+    gx, gy = np.cos(ang), np.sin(ang)
+
+    def corner(dx: int, dy: int) -> np.ndarray:
+        h = perm[(perm[(x0 + dx) & 255] + y0 + dy) & 255]
+        return gx[h] * (fx - dx) + gy[h] * (fy - dy)
+
+    u, v = _smooth(fx), _smooth(fy)
+    top = corner(0, 0) * (1 - u) + corner(1, 0) * u
+    return (top * (1 - v) + (corner(0, 1) * (1 - u) + corner(1, 1) * u) * v).astype(np.float32)
+
+
+def gradient_fbm(shape: tuple[int, int], period: float, seed: int, octaves: int = 5, gain: float = 0.5,
+                 ridged: bool = False) -> np.ndarray:
+    """Like `fbm`, from gradient noise: rounder shapes without the square grain, for terrain."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros(shape, np.float32)
+    amp, total, p = 1.0, 0.0, float(period)
+    for _ in range(octaves):
+        n = gradient_noise(shape, p, rng) * 1.5
+        out += ((1 - np.minimum(np.abs(n) * 1.6, 1)) ** 2 if ridged else np.clip(n * 0.5 + 0.5, 0, 1)) * amp
+        total += amp
+        amp *= gain
+        p /= 2.0
+        if p < 2.0:
+            break
+    return out / total
+
+
 def fbm(shape: tuple[int, int], period: float, seed: int, octaves: int = 5, gain: float = 0.5,
         wrap: bool = False, ridged: bool = False) -> np.ndarray:
     """Fractal sum of value noise, normalized to [0, 1]."""

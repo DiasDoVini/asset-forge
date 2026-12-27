@@ -397,4 +397,5 @@ def generate(template: str, params: TemplateParams | None = None) -> MapDoc:
     th = get_theme(p.theme)
     doc = t.build(p, th)
     doc.name = template
+    doc.terrain.noise = "gradient"
     return doc

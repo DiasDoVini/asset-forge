@@ -69,6 +69,8 @@ class Terrain(_M):
     relief: float = Field(0.35, ge=0, le=1, description="how much the generator varies the height")
     feature_size: float = Field(40.0, gt=0, description="typical size of hills, in meters")
     water_level: float | None = Field(None, ge=0, le=1, description="height (0..1) under which there is water")
+    noise: Literal["value", "gradient"] = Field("value", description="gradient: rounder, more natural hills "
+                                                                       "(value: maps made before it existed)")
     erosion: int = Field(0, ge=0, le=60, description="thermal erosion passes (softens slopes)")
     ops: list[TerrainOp] = Field(default_factory=list, max_length=5000)
 
@@ -156,7 +158,8 @@ class MapObject(_M):
     radius: float | None = Field(None, gt=0, le=16384, description="footprint in meters (empty = the kind's default)")
     team: str | None = Field(None, pattern=ID_PATTERN)
     layer: str = "objects"
-    props: dict[str, Any] = Field(default_factory=dict)  # jump_pad: target = [x, y], where it throws the hero
+    props: dict[str, Any] = Field(default_factory=dict)  # jump_pad, portal: target = [x, y], where it sends the hero
+    on: str | None = Field(None, description="id of the island, bridge or tunnel it stands on (empty = the ground)")
 
     @property
     def target(self) -> Point | None:
@@ -205,6 +208,68 @@ class ScatterRule(_M):
     seed: int = 0
     enabled: bool = True
     layer: str = "scatter"
+    on: list[str] = Field(default_factory=list, description="fills the top of floating islands instead of the ground: "
+                                                            "island ids, or 'islands' for all of them")
+
+
+class Island(_M):
+    """A floating island: a walkable top over a rock underside. The ground below stays as it is."""
+
+    id: str = Field(default_factory=lambda: new_id("island-"), pattern=ID_PATTERN)
+    name: str = ""
+    polygon: list[Point] = Field(max_length=MAX_POINTS)
+    altitude: float | None = Field(None, ge=-1000, le=4000, description="height of the top, in meters above the map's "
+                                   "lowest point; empty = floats just above the highest ground below it")
+    thickness: float = Field(8.0, ge=0.5, le=1000, description="meters from the top to the lowest tip")
+    relief: float = Field(0.6, ge=0, le=200, description="meters of bumps on the top (flat near the edge)")
+    roughness: float = Field(0.5, ge=0, le=1, description="how jagged the underside is")
+    smooth: bool = True            # rounds the outline
+    material: str | None = Field(None, description="material of the top (empty = the map's first)")
+    side_material: str | None = Field(None, description="material of the underside (empty = the map's rock)")
+    seed: int = 0
+    team: str | None = Field(None, pattern=ID_PATTERN)
+    layer: str = "islands"
+
+
+class Bridge(_M):
+    """A deck between two or more points. Each end sits on whatever is there: an island's top or the ground."""
+
+    id: str = Field(default_factory=lambda: new_id("bridge-"), pattern=ID_PATTERN)
+    name: str = ""
+    points: list[Point] = Field(max_length=MAX_POINTS)
+    width: float = Field(3.0, gt=0, le=200)
+    sag: float = Field(0.0, ge=-50, le=50, description="meters the middle hangs (negative = arched)")
+    rails: bool = True
+    material: str | None = Field(None, description="empty = wood planks")
+    layer: str = "islands"
+
+
+class Tunnel(_M):
+    """An underground passage between two mouths. It leaves the ground at the first and last points, dives by itself
+    until it has `cover` meters of earth over the ceiling and never climbs more than `max_slope`."""
+
+    id: str = Field(default_factory=lambda: new_id("tunnel-"), pattern=ID_PATTERN)
+    name: str = ""
+    points: list[Point] = Field(max_length=MAX_POINTS)
+    width: float = Field(5.0, ge=1, le=200)
+    height: float = Field(4.0, ge=1.5, le=200, description="meters from the floor to the top of the ceiling")
+    cover: float = Field(1.0, ge=0.2, le=500, description="meters of ground over the ceiling, at least")
+    max_slope: float = Field(18.0, ge=2, le=45, description="steepest floor, in degrees")
+    smooth: bool = True            # Catmull-Rom through the points
+    material: str | None = Field(None, description="material of the floor (empty = the walls')")
+    wall_material: str | None = Field(None, description="material of walls and ceiling (empty = the map's rock)")
+    layer: str = "tunnels"
+
+
+class Zone(_M):
+    """A circle of the shrinking safe area of a battle royale, from the first (largest) to the last."""
+
+    x: float
+    y: float
+    radius: float = Field(gt=0, le=16384)
+    wait: float = Field(60.0, ge=0, description="seconds before it starts to shrink into the next")
+    shrink: float = Field(45.0, ge=0, description="seconds the shrinking takes")
+    damage: float = Field(1.0, ge=0, description="damage per second outside")
 
 
 class Layer(_M):
@@ -275,6 +340,7 @@ class TileLayer(_M):
 
 DEFAULT_LAYERS = [Layer(id="regions", name="Regions"), Layer(id="paths", name="Paths"),
                   Layer(id="scatter", name="Scatter"), Layer(id="objects", name="Objects")]
+VOLUME_LAYERS = {"islands": "Islands", "tunnels": "Tunnels"}     # added when a map starts using them
 
 
 class MapDoc(_M):
@@ -293,10 +359,26 @@ class MapDoc(_M):
     objects: list[MapObject] = Field(default_factory=list, max_length=20000)
     scatter: list[ScatterRule] = Field(default_factory=list, max_length=200)
     tiles: TileLayer | None = None
+    islands: list[Island] = Field(default_factory=list, max_length=200)
+    bridges: list[Bridge] = Field(default_factory=list, max_length=200)
+    tunnels: list[Tunnel] = Field(default_factory=list, max_length=60)
+    zones: list[Zone] = Field(default_factory=list, max_length=30)
     layers: list[Layer] = Field(default_factory=lambda: [layer.model_copy() for layer in DEFAULT_LAYERS])
     teams: list[Team] = Field(default_factory=list)
     look: Look = Field(default_factory=Look)
     meta: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _volume_layers(self) -> "MapDoc":
+        self.add_volume_layers()
+        return self
+
+    def add_volume_layers(self) -> None:
+        """Layers of the islands and tunnels, once the map has any."""
+        have = {layer.id for layer in self.layers}
+        for lid, used in (("islands", self.islands or self.bridges), ("tunnels", self.tunnels)):
+            if used and lid not in have:
+                self.layers.append(Layer(id=lid, name=VOLUME_LAYERS[lid]))
 
     @field_validator("size")
     @classmethod

@@ -8,6 +8,7 @@ A clockwise yaw seen from above is a positive rotation around +Y.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +16,7 @@ from PIL import Image
 
 from ..build import Built
 from ..lods import LOD_CULL, SCREEN_HEIGHTS
-from .common import (NAV_AGENT_RADIUS, NAV_MAX_SLOPE, collect_placements, dump, height16, new_package, summary,
+from .common import (NAV_AGENT_RADIUS, NAV_MAX_SLOPE, collect_placements, dump, height16, holes_at, new_package, summary,
                      weights_at, write_common, write_lods, write_nav, write_textures)
 
 
@@ -27,6 +28,23 @@ def resolution_for(n: int) -> int:
     return r
 
 
+def _volumes(b: Built) -> list[dict]:
+    """Islands, bridges and tunnels as plain mesh data: Unity reads them without a glTF importer. Mirroring the map's y
+    into Unity's z turns the triangles around."""
+    H = b.doc.size[1]
+    flat = lambda a, n: [round(float(v), n) for v in a.ravel()]  # noqa: E731
+    out = []
+    for v in b.volume_meshes():
+        for i, p in enumerate(v.parts):
+            pos, nor = p.vertices.copy(), p.normals.copy()
+            pos[:, 2], nor[:, 2] = H - pos[:, 2], -nor[:, 2]
+            out.append({"id": f"{v.id}_{p.role}{i}", "name": v.name, "kind": v.kind, "layer": v.layer,
+                        "material": p.material or "", "color": p.color, "positions": flat(pos, 3),
+                        "normals": flat(nor, 3), "uvs": flat(p.uv, 4),
+                        "indices": [int(k) for k in p.faces[:, ::-1].ravel()]})
+    return out
+
+
 def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_scatter: bool = True,
            include_nav: bool = True, texture_size: int = 2048, include_lods: bool = True) -> list[Path]:
     pkg = new_package(b, out_dir, "unity")
@@ -35,11 +53,17 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
     if include_lods:
         write_lods(pkg)
     textures = write_textures(pkg, "opengl", texture_size)
+    volumes = _volumes(b)
+    if volumes:
+        pkg.add(f"{pkg.name}.volumes.json", json.dumps({"volumes": volumes}))
     W, H = b.doc.size
     res = resolution_for(max(b.grid.shape))
     h16, top = height16(b, res, res)
     # Unity rows go from z = 0 (the map's bottom edge) upward: flip the map's rows
     pkg.add("heightmap.raw", np.flipud(h16).astype("<u2").tobytes())
+    holes = holes_at(b, res - 1)
+    if holes is not None:
+        pkg.add("holes.raw", np.flipud(holes).astype(np.uint8).tobytes())
     ar = max(32, res - 1)
     w = weights_at(b, ar, ar)
     splats = []
@@ -61,7 +85,8 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
             "heightmap_resolution": res, "alphamap_resolution": ar, "splats": splats,
             "layers": [{"id": mid, **t} for mid, t in textures.items()],
             "has_water": pkg.water_height is not None, "water_height": round(pkg.water_height or 0.0, 3),
-            "water_color": b.doc.look.water_color, "include_nav": include_nav, "lod_heights": [*SCREEN_HEIGHTS, LOD_CULL],
+            "water_color": b.doc.look.water_color, "holes": "holes.raw" if holes is not None else "",
+            "has_volumes": bool(volumes), "include_nav": include_nav, "lod_heights": [*SCREEN_HEIGHTS, LOD_CULL],
             "nav_agent_radius": NAV_AGENT_RADIUS, "nav_max_slope": NAV_MAX_SLOPE, "placements": placements}
     pkg.add(f"{pkg.name}.mapdata.json", dump(data))
     cls = "AssetForgeMap_" + "".join(ch for ch in pkg.name if ch.isalnum())
@@ -81,6 +106,10 @@ README = """# {name} — Unity
    `{name}` GameObject with the terrain, the water plane and every object grouped by layer.
 
 Models with `_lod1` and `_lod2` files get a **LODGroup** that swaps to them when the object is small on screen.
+
+Floating islands, bridges and tunnels come from `{name}.volumes.json` as meshes with a MeshCollider (saved in
+`Terrain/`), and the tunnel mouths are cut in the terrain with its holes. `volumes.glb` has the same meshes for other
+tools.
 
 Manual import: `heightmap.raw` is {res}×{res}, 16-bit, little-endian (Byte Order: Windows), no vertical flip,
 terrain size {w} × {top} × {h} m. `splat_N.png` hold the layer weights (RGBA = four layers each).
@@ -129,9 +158,16 @@ public static class __CLASS__
         public string name; public float size_x; public float size_z; public float height;
         public string heightmap; public int heightmap_resolution; public int alphamap_resolution;
         public string[] splats; public Layer[] layers; public bool has_water; public float water_height; public string water_color;
-        public bool include_nav; public float nav_agent_radius; public float nav_max_slope; public float[] lod_heights;
+        public string holes; public bool has_volumes; public bool include_nav; public float nav_agent_radius; public float nav_max_slope; public float[] lod_heights;
         public Placement[] placements;
     }
+
+    [System.Serializable] class VolumeMesh
+    {
+        public string id; public string name; public string kind; public string layer; public string material; public string color;
+        public float[] positions; public float[] normals; public float[] uvs; public int[] indices;
+    }
+    [System.Serializable] class VolumeData { public VolumeMesh[] volumes; }
 
     [MenuItem("Tools/Asset Forge/Import __NAME__")]
     public static void Import()
@@ -158,6 +194,20 @@ public static class __CLASS__
         td.heightmapResolution = n;
         td.size = new Vector3(map.size_x, Mathf.Max(map.height, 0.01f), map.size_z);
         td.SetHeights(0, 0, heights);
+        if (!string.IsNullOrEmpty(map.holes))
+        {
+            // the mouths of the tunnels: true = ground, false = hole
+            var hraw = File.ReadAllBytes(dir + "/" + map.holes);
+            int hn = td.holesResolution;
+            if (hraw.Length == hn * hn)
+            {
+                var solid = new bool[hn, hn];
+                for (int z = 0; z < hn; z++)
+                    for (int x = 0; x < hn; x++) solid[z, x] = hraw[z * hn + x] == 0;
+                td.SetHoles(0, 0, solid);
+            }
+            else Debug.LogWarning("Asset Forge: holes.raw does not fit the terrain, the tunnel mouths stay closed");
+        }
 
         // layers
         var layers = new List<TerrainLayer>();
@@ -223,6 +273,7 @@ public static class __CLASS__
         }
 
         var groups = new Dictionary<string, Transform>();
+        if (map.has_volumes) BuildVolumes(root.transform, groups, map, dir, outDir);
         foreach (var p in map.placements)
         {
             if (!groups.TryGetValue(p.layer ?? "objects", out var group))
@@ -270,6 +321,65 @@ public static class __CLASS__
         Undo.RegisterCreatedObjectUndo(root, "Import Asset Forge map");
         Selection.activeObject = root;
         Debug.Log("Asset Forge: imported " + map.name + " (" + map.placements.Length + " objects)");
+    }
+
+    // Floating islands, bridges and tunnels: meshes from the volumes file, with the terrain layer textures.
+    static void BuildVolumes(Transform root, Dictionary<string, Transform> groups, MapData map, string dir, string outDir)
+    {
+        var data = JsonUtility.FromJson<VolumeData>(File.ReadAllText(dir + "/" + map.name + ".volumes.json"));
+        foreach (var v in data.volumes)
+        {
+            if (!groups.TryGetValue(v.layer, out var group))
+            {
+                var g = new GameObject(v.layer);
+                g.transform.SetParent(root, false);
+                group = groups[v.layer] = g.transform;
+            }
+            int n = v.positions.Length / 3;
+            var pos = new Vector3[n]; var nor = new Vector3[n]; var uv = new Vector2[n];
+            for (int i = 0; i < n; i++)
+            {
+                pos[i] = new Vector3(v.positions[i * 3], v.positions[i * 3 + 1], v.positions[i * 3 + 2]);
+                nor[i] = new Vector3(v.normals[i * 3], v.normals[i * 3 + 1], v.normals[i * 3 + 2]);
+                uv[i] = new Vector2(v.uvs[i * 2], v.uvs[i * 2 + 1]);
+            }
+            var mesh = new Mesh { name = v.id };
+            if (n > 65535) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.vertices = pos; mesh.normals = nor; mesh.uv = uv; mesh.triangles = v.indices;
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            AssetDatabase.CreateAsset(mesh, outDir + "/" + v.id + ".asset");
+            var go = new GameObject(v.name + " (" + v.id + ")");
+            go.transform.SetParent(group, false);
+            go.isStatic = true;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshCollider>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = LayerMaterial(outDir, dir, map, v);
+        }
+    }
+
+    // A material with the textures of a terrain layer (or a flat color when the part has none).
+    static Material LayerMaterial(string outDir, string dir, MapData map, VolumeMesh v)
+    {
+        Layer layer = null;
+        foreach (var l in map.layers) if (l.id == v.material) layer = l;
+        if (layer == null) return MaterialFor(outDir, v.color, 1f);
+        string key = "layer:" + layer.id;
+        if (materials.TryGetValue(key, out var m) && m != null) return m;
+        m = new Material(LitShader());
+        var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/" + layer.albedo);
+        m.mainTexture = albedo;
+        if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", albedo);
+        if (m.HasProperty("_BumpMap"))
+        {
+            m.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/" + layer.normal));
+            m.EnableKeyword("_NORMALMAP");
+        }
+        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 1f - layer.roughness);
+        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 1f - layer.roughness);
+        AssetDatabase.CreateAsset(m, outDir + "/mat_" + layer.id + ".mat");
+        materials[key] = m;
+        return m;
     }
 
     // The model and its lighter copies under one object, with a LODGroup that swaps them by height on screen.
@@ -344,14 +454,18 @@ public static class __CLASS__
         }
     }
 
+    static Shader LitShader()
+    {
+        return Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
+    }
+
     static readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
 
     static Material MaterialFor(string outDir, string hex, float alpha)
     {
         string key = hex + alpha;
         if (materials.TryGetValue(key, out var m) && m != null) return m;
-        var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
-        m = new Material(shader);
+        m = new Material(LitShader());
         ColorUtility.TryParseHtmlString(hex, out var c);
         c.a = alpha;
         m.color = c;

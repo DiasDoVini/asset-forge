@@ -49,6 +49,7 @@ class EvalBody(BaseModel):
     objects: bool = False          # the editor draws objects itself; base render = terrain + scatter
     scatter: bool = True
     labels: bool = False
+    zones: bool = False            # circles of the shrinking safe area
     validate_map: bool = True
 
 
@@ -185,7 +186,7 @@ def build_router(projects) -> APIRouter:
         def run() -> dict[str, Any]:
             b = build(d, AssetResolver(p), with_scatter=body.scatter)
             img = render(b, RenderOptions(size=body.size, objects=body.objects, scatter=body.scatter,
-                                          labels=body.labels))
+                                          labels=body.labels, zones=body.zones))
             out: dict[str, Any] = {"image": _png_data_url(img), "width": img.width, "height": img.height,
                                    "scatter": [i.to_dict() for i in b.instances],
                                    "height_range_m": round(float(b.height_m.max()), 3)}
@@ -245,6 +246,44 @@ def build_router(projects) -> APIRouter:
         return Response(data, media_type="application/octet-stream",
                         headers={"X-Rows": str(rows), "X-Cols": str(cols), "X-Water": water,
                                  "Access-Control-Expose-Headers": "X-Rows, X-Cols, X-Water"})
+
+    @r.post("/api/projects/{slug}/map/volumes")
+    async def map_volumes(slug: str, body: EvalBody) -> dict[str, Any]:
+        """Meshes of the floating islands, bridges and tunnels (glTF frame, base64 arrays), the island tops as height
+        grids, the tunnel floors as lines, and the terrain cells left out at the tunnel mouths."""
+        doc_mod = _map()
+        import numpy as np
+        from forge_map import volumes as vol
+        from forge_map.terrain import evaluate
+
+        project_or_404(slug)
+        d = _parse(doc_mod, body.doc)
+
+        def b64(a, dtype: str) -> str:
+            return base64.b64encode(np.ascontiguousarray(a, dtype=dtype).tobytes()).decode("ascii")
+
+        def run() -> dict[str, Any]:
+            hm, g = evaluate(d)
+            v = vol.evaluate(d, hm, g)
+            cells = np.argwhere(g.holes) if g.holes is not None else np.zeros((0, 2))
+            return {
+                "volumes": [{"id": m.id, "kind": m.kind, "layer": m.layer, "parts": [
+                    {"material": p.material, "role": p.role, "color": p.color, "position": b64(p.vertices, "<f4"),
+                     "normal": b64(p.normals, "<f4"), "uv": b64(p.uv, "<f4"), "index": b64(p.faces, "<u4")}
+                    for p in m.parts]} for m in vol.meshes(d, v, hm, g)],
+                "islands": [{"id": i, "x0": s.x0, "y0": s.y0, "cell": s.cell, "rows": s.top.shape[0],
+                             "cols": s.top.shape[1], "altitude": round(s.altitude, 3), "top": b64(s.top, "<f4"),
+                             "edge": b64(s.edge, "<f4"), "bottom": round(float(s.bottom.min()), 3)}
+                            for i, s in v.islands.items()],
+                "bridges": [{"id": i, "width": b.bridge.width, "line": np.round(b.line, 3).tolist()}
+                            for i, b in v.bridges.items()],
+                "tunnels": [{"id": i, "width": t.tunnel.width, "height": t.tunnel.height, "roof": t.roof,
+                             "line": np.round(t.at(t.s), 3).tolist(), "s": np.round(t.s, 3).tolist()}
+                            for i, t in v.tunnels.items()],
+                "holes": cells.astype(int).tolist()}
+
+        async with _EVAL_SLOTS:
+            return await asyncio.to_thread(run)
 
     def _map_resolver(p, map_ref: str | None):
         from forge_map.assets import AssetResolver

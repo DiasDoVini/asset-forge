@@ -128,6 +128,8 @@ def build_scene(pkg: Package, include_lights: bool = True, include_nav: bool = T
     nav_groups = [NAV_GROUP] if include_nav else None
     terrain = sc.ext_res("PackedScene", "terrain.glb")
     sc.node("Terrain", ".", instance=terrain, groups=nav_groups)
+    if pkg.built.volume_meshes():
+        sc.node("IslandsAndTunnels", ".", instance=sc.ext_res("PackedScene", "volumes.glb"), groups=nav_groups)
     if include_nav:
         # parsed: mesh instances and static colliders of the nodes in NAV_GROUP (terrain and object layers, not the
         # water plane); bake it in the editor (select Navigation > Bake NavigationMesh)
@@ -191,7 +193,7 @@ def build_scene(pkg: Package, include_lights: bool = True, include_nav: bool = T
 def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_scatter: bool = True,
            include_lights: bool = True, include_nav: bool = True, texture_size: int = 2048) -> list[Path]:
     pkg = new_package(b, out_dir, "godot")
-    write_common(pkg, topdown)
+    write_common(pkg, topdown, suffix="-col")     # Godot makes a trimesh StaticBody3D for nodes named so
     collect_placements(pkg, include_scatter)
     textures = write_textures(pkg, "opengl", texture_size)
     rows, cols = b.grid.shape
@@ -229,6 +231,10 @@ README = """# {name} — Godot 4
    OmniLight3D on each lamp and fire. Objects without an asset are colored placeholders: replace them by dragging a
    scene onto the node (keep the transform). Metadata `kind` and `team` are set on every node. Godot makes the levels
    of detail of the models on import (Generate LODs, on by default).
+
+Terrain, floating islands, bridges and tunnels (`volumes.glb`) come in with trimesh collision (their node names end in
+`-col`). The tunnel mouths are real openings in `terrain.glb`; Terrain3D users punch them with its hole tool, or keep
+the mesh.
 
 Map size: {w} × {h} m, heights 0..{top} m. +X = map right, +Z = map down, +Y = up.
 

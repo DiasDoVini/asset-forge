@@ -16,6 +16,7 @@ from .kinds import kind
 from .materials import hex_rgb
 from .tiles import layer_coverage, terrain_color
 from .terrain import hillshade
+from .volumes import IslandSurface, TunnelProfile
 
 SS = 2  # supersampling of the vector overlay (anti-aliasing)
 
@@ -28,6 +29,7 @@ class RenderOptions:
     labels: bool = False
     regions: bool = False          # region outlines (editor overlay)
     grid: float = 0.0              # grid spacing in meters (0 = none)
+    zones: bool = False            # circles of the shrinking safe area (battle royale)
     lighting: bool = True          # look tint/ambient/glows
     assets: bool = True            # draw asset pictures instead of icons when available
 
@@ -421,6 +423,104 @@ def _draw_jump(o: _Overlay, b: Built, obj: MapObject) -> None:
     o.circle(*to, r * 0.6, None, outline=col, width=max(1.5, r * 0.08 * o.ppm / SS))
 
 
+def _part_texture(b: Built, material: str | None, color: str, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """RGB of a material (or a flat color) at map positions."""
+    m = b.doc.material(material)
+    if m is None:
+        return np.broadcast_to(hex_rgb(color).astype(np.float32), (*x.shape, 3)).copy()
+    tex = np.asarray(b.texture(m.id), np.float32)
+    th, tw = tex.shape[:2]
+    return tex[(y / m.tiling * th).astype(np.int64) % th, (x / m.tiling * tw).astype(np.int64) % tw]
+
+
+def _draw_island(o: _Overlay, b: Built, s: IslandSurface, lighting: bool) -> None:
+    """The top seen from above, with a strip of its rock side toward the bottom right and a soft shadow on the ground."""
+    look, i = b.doc.look, s.island
+    above = max(1.0, s.altitude - b.height_at(*s.ring.mean(0)))
+    drop = min(above * 0.35, max(b.doc.size) * 0.05)
+    o.ds.polygon([o.p(x + drop, y + drop) for x, y in s.ring], fill=150)
+    lip = min(i.thickness * 0.18, float(s.edge.max()) * 0.35)
+    lo, hi = s.ring.min(0), s.ring.max(0) + lip
+    x0, y0 = (max(0, int(v * o.ppm)) for v in lo)
+    x1, y1 = min(o.img.width, int(hi[0] * o.ppm) + 2), min(o.img.height, int(hi[1] * o.ppm) + 2)
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return
+    X, Y = np.meshgrid((np.arange(x0, x1) + 0.5) / o.ppm, (np.arange(y0, y1) + 0.5) / o.ppm)
+
+    def mask(shift: float) -> np.ndarray:
+        im = Image.new("L", (x1 - x0, y1 - y0), 0)
+        ImageDraw.Draw(im).polygon([((x + shift) * o.ppm - x0, (y + shift) * o.ppm - y0) for x, y in s.ring], fill=255)
+        return np.asarray(im) > 0
+
+    top = mask(0)
+    side = np.zeros_like(top)
+    for k in np.linspace(0, lip, max(2, min(12, int(lip * o.ppm / 3)))):
+        side |= mask(float(k))
+    parts = {v.id: v for v in b.volume_meshes()}[i.id].parts
+    shade = hillshade(s.top, s.cell, s.cell, 1.0, look.sun_azimuth, look.sun_altitude, exaggeration=1.5)
+    sh = s.sample(shade, X.ravel(), Y.ravel()).reshape(X.shape) / max(math.sin(math.radians(look.sun_altitude)), 1e-3)
+    sh = np.clip(1 + (sh - 1) * look.relief, 0.5, 1.4)
+    edge = s.sample(s.edge, X.ravel(), Y.ravel()).reshape(X.shape)
+    sh = sh * (0.72 + 0.28 * smoothstep(0, 1.2, edge))
+    rgb = np.where(top[..., None], _part_texture(b, parts[0].material, parts[0].color, X, Y) * sh[..., None],
+                   _part_texture(b, parts[1].material, parts[1].color, X, Y) * 0.55)
+    if lighting:
+        rgb = rgb * (hex_rgb(look.tint) / 255.0) * look.ambient
+    alpha = ((top | side) * 255).astype(np.uint8)
+    o.img.alpha_composite(Image.fromarray(np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), alpha]), "RGBA"), (x0, y0))
+
+
+def _draw_bridge(o: _Overlay, b: Built, deck) -> None:
+    p = deck.line[:, :2]
+    u = (p[-1] - p[0]) / max(float(np.linalg.norm(p[-1] - p[0])), 1e-6)
+    line = [o.p(*q) for q in p]
+    w = deck.bridge.width
+    mat = b.doc.material(deck.bridge.material)
+    wood = _rgba((mat.color if mat else None) or "#8a6340")
+    o.ds.line([o.p(x + 0.8, y + 0.8) for x, y in p], fill=120, width=max(2, int(o.r(w))))
+    o.d.line(line, fill=(40, 28, 18, 255), width=max(3, int(o.r(w))), joint="curve")
+    o.d.line(line, fill=wood, width=max(2, int(o.r(w * 0.86))), joint="curve")
+    n = np.array((-u[1], u[0])) * w * 0.43
+    length = float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
+    run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+    for t in np.arange(0.5, length, max(0.6, w * 0.2)):       # planks
+        q = np.array((np.interp(t, run, p[:, 0]), np.interp(t, run, p[:, 1])))
+        o.d.line([o.p(*(q - n)), o.p(*(q + n))], fill=_lerp_rgb(wood, (0, 0, 0, 255), 0.4), width=max(1, SS // 2))
+
+
+def _draw_tunnel(o: _Overlay, p: TunnelProfile) -> None:
+    """The stretch under the ground as two dashed lines, and a dark arch at each mouth."""
+    if p.roof is None:
+        return
+    half = p.tunnel.width / 2
+    s = np.arange(p.roof[0], p.roof[1], 0.5)
+    q = p.at(s)[:, :2]
+    if len(q) < 2:
+        return
+    d = np.gradient(q, axis=0)
+    n = np.stack([-d[:, 1], d[:, 0]], 1) / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    wide = max(SS, int(o.r(0.25)))
+    for sg in (-1, 1):
+        side = q + n * half * sg
+        for i in range(0, len(side) - 1, 6):
+            seg = [o.p(*v) for v in side[i:i + 4]]
+            if len(seg) > 1:
+                o.d.line(seg, fill=(20, 16, 14, 150), width=wide + SS)
+                o.d.line(seg, fill=(236, 226, 200, 210), width=wide)
+    for i, away in ((0, 1), (-1, -1)):
+        a, b_ = q[i] + n[i] * half, q[i] - n[i] * half
+        into = d[i] / max(np.linalg.norm(d[i]), 1e-9) * away * min(half, 1.6)
+        o.d.polygon([o.p(*v) for v in (a, b_, b_ + into, a + into)], fill=(12, 10, 12, 235))
+        o.d.line([o.p(*a), o.p(*b_)], fill=(120, 116, 110, 255), width=max(SS, int(o.r(0.5))))
+
+
+def _draw_zones(o: _Overlay, b: Built) -> None:
+    for i, z in enumerate(b.doc.zones):
+        last = i == len(b.doc.zones) - 1
+        o.circle(z.x, z.y, z.radius, None, outline=(255, 255, 255, 235) if last else (120, 200, 255, 220),
+                 width=max(1.5, o.h / 700))
+
+
 def render(b: Built, opts: RenderOptions | None = None) -> Image.Image:
     opts = opts or RenderOptions()
     doc = b.doc
@@ -443,16 +543,39 @@ def render(b: Built, opts: RenderOptions | None = None) -> Image.Image:
     if opts.scatter and "scatter" in visible:
         rng = np.random.default_rng(doc.seed)
         for it in b.instances:
-            _draw_instance(o, it, rng)
+            if not it.on:
+                _draw_instance(o, it, rng)
     font = _font(max(10, int(height / 70)) * SS)
     if opts.objects:
         order = sorted((ob for ob in doc.objects if ob.layer in visible or ob.layer not in {la.id for la in doc.layers}),
                        key=lambda ob: kind(ob.kind).radius)
         for ob in order:
-            _draw_object(o, b, ob, opts.labels, font, opts.assets)
+            if not ob.on:
+                _draw_object(o, b, ob, opts.labels, font, opts.assets)
+    v = b.volumes
+    if "tunnels" in visible:
+        for p in v.tunnels.values():
+            _draw_tunnel(o, p)
+    if "islands" in visible:
+        # from the lowest up; what stands on an island goes over it
+        for s in sorted(v.islands.values(), key=lambda s: s.altitude):
+            _draw_island(o, b, s, opts.lighting)
+            if opts.scatter and "scatter" in visible:
+                rng = np.random.default_rng(doc.seed + 1)
+                for it in b.instances:
+                    if it.on == s.island.id:
+                        _draw_instance(o, it, rng)
+        for deck in v.bridges.values():
+            _draw_bridge(o, b, deck)
+    if opts.objects:
+        for ob in order:
+            if ob.on:
+                _draw_object(o, b, ob, opts.labels, font, opts.assets)
         for ob in order:
             if ob.kind == "jump_pad":
                 _draw_jump(o, b, ob)
+    if opts.zones:
+        _draw_zones(o, b)
     if opts.regions and "regions" in visible:
         for r in doc.regions:
             if len(r.polygon) >= 3:

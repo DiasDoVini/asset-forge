@@ -192,8 +192,9 @@ def collect_placements(pkg: Package, include_scatter: bool = True) -> list[Place
         r = (o.radius or k.radius)
         props = {kk: v for kk, v in o.props.items() if isinstance(v, (str, int, float, bool))}
         if o.target:  # flat values: engines keep only simple metadata. Map meters, like x and y in map.json
-            props |= {"target_x": o.target[0], "target_y": o.target[1], "target_height": round(b.height_at(*o.target), 3)}
-        out.append(Placement(o.id, o.name or k.title, o.kind, o.layer, o.x, o.y, b.height_at(o.x, o.y) + o.z,
+            props |= {"target_x": o.target[0], "target_y": o.target[1], "target_height":
+                      round(b.target_height(*o.target, o.props.get("target_on")), 3)}
+        out.append(Placement(o.id, o.name or k.title, o.kind, o.layer, o.x, o.y, b.height_at(o.x, o.y, o.on) + o.z,
                              o.rotation, o.scale, o.team, team_color(o.team, b.doc.look.colors.get(o.kind, k.color)),
                              rel, ak, shape=k.shape, width=r * 2, height=k.height, light=k.category == "light",
                              blocks=k.blocks, props=props))
@@ -201,7 +202,8 @@ def collect_placements(pkg: Package, include_scatter: bool = True) -> list[Place
         for i, it in enumerate(b.instances):
             k = kind(it.kind)
             rel, ak = _copy_asset(pkg, it.asset) if it.asset else (None, None)
-            out.append(Placement(f"{it.rule}-{i}", k.title, it.kind, "scatter", it.x, it.y, b.height_at(it.x, it.y),
+            out.append(Placement(f"{it.rule}-{i}", k.title, it.kind, "scatter", it.x, it.y,
+                                 b.height_at(it.x, it.y, it.on),
                                  it.rotation, it.scale, None, b.doc.look.colors.get(it.kind, k.color), rel, ak,
                                  shape=k.shape, width=k.radius * 2, height=k.height, light=k.category == "light",
                                  blocks=k.blocks))
@@ -230,16 +232,35 @@ def write_lods(pkg: Package) -> None:
         p.lods = list(names.get(p.asset or "", []))
 
 
-def write_common(pkg: Package, topdown: Image.Image | None = None) -> None:
-    """map.json, the top-down picture and the terrain mesh, in every package."""
-    from ..mesh import write_glb
+def write_common(pkg: Package, topdown: Image.Image | None = None, suffix: str = "") -> None:
+    """map.json, the top-down picture, the terrain mesh and, when the map has any, the islands, bridges and tunnels
+    (volumes.glb), in every package. `suffix` ends the names of the mesh nodes."""
+    from ..mesh import write_glb, write_volumes_glb
 
     pkg.add("map.json", pkg.doc.to_json())
     if topdown is not None:
         pkg.add_image("topdown.png", topdown)
-    write_glb(pkg.built, pkg.root / "terrain.glb")
+    write_glb(pkg.built, pkg.root / "terrain.glb", suffix=suffix)
     pkg.files.append(pkg.root / "terrain.glb")
+    if (vols := write_volumes_glb(pkg.built, pkg.root / "volumes.glb", suffix=suffix)) is not None:
+        pkg.files.append(vols)
     pkg.water_height = water_height(pkg.built)
+
+
+def holes_at(b: Built, n: int) -> np.ndarray | None:
+    """The terrain cells left out at the tunnel mouths, on a grid of n×n cells (row 0 = map top): a cell is out when
+    it touches one of them. None without tunnels."""
+    h = b.grid.holes
+    if h is None or not h.any():
+        return None
+    # exact shares: an edge that falls on a cell border does not reach into the next cell
+    r0, c0 = (np.floor(np.arange(n) * k / n + 1e-6).astype(int) for k in h.shape)
+    r1, c1 = (np.clip(np.ceil((np.arange(n) + 1) * k / n - 1e-6).astype(int) - 1, 0, k - 1) for k in h.shape)
+    out = np.zeros((n, n), bool)
+    for r in (r0, r1):
+        for c in (c0, c1):
+            out |= h[r][:, c]
+    return out
 
 
 def write_nav(pkg: Package, size: tuple[int, int] | None = None) -> dict[str, Any]:
@@ -260,6 +281,9 @@ def summary(pkg: Package) -> dict[str, Any]:
     W, H = pkg.doc.size
     return {"name": pkg.name, "size_m": [W, H], "max_height_m": round(float(pkg.built.height_m.max()), 3),
             "water_height_m": None if pkg.water_height is None else round(pkg.water_height, 3),
+            "islands": len(pkg.built.volumes.islands), "bridges": len(pkg.built.volumes.bridges),
+            "tunnels": len(pkg.built.volumes.tunnels),
+            "zones": [z.model_dump() for z in pkg.doc.zones],
             "objects": len(pkg.doc.objects), "scatter": len(pkg.built.instances),
             "assets": sorted(set(pkg.asset_files.values())),
             "teams": [{"id": t.id, "name": t.name, "color": t.color} for t in pkg.doc.teams],
@@ -270,6 +294,6 @@ def dump(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, indent=1)
 
 
-__all__ = ["Package", "Placement", "collect_placements", "color_rgb01", "dump", "height16", "heights_at",
+__all__ = ["Package", "Placement", "collect_placements", "color_rgb01", "dump", "height16", "heights_at", "holes_at",
            "new_package", "png16", "rgb_hex", "safe_name", "summary", "water_height", "weights_at",
            "write_common", "write_lods", "write_nav", "write_textures", "NAV_AGENT_RADIUS", "NAV_MAX_SLOPE"]

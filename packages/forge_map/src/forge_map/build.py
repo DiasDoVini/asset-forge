@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 
 from . import materials as mat
+from . import volumes as vol
 from .assets import AssetResolver
 from .doc import MapDoc
 from .geometry import Grid
@@ -27,14 +28,30 @@ class Built:
     instances: list[Instance]
     resolver: AssetResolver
     textures: dict[str, Image.Image] = field(default_factory=dict)
+    volumes: vol.Volumes = field(default_factory=vol.Volumes)     # islands, bridges, tunnels
 
     @property
     def height_m(self) -> np.ndarray:
         return self.heights * self.doc.terrain.height_scale
 
-    def height_at(self, x: float, y: float) -> float:
-        """Meters at (x, y)."""
+    def height_at(self, x: float, y: float, on: str | None = None) -> float:
+        """Meters at (x, y): the ground, or the island, bridge or tunnel floor with the id `on`."""
+        s = self.volumes.surface(on)
+        if s is not None:
+            return s.height(x, y)
         return self.grid.sample(self.heights, x, y) * self.doc.terrain.height_scale
+
+    def target_height(self, x: float, y: float, on: str | None = None) -> float:
+        """Meters where something thrown or sent to (x, y) lands: `on` when given, else the highest island there."""
+        if self.volumes.surface(on) is None:
+            s = self.volumes.island_at(x, y)
+            on = s.island.id if s else None
+        return self.height_at(x, y, on)
+
+    def volume_meshes(self) -> list[vol.Volume]:
+        if "_meshes" not in self.__dict__:
+            self.__dict__["_meshes"] = vol.meshes(self.doc, self.volumes, self.heights, self.grid)
+        return self.__dict__["_meshes"]
 
     def texture(self, material_id: str) -> Image.Image:
         if material_id not in self.textures:
@@ -51,5 +68,6 @@ def build(doc: MapDoc, resolver: AssetResolver | None = None, with_scatter: bool
     w = mat.weights(doc, hm, g)
     dom = mat.dominant(w)
     water = water_mask(doc, hm, g)
-    inst = scatter(doc, hm, g, dom, water) if with_scatter else []
-    return Built(doc, g, hm, w, dom, water, inst, resolver or AssetResolver(None, version_dir))
+    volumes = vol.evaluate(doc, hm, g)
+    inst = scatter(doc, hm, g, dom, water, volumes=volumes) if with_scatter else []
+    return Built(doc, g, hm, w, dom, water, inst, resolver or AssetResolver(None, version_dir), volumes=volumes)

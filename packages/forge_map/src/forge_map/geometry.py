@@ -82,6 +82,10 @@ class Grid:
         self.dx = w / (self.cols - 1)
         self.dy = h / (self.rows - 1)
         self._cache: dict[tuple, np.ndarray] = {}
+        # filled by terrain.evaluate: tunnel id -> volumes.TunnelProfile, and the cells ((rows-1)×(cols-1)) left out of
+        # the terrain at their mouths
+        self.tunnels: dict = {}
+        self.holes: np.ndarray | None = None
 
     @property
     def shape(self) -> tuple[int, int]:

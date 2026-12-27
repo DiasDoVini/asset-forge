@@ -11,14 +11,16 @@ from scipy import ndimage
 
 from .doc import MapDoc, MapPath
 from .geometry import Grid, path_points, smoothstep
-from .noise import fbm
+from .noise import fbm, gradient_fbm
+from .volumes import carve, tunnel_profile
 
 
 def _generator(doc: MapDoc, g: Grid) -> np.ndarray:
     t = doc.terrain
     period = max(2.0, t.feature_size / g.cell)
     seed = doc.seed
-    n = fbm(g.shape, period, seed)
+    noise = gradient_fbm if t.noise == "gradient" else fbm
+    n = noise(g.shape, period, seed)
     X, Y = g.coords
     w, h = doc.size
     u, v = X / w, Y / h
@@ -27,15 +29,15 @@ def _generator(doc: MapDoc, g: Grid) -> np.ndarray:
     if t.generator == "hills":
         return t.base + (n - 0.5) * t.relief
     if t.generator == "mountains":
-        r = fbm(g.shape, period * 1.5, seed + 7, ridged=True)
+        r = noise(g.shape, period * 1.5, seed + 7, ridged=True)
         return t.base + (0.35 * n + 0.65 * r - 0.3) * t.relief * 1.4
     if t.generator == "island":
         d = np.sqrt(((u - 0.5) * 2) ** 2 + ((v - 0.5) * 2) ** 2)
-        warp = (fbm(g.shape, period * 2, seed + 3) - 0.5) * 0.35
+        warp = (noise(g.shape, period * 2, seed + 3) - 0.5) * 0.35
         mask = 1 - smoothstep(0.55, 0.95, d + warp)
         return (t.base + (n - 0.3) * t.relief) * mask
     if t.generator == "valley":
-        side = np.abs(u - 0.5 + (fbm(g.shape, period * 3, seed + 5) - 0.5) * 0.25) * 2
+        side = np.abs(u - 0.5 + (noise(g.shape, period * 3, seed + 5) - 0.5) * 0.25) * 2
         return t.base + side ** 1.6 * t.relief * (0.6 + 0.6 * n)
     if t.generator == "plateaus":
         steps = 4.0
@@ -132,8 +134,18 @@ def evaluate(doc: MapDoc, grid: Grid | None = None) -> tuple[np.ndarray, Grid]:
             continue
         box, outside, _ = band
         rise[box] = np.maximum(rise[box], _profile(outside, 0, g.cell) * (p.height / scale))
-    hm = hm + rise
-    return np.clip(hm, 0, 1).astype(np.float32), g
+    hm = np.clip(hm + rise, 0, 1).astype(np.float32)
+    # tunnels last: the way down to a mouth cuts through whatever is there
+    g.tunnels, g.holes = {}, None
+    for tunnel in doc.tunnels:
+        prof = tunnel_profile(tunnel, hm * scale, g)
+        if prof is None:
+            continue
+        g.tunnels[tunnel.id] = prof
+        cut, holes = carve(prof, hm * scale, g)
+        hm = np.clip(cut / scale, 0, 1).astype(np.float32)
+        g.holes = holes if g.holes is None else g.holes | holes
+    return hm, g
 
 
 def slope_degrees(hm: np.ndarray, g: Grid, height_scale: float) -> np.ndarray:

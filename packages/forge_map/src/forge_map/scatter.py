@@ -11,6 +11,7 @@ from .geometry import Grid, path_points
 from .kinds import kind
 from .noise import poisson_disk
 from .terrain import slope_degrees
+from .volumes import Volumes, keep_clear
 
 
 @dataclass
@@ -23,6 +24,7 @@ class Instance:
     rotation: float
     scale: float
     radius: float
+    on: str | None = None          # island it stands on, None = the ground
 
     def to_dict(self) -> dict:
         return {k: (round(v, 3) if isinstance(v, float) else v) for k, v in asdict(self).items()}
@@ -88,7 +90,43 @@ def rule_mask(doc: MapDoc, rule: ScatterRule, hm: np.ndarray, g: Grid, dom: np.n
             m &= dist <= rule.path_distance_max
     for p in walkable:  # never on walkable ground
         m &= g.path_distance(p) > p.width / 2 + 0.3
-    return m
+    return m & ~keep_clear(doc, g)
+
+
+def _on_islands(doc: MapDoc, rule: ScatterRule, v: Volumes, seed: int, rng: np.random.Generator,
+                limit: int) -> list[Instance]:
+    """Instances of a rule on the tops of floating islands, clear of the edge, of objects and of bridge ends."""
+    out: list[Instance] = []
+    for iid, s in v.islands.items():
+        if iid not in rule.on and "islands" not in rule.on:
+            continue
+        lo = s.ring.min(0)
+        size = s.ring.max(0) - lo
+        pts = poisson_disk(float(size[0]), float(size[1]), rule.min_distance, seed + sum(map(ord, iid)))
+        if not len(pts):
+            continue
+        pts = pts + lo
+        natural = 0.7 / (rule.min_distance ** 2) * 100
+        pts = pts[rng.random(len(pts)) < min(1.0, rule.density / natural)]
+        room = s.sample(s.edge, pts[:, 0], pts[:, 1]) if len(pts) else np.zeros(0)
+        busy = [(o.x, o.y, (o.radius or kind(o.kind).radius) * o.scale) for o in doc.objects if o.on == iid]
+        busy += [(o.target[0], o.target[1], 1.5) for o in doc.objects if o.target]
+        for d in v.bridges.values():
+            busy += [(d.line[e][0], d.line[e][1], d.bridge.width) for e, end in ((0, d.ends[0]), (-1, d.ends[1]))
+                     if end == iid]
+        weights = np.array([it.weight for it in rule.items], np.float64)
+        picks = rng.choice(len(rule.items), size=len(pts), p=weights / weights.sum())
+        for (x, y), space, pi in zip(pts, room, picks):
+            it = rule.items[int(pi)]
+            sc = float(rng.uniform(min(it.scale_min, it.scale_max), max(it.scale_min, it.scale_max)))
+            rad = (it.radius or kind(it.kind).radius) * sc
+            if space < max(0.6, rad * 0.6) or any(
+                    (x - bx) ** 2 + (y - by) ** 2 < (br + rad + rule.object_distance_min) ** 2 for bx, by, br in busy):
+                continue
+            out.append(Instance(rule.id, it.kind, it.asset, float(x), float(y), float(rng.uniform(0, 360)), sc, rad, iid))
+            if len(out) >= limit:
+                return out
+    return out
 
 
 MAX_ALONG_PATH = 50_000
@@ -128,15 +166,22 @@ def _along_path(doc: MapDoc, rule: ScatterRule, rng: np.random.Generator) -> lis
 
 
 def scatter(doc: MapDoc, hm: np.ndarray, g: Grid, dom: np.ndarray | None = None,
-            water: np.ndarray | None = None, limit: int = 50_000) -> list[Instance]:
+            water: np.ndarray | None = None, limit: int = 50_000,
+            volumes: Volumes | None = None) -> list[Instance]:
     out: list[Instance] = []
     w, h = doc.size
-    blockers = [(o.x, o.y, (o.radius or kind(o.kind).radius) * o.scale) for o in doc.objects]
+    blockers = [(o.x, o.y, (o.radius or kind(o.kind).radius) * o.scale) for o in doc.objects
+                if not o.on]
     for ri, rule in enumerate(doc.scatter):
         if not rule.enabled or not rule.items or rule.density <= 0:
             continue
         seed = (doc.seed * 1_000_003 + rule.seed * 7919 + ri * 104_729) % (2 ** 31)
         rng = np.random.default_rng(seed)
+        if rule.on:
+            out += _on_islands(doc, rule, volumes, seed, rng, limit - len(out)) if volumes else []
+            if len(out) >= limit:
+                return out
+            continue
         headings = None
         if rule.mode == "along_path":
             rows_ = _along_path(doc, rule, rng)

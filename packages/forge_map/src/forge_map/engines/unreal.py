@@ -15,7 +15,7 @@ from PIL import Image
 
 from ..build import Built
 from ..lods import LEVELS, SCREEN_HEIGHTS
-from .common import (NAV_AGENT_RADIUS, NAV_MAX_SLOPE, collect_placements, dump, height16, new_package, png16,
+from .common import (NAV_AGENT_RADIUS, NAV_MAX_SLOPE, collect_placements, dump, height16, holes_at, new_package, png16,
                      safe_name, summary, weights_at, write_common, write_nav, write_textures)
 
 LANDSCAPE_SIZES = (127, 253, 505, 1009, 2017, 4033, 8129)
@@ -44,6 +44,9 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
     res = resolution_for(max(b.grid.shape))
     h16, top = height16(b, res, res)
     pkg.add_image("heightmap.png", png16(h16))
+    holes = holes_at(b, res)
+    if holes is not None:
+        pkg.add_image("weightmaps/holes.png", Image.fromarray(holes.astype(np.uint8) * 255, "L"))
     w = weights_at(b, res, res)
     layers = []
     for i, m in enumerate(b.doc.materials):
@@ -59,6 +62,7 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
         actors.append(d)
     data = {"name": pkg.name, "landscape": ls, "layers": layers, "water_height_cm":
             None if pkg.water_height is None else round(pkg.water_height * 100, 2),
+            "volumes": [v.id for v in b.volume_meshes()], "has_holes": holes is not None,
             "size_cm": [W * 100, H * 100], "water_color": b.doc.look.water_color, "placements": actors,
             "lods": [[r, s] for (r, *_), s in zip(LEVELS, SCREEN_HEIGHTS)] if include_lods else [],
             "nav": None if not include_nav else {"height_cm": round(top * 100, 2), "agent_radius_cm": NAV_AGENT_RADIUS * 100,
@@ -86,12 +90,17 @@ landscape matches the map 1:1 in meters ({w} × {h} m, heights 0..{height_range_
 Add one layer per file in `weightmaps/` (Layer Info: weight-blended) and import each weightmap into its layer. The
 layer textures (albedo + DirectX normal) are in `textures/`.
 
+When the map has tunnels, `weightmaps/holes.png` marks their mouths: paint it into the Landscape's visibility layer
+(Sculpt > Visibility; the landscape material needs a Landscape Visibility Mask node), or skip the Landscape and set
+`SPAWN_TERRAIN_MESH = True` in the script, which places a terrain mesh that already has the openings.
+
 ## 2. Objects
 
 Enable the **Python Editor Script Plugin**, then Tools > Execute Python Script > `import_map.py`. It imports the glTF
 assets in `assets/` and `terrain.glb` into `/Game/AssetForgeMaps/{name}`, then spawns every object (World Outliner
 folder `{name}/<layer>`), colored placeholders for objects without an asset, point lights on lamps and fires, and a
-water plane. `YAW_OFFSET` at the top of the script turns every model if they face the wrong way.
+water plane. Floating islands, bridges and tunnels (`volumes.glb`) are placed as static meshes that collide with
+their own triangles. `YAW_OFFSET` at the top of the script turns every model if they face the wrong way.
 """
 
 README_NAV = """
@@ -142,6 +151,33 @@ def import_files(paths):
         mesh = next((o for o in objs if isinstance(o, unreal.StaticMesh)), None)
         out[p] = mesh or next((o for o in objs if isinstance(o, unreal.Blueprint)), None) or (objs[0] if objs else None)
     return out
+
+
+def import_meshes(path):
+    """Every static mesh of a glTF scene, set to collide with its own triangles (islands, bridges, tunnels, terrain)."""
+    t = unreal.AssetImportTask()
+    t.filename = os.path.join(HERE, path)
+    t.destination_path = DEST + "/" + os.path.splitext(path)[0]
+    t.automated = True
+    t.save = True
+    t.replace_existing = True
+    tools.import_asset_tasks([t])
+    meshes = [m for m in (unreal.load_asset(o) for o in t.imported_object_paths) if isinstance(m, unreal.StaticMesh)]
+    for m in meshes:
+        try:
+            m.get_editor_property("body_setup").set_editor_property(
+                "collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+            unreal.EditorAssetLibrary.save_loaded_asset(m)
+        except Exception as e:
+            unreal.log_warning("Asset Forge: no mesh collision for {}: {}".format(m.get_name(), e))
+    return meshes
+
+
+def spawn_meshes(path, folder):
+    for m in import_meshes(path):
+        a = actors.spawn_actor_from_object(m, unreal.Vector(0, 0, 0), unreal.Rotator())
+        a.set_actor_label(m.get_name())
+        a.set_folder_path(NAME + "/" + folder)
 
 
 def build_lods(mesh):
@@ -201,12 +237,9 @@ def spawn_nav_bounds():
 def main():
     pl = data["placements"]
     files = sorted({p["asset"] for p in pl if p.get("asset") and p.get("asset_kind") == "mesh"})
-    if SPAWN_TERRAIN_MESH:
-        files.append("terrain.glb")
     imported = import_files(files) if files else {}
-    for path, mesh in imported.items():
-        if path != "terrain.glb":
-            build_lods(mesh)
+    for mesh in imported.values():
+        build_lods(mesh)
     shapes = {k: unreal.load_asset(v) for k, v in SHAPES.items()}
     with unreal.ScopedSlowTask(len(pl), "Spawning " + NAME) as task:
         task.make_dialog(True)
@@ -258,10 +291,13 @@ def main():
             pass
     if NAV:
         spawn_nav_bounds()
-    if SPAWN_TERRAIN_MESH and imported.get("terrain.glb") is not None:
-        t = actors.spawn_actor_from_object(imported["terrain.glb"], unreal.Vector(0, 0, 0), unreal.Rotator())
-        t.set_actor_label("Terrain")
-        t.set_folder_path(NAME)
+    if data.get("volumes"):
+        spawn_meshes("volumes.glb", "islands_tunnels")
+    if SPAWN_TERRAIN_MESH:
+        spawn_meshes("terrain.glb", "terrain")
+    elif data.get("has_holes"):
+        unreal.log_warning("Asset Forge: paint weightmaps/holes.png into the Landscape visibility layer to open the "
+                           "tunnels, or set SPAWN_TERRAIN_MESH = True")
     unreal.log("Asset Forge: spawned {} objects of {}".format(len(pl), NAME))
 
 

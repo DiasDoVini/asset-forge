@@ -12,6 +12,7 @@ Each version writes:
     base.png          part     — render without objects (background of the web editor)
     heightmap.png     texture  — 16-bit heights (0 = lowest, 65535 = highest)
     terrain.glb       part     — terrain mesh with the baked albedo
+    volumes.glb       part     — floating islands, bridges and tunnels (only when the map has any)
     scatter.json      part     — the scatter instances
     nav.png           part     — navigation overlay (walkable / blocked / water, semi-transparent, see nav.py)
     splat_<i>.png     texture  — material weights, 4 materials per RGBA image (see surface.py)
@@ -79,7 +80,7 @@ def _water_height(b) -> float | None:
 def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, labels: bool = False) -> list[OutputFile]:
     """Bakes the document and writes every file of a map version; fills ctx.meta."""
     from .engines.common import height16, png16
-    from .mesh import write_glb
+    from .mesh import write_glb, write_volumes_glb
 
     out = ctx.version_dir
     ctx.progress(0.1, tr("terrain and materials"))
@@ -99,6 +100,7 @@ def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, label
     h16, top_m = height16(b, rows, cols)
     png16(h16).save(out / "heightmap.png")
     write_glb(b, out / "terrain.glb")
+    vols = write_volumes_glb(b, out / "volumes.glb")
     ctx.progress(0.82, tr("material textures"))
     from . import surface
     srf = surface.write(d, b.weights, out, b.resolver.file)
@@ -112,6 +114,7 @@ def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, label
              OutputFile(out / "base.png", "part", "image/png"),
              OutputFile(out / "heightmap.png", "texture", "image/png"),
              OutputFile(out / "terrain.glb", "part", "model/gltf-binary"),
+             *([OutputFile(vols, "part", "model/gltf-binary")] if vols else []),
              OutputFile(out / "scatter.json", "part", "application/json"),
              OutputFile(out / "nav.png", "part", "image/png"),
              OutputFile(out / "report.json", "report", "application/json"),
@@ -125,7 +128,8 @@ def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, label
     ctx.meta["kind"] = "map"
     ex = ctx.meta.setdefault("extra", {})
     ex["map"] = {"size": list(d.size), "template": d.template, "theme": d.theme_preset, "objects": len(d.objects),
-                 "scatter": len(b.instances), "materials": len(d.materials), "max_height_m": round(top_m, 2),
+                 "islands": len(d.islands), "bridges": len(d.bridges), "tunnels": len(d.tunnels),
+                 "zones": len(d.zones), "scatter": len(b.instances), "materials": len(d.materials), "max_height_m": round(top_m, 2),
                  "base_size": list(base.size), "water_height_m": _water_height(b), "nav": nav.stats(b, walk),
                  "surface": srf}
     ex["validation"] = rep.summary()

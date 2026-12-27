@@ -121,5 +121,19 @@
   "every jump pad has a target on the map": "toda plataforma de salto tem um alvo no mapa",
   "jump pads without a target on the map: {names}": "plataformas de salto sem alvo no mapa: {names}",
   "walls fit under the maximum terrain height": "os muros cabem na altura máxima do terreno",
-  "walls cut at the maximum terrain height (raise height_scale): {names}": "muros cortados na altura máxima do terreno (aumente height_scale): {names}"
+  "walls cut at the maximum terrain height (raise height_scale): {names}": "muros cortados na altura máxima do terreno (aumente height_scale): {names}",
+  "objects off the island, bridge or tunnel they stand on: {names}": "objetos fora da ilha, ponte ou túnel em que ficam: {names}",
+  "{n} floating islands clear of the ground": "{n} ilhas flutuantes livres do chão",
+  "islands that touch the ground or have no area: {names}": "ilhas que tocam o chão ou não têm área: {names}",
+  "every island can be reached (bridge, jump pad or portal)": "dá para chegar a todas as ilhas (ponte, plataforma de salto ou portal)",
+  "islands without a way up (add a bridge, a jump pad or a portal): {names}": "ilhas sem acesso (adicione uma ponte, uma plataforma de salto ou um portal): {names}",
+  "{n} bridges can be walked": "dá para andar nas {n} pontes",
+  "bridges too steep or without length: {names}": "pontes íngremes demais ou sem comprimento: {names}",
+  "{n} tunnels run under the ground": "{n} túneis passam por baixo do chão",
+  "tunnels that never get under the ground (make them longer, steeper or lower): {names}": "túneis que não chegam a ficar sob o chão (deixe mais longos, mais íngremes ou mais baixos): {names}",
+  "the ways down to the tunnels fit in the terrain": "as descidas dos túneis cabem no terreno",
+  "tunnels whose mouth lies under the lowest terrain height (raise the terrain base): {names}": "túneis com a boca abaixo da altura mínima do terreno (suba a base do terreno): {names}",
+  "tunnels narrower than two terrain samples (raise the resolution or the width): {names}": "túneis mais estreitos que duas amostras do terreno (aumente a resolução ou a largura): {names}",
+  "both mouths of every tunnel can be walked into": "dá para entrar a pé pelas duas bocas de cada túnel",
+  "tunnels with a blocked mouth: {names}": "túneis com uma boca bloqueada: {names}"
 }
