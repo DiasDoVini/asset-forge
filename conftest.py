@@ -12,6 +12,7 @@ import pytest
 _SANDBOX = Path(tempfile.mkdtemp(prefix="forge-tests-"))
 os.environ["FORGE_PROJECTS_DIR"] = str(_SANDBOX / "projects")
 os.environ["FORGE_LANG"] = "en"   # messages do not depend on the machine's language
+os.environ["FORGE_ALLOWED_HOSTS"] = "testserver"   # Host of Starlette's TestClient
 os.environ.setdefault("FORGE_SOULS_DIR", str(_SANDBOX / "souls"))
 
 

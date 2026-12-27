@@ -9,6 +9,7 @@ import time
 import uuid as _uuid
 import shutil
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from .comfy import ComfyClient
 from .config import Settings, get_settings
 from .jobs import JobManager, JobRequest
 from .jobstore import JobStore
+from .local_guard import LocalGuard
 from .pipeline import get_registry
 from .project import Category, Project, ProjectRegistry, Style, normalize_folder
 from .content import ContentPolicyError
@@ -118,8 +120,9 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
             logging.getLogger("forge").warning(tr("incomplete version collected: %s/%s"), proj.slug, moved)
     app = FastAPI(title="Asset Forge", version="0.1.0")
     app.state.jobs = jobs
-    app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-                       allow_methods=["*"], allow_headers=["*"])
+    dev_server = ("http://localhost:5173", "http://127.0.0.1:5173")
+    app.add_middleware(CORSMiddleware, allow_origins=list(dev_server), allow_methods=["*"], allow_headers=["*"])
+    app.add_middleware(LocalGuard, bind_host=settings.host, origins=dev_server)   # last added = runs first
 
     def project_or_404(slug: str) -> Project:
         try:
@@ -600,4 +603,5 @@ def serve(host: str | None = None, port: int | None = None) -> None:
     import uvicorn
 
     s = get_settings()
-    uvicorn.run(create_app(s), host=host or s.host, port=port or s.port, log_level="info")
+    s = replace(s, host=host or s.host, port=port or s.port)
+    uvicorn.run(create_app(s), host=s.host, port=s.port, log_level="info")

@@ -152,7 +152,19 @@ The names can be changed per project in `project.yaml → 2d.models` (keys in `f
 Environment variables: `FORGE_PROJECTS_DIR` (default `~/AssetForge/projects`), `FORGE_COMFY_URL`
 (default `http://127.0.0.1:8188`), `FORGE_PORT` (8765), `FORGE_PROJECT` (the CLI's default project),
 `FORGE_COMFY_IDLE_TIMEOUT` (seconds a workflow may run without any progress before the job gives up, 1800; waiting behind
-other prompts does not count) and `FORGE_COMFY_MAX_WAIT` (limit on the total wait, 21600).
+other prompts does not count), `FORGE_COMFY_MAX_WAIT` (limit on the total wait, 21600), `FORGE_HOST` (address the server
+listens on, `127.0.0.1`) and `FORGE_ALLOWED_HOSTS` (see below).
+
+**Access to the API.** There is no login: whoever reaches the port controls Asset Forge, so by default it only listens on
+this computer. To keep websites open in the browser from using it, the server answers 403 to:
+
+- requests whose `Host` is not `localhost`, `127.0.0.1`, `[::1]` or the address it listens on (with `0.0.0.0`, any IP address
+  and the computer's name). For another name (reverse proxy, VPN, custom DNS), list it in `FORGE_ALLOWED_HOSTS`,
+  comma-separated and without port: `FORGE_ALLOWED_HOSTS=forge.home.lan,my-pc.example.ts.net`;
+- requests that change something, and websockets, coming from a page of another origin (`Origin`/`Sec-Fetch-Site`),
+  including other ports of this computer, except the Vite development server (:5173).
+
+The CLI, MCP and scripts do not send those headers and are not affected.
 
 A job that is cancelled, times out or dies takes its prompt out of ComfyUI: it is deleted from the queue, or interrupted
 if it is the one running; prompts from other programs are left alone. TRELLIS only notices an interrupt at the end of the
