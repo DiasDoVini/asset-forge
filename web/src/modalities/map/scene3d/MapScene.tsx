@@ -6,7 +6,8 @@
 // place the chosen kind with a ghost preview, and sculpt (raise/lower/flatten/smooth) or paint materials with a
 // brush that follows the terrain. Strokes are previewed locally at once and committed to the document on release;
 // the server result then replaces the preview. Ctrl inverts raise/lower, Shift smooths, flatten levels to the height
-// under the first point, [ and ] resize the brush, R rotates the selected object.
+// under the first point, [ and ] resize the brush, R rotates the selected object. What is selected has handles: a cone
+// that lifts it (an island changes altitude) and an arrow that turns it. Islands are dragged with everything on top.
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
@@ -18,30 +19,47 @@ import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { tr } from '@/core/i18n'
 import { cn } from '@/lib/utils'
+import type { Selection } from '../draw'
+import { objectTarget, rotationToward } from '../geometry'
 import { mapApi, type Kind, type MapDoc, type Point } from '../types'
-import { blockers, Props, ShadowUpdates, yaw, type Instance, type ModelInfo, type TeamColor } from './props'
+import { blockers, Props, ShadowUpdates, yaw, type Ground, type Instance, type ModelInfo, type TeamColor } from './props'
 import {
   buildGeometry, fetchHeights, loadLayers, loadSplat, MAX_LAYERS, paintDab, pickTerrain, refreshGeometry, sampleHeight,
   sculptDab, splatMaterial, type Heights, type SculptMode, type SplatData, type Surface,
 } from './terrain'
-import { WalkControls, type WalkState } from './walk'
+import { VolumeMeshes } from './VolumeMeshes'
+import { Volumes } from './volumes'
+import { WalkControls, type Launch, type WalkState } from './walk'
 
+type Picked = NonNullable<Selection>
 export type Edit3D = {
-  tool: string // 'select' | 'object' | 'sculpt' | 'paint' (other editor tools act like select here)
+  tool: string // 'select' | 'object' | 'island' | 'bridge' | 'tunnel' | 'sculpt' | 'paint' (others act like select here)
   sculpt: SculptMode
   brush: number
   strength: number
   material: string
   kind: string
-  selection: string | null // selected object id
-  onSelect: (id: string | null) => void
-  onPlace: (p: Point) => void
+  lineWidth: number // of the bridge or tunnel being drawn
+  selection: Selection
+  onSelect: (sel: Selection) => void
+  /** `on`: the island or bridge under the point, null = the ground. */
+  onPlace: (p: Point, on: string | null) => void
+  /** Island: center and a point on the edge. Bridge and tunnel: both ends. */
+  onSpan: (from: Point, to: Point) => void
   onStroke: (points: Point[], sculpt: SculptMode, height: number | null) => void
-  onMoveStart: (id: string) => void
-  onMove: (id: string, p: Point) => void
+  /** A drag of the selection begins: the calls until onMoveEnd are one undo step. */
+  onMoveStart: (sel: Picked, at: Point) => void
+  onMove: (p: Point, on?: string | null) => void
+  /** Meters up or down since the drag began; `altitude`: where the island was. */
+  onLift: (dz: number, altitude: number | null) => void
+  onRotate: (degrees: number) => void
   onMoveEnd: () => void
+  onDuplicate: () => void
+  onDelete: () => void
   onBrush: (radius: number) => void
 }
+
+const SPAN_TOOLS = ['island', 'bridge', 'tunnel']
 
 type CamMode = 'orbit' | 'top' | 'walk'
 const enc = encodeURIComponent
@@ -57,9 +75,10 @@ function useDebounced<T>(value: T, ms: number): T {
 
 // ---------------------------------------------------------------- terrain mesh
 
-function TerrainMesh({ hm, exag, surface, splat, textureSize, onGeometry }: {
+function TerrainMesh({ hm, exag, holes, surface, splat, textureSize, onGeometry }: {
   hm: Heights
   exag: number
+  holes: [number, number][]
   surface: Surface | null
   splat: SplatData | null
   textureSize: number
@@ -68,7 +87,7 @@ function TerrainMesh({ hm, exag, surface, splat, textureSize, onGeometry }: {
   const gl = useThree((s) => s.gl)
   const material = useMemo(() => splatMaterial(), [])
   useEffect(() => () => material.dispose(), [material])
-  const geo = useMemo(() => buildGeometry(hm, exag), [hm, exag])
+  const geo = useMemo(() => buildGeometry(hm, exag, holes), [hm, exag, holes])
   useEffect(() => {
     onGeometry(geo)
     return () => geo.dispose()
@@ -142,7 +161,10 @@ function CameraRig({ w, h, mode, resetKey, targetRef }: { w: number; h: number; 
 
 type Drag =
   | { mode: 'stroke'; points: Point[]; sculpt: SculptMode; target: number | null; paint: boolean }
-  | { mode: 'move'; id: string }
+  | { mode: 'move'; sel: Picked; plane: number | null } // plane: height an island is dragged at
+  | { mode: 'lift'; y: number; perPixel: number; altitude: number | null }
+  | { mode: 'turn' }
+  | { mode: 'span'; from: THREE.Vector3 }
 
 function BrushRing({ hm, exag, at, radius, color }: { hm: Heights; exag: number; at: THREE.Vector3; radius: number; color: string }) {
   const geo = useMemo(() => new THREE.BufferGeometry(), [])
@@ -171,10 +193,48 @@ function BrushRing({ hm, exag, at, radius, color }: { hm: Heights; exag: number;
   )
 }
 
-function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPreview }: {
+/** Flat line over the ground between two points: the bridge or tunnel being drawn. */
+function SpanLine({ hm, exag, from, to, width }: { hm: Heights; exag: number; from: THREE.Vector3; to: THREE.Vector3; width: number }) {
+  const geo = useMemo(() => new THREE.BufferGeometry(), [])
+  useEffect(() => () => geo.dispose(), [geo])
+  const n = 48
+  const pts = new Float32Array(n * 2 * 3)
+  const len = Math.max(1e-6, Math.hypot(to.x - from.x, to.z - from.z))
+  const sx = (-(to.z - from.z) / len) * width / 2, sz = ((to.x - from.x) / len) * width / 2
+  const idx: number[] = []
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1)
+    const x = from.x + (to.x - from.x) * t, z = from.z + (to.z - from.z) * t
+    const y = Math.max(sampleHeight(hm, x, z) * exag, from.y + (to.y - from.y) * t) + 0.2
+    pts.set([x - sx, y, z - sz, x + sx, y, z + sz], i * 6)
+    if (i) idx.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2)
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pts, 3))
+  geo.setIndex(idx)
+  geo.computeBoundingSphere()
+  return (
+    <mesh geometry={geo} renderOrder={2}>
+      <meshBasicMaterial color="#ffd43b" transparent opacity={0.55} depthTest={false} side={THREE.DoubleSide} toneMapped={false} />
+    </mesh>
+  )
+}
+
+/** Keeps its children about the same size on screen. */
+function ScreenSize({ position, rotation, children }: { position: [number, number, number]; rotation?: [number, number, number]; children: React.ReactNode }) {
+  const ref = useRef<THREE.Group>(null)
+  useFrame(({ camera }) => {
+    if (ref.current) ref.current.scale.setScalar(Math.max(0.4, ref.current.getWorldPosition(new THREE.Vector3()).distanceTo(camera.position) * 0.022))
+  })
+  return <group ref={ref} position={position} rotation={rotation}>{children}</group>
+}
+
+function Editor3D({ edit, hm, exag, volumes, volumeGroup, ground, geometry, splat, doc, kinds, objects, onPreview }: {
   edit: Edit3D
   hm: Heights
   exag: number
+  volumes: Volumes
+  volumeGroup: React.RefObject<THREE.Group | null>
+  ground: Ground
   geometry: THREE.BufferGeometry | null
   splat: SplatData | null
   doc: MapDoc
@@ -184,7 +244,9 @@ function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPrev
 }) {
   const { camera, gl, controls } = useThree() as unknown as { camera: THREE.PerspectiveCamera; gl: THREE.WebGLRenderer; controls: { enabled: boolean } | null }
   const [cursor, setCursor] = useState<THREE.Vector3 | null>(null)
+  const [span, setSpan] = useState<THREE.Vector3 | null>(null)
   const drag = useRef<Drag | null>(null)
+  const moved = useRef<[number, number] | null>(null)
   const editRef = useRef(edit)
   editRef.current = edit
   const brushTool = edit.tool === 'sculpt' || edit.tool === 'paint'
@@ -195,10 +257,60 @@ function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPrev
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
     const rc = new THREE.Raycaster()
     rc.setFromCamera(ndc, camera)
-    return { ray: rc.ray, px: [e.clientX - r.left, e.clientY - r.top] as [number, number], r }
+    return { ray: rc.ray, rc, px: [e.clientX - r.left, e.clientY - r.top] as [number, number], r }
   }, [gl, camera])
 
-  const pickObject = useCallback((px: [number, number], r: DOMRect): string | null => {
+  /** The island, bridge or tunnel under the pointer, when it is in front of the terrain. */
+  const pickVolume = useCallback((rc: THREE.Raycaster, ground: THREE.Vector3 | null) => {
+    const hit = volumeGroup.current ? rc.intersectObject(volumeGroup.current, true)[0] : undefined
+    if (!hit || (ground && ground.distanceTo(rc.ray.origin) < hit.distance - 0.05)) return null
+    const { volume, kind } = hit.object.userData as { volume: string; kind: 'island' | 'bridge' | 'tunnel' }
+    // the sides and the underside of an island count as the island, but nothing can stand there
+    const up = !!hit.face && hit.face.normal.y > 0.3
+    return { id: volume, kind, point: hit.point, distance: hit.distance, up }
+  }, [volumeGroup])
+
+  // handles of the selection: a cone over it (lift) and an arrow in front (turn, objects only)
+  const sel = edit.selection?.type === 'object' ? objects.find((o) => o.id === edit.selection!.id) : undefined
+  const selK = sel ? kinds.get(sel.kind) : undefined
+  const isle = edit.selection?.type === 'island' ? doc.islands?.find((i) => i.id === edit.selection!.id) : undefined
+  const selRadius = sel ? sel.radius ?? (selK?.radius ?? 1) * sel.scale : 0
+  const handles = useMemo(() => {
+    if (sel) {
+      const y = ground(sel.x, sel.y, sel.on) + (sel.z ?? 0)
+      const a = yaw(sel.rotation)
+      const reach = selRadius * 1.3 + 0.8
+      return {
+        base: new THREE.Vector3(sel.x, y, sel.y),
+        lift: new THREE.Vector3(sel.x, y + (selK?.height ?? 1.5) * sel.scale + 1.5, sel.y),
+        turn: new THREE.Vector3(sel.x + Math.sin(a) * reach, y + 0.15, sel.y + Math.cos(a) * reach),
+      }
+    }
+    if (isle?.polygon.length) {
+      const n = isle.polygon.length
+      const cx = isle.polygon.reduce((q, p) => q + p[0], 0) / n, cy = isle.polygon.reduce((q, p) => q + p[1], 0) / n
+      const h = volumes.height(isle.id, cx, cy)
+      if (h != null) return { base: new THREE.Vector3(cx, h * exag, cy), lift: new THREE.Vector3(cx, h * exag + 5, cy), turn: null }
+    }
+    return null
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, selK, selRadius, isle, volumes, volumes.shifts, exag, ground])
+  const handlesRef = useRef(handles)
+  handlesRef.current = handles
+
+  const pickHandle = useCallback((px: [number, number], r: DOMRect): 'lift' | 'turn' | null => {
+    const h = handlesRef.current
+    if (!h) return null
+    for (const k of ['lift', 'turn'] as const) {
+      const at = h[k]
+      if (!at) continue
+      const v = at.clone().project(camera)
+      if (v.z < 1 && Math.hypot((v.x * 0.5 + 0.5) * r.width - px[0], (-v.y * 0.5 + 0.5) * r.height - px[1]) < 16) return k
+    }
+    return null
+  }, [camera])
+
+  const pickObject = useCallback((px: [number, number], r: DOMRect, before = Infinity): string | null => {
     let best: string | null = null
     let bestD = Infinity
     const v = new THREE.Vector3()
@@ -206,8 +318,9 @@ function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPrev
     for (const o of objects) {
       const k = kinds.get(o.kind)
       const hgt = (k?.height ?? 1.5) * o.scale
-      v.set(o.x, sampleHeight(hm, o.x, o.y) * exag + hgt * 0.4, o.y)
+      v.set(o.x, ground(o.x, o.y, o.on) + (o.z ?? 0) + hgt * 0.4, o.y)
       const dist = v.distanceTo(camera.position)
+      if (dist > before + hgt + 2) continue // behind an island or a bridge
       v.project(camera)
       if (v.z > 1) continue
       const sx = (v.x * 0.5 + 0.5) * r.width, sy = (-v.y * 0.5 + 0.5) * r.height
@@ -219,7 +332,7 @@ function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPrev
       }
     }
     return best
-  }, [objects, kinds, hm, exag, camera])
+  }, [objects, kinds, ground, exag, camera])
 
   const dab = useCallback((p: THREE.Vector3, d: Extract<Drag, { mode: 'stroke' }>) => {
     const e = editRef.current
@@ -237,10 +350,21 @@ function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPrev
     const down = (e: PointerEvent) => {
       if (e.button !== 0) return
       const ed = editRef.current
-      const { ray: rr, px, r } = ray(e)
+      const { ray: rr, rc, px, r } = ray(e)
       const hit = pickTerrain(hm, exag, rr)
+      const vol = pickVolume(rc, hit)
+      if (SPAN_TOOLS.includes(ed.tool)) {
+        const at = vol?.point ?? hit
+        if (!at) return
+        if (controls) controls.enabled = false
+        el.setPointerCapture(e.pointerId)
+        drag.current = { mode: 'span', from: at.clone() }
+        setSpan(at.clone())
+        return
+      }
       if (ed.tool === 'object') {
-        if (hit) ed.onPlace([hit.x, hit.z])
+        if (vol?.up && vol.kind !== 'tunnel') ed.onPlace([vol.point.x, vol.point.z], vol.id)
+        else if (hit && !vol) ed.onPlace([hit.x, hit.z], null)
         if (controls) controls.enabled = false
         return
       }
@@ -258,24 +382,65 @@ function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPrev
         dab(hit, d)
         return
       }
-      const id = pickObject(px, r)
-      ed.onSelect(id)
-      if (id) {
+      const grab = pickHandle(px, r)
+      const h = handlesRef.current
+      if (grab && h && ed.selection) {
         if (controls) controls.enabled = false
         el.setPointerCapture(e.pointerId)
-        ed.onMoveStart(id)
-        drag.current = { mode: 'move', id }
+        ed.onMoveStart(ed.selection, [h.base.x, h.base.z])
+        if (grab === 'turn') drag.current = { mode: 'turn' }
+        else {
+          const perPixel = (h.lift.distanceTo(camera.position) * 2 * Math.tan((camera.fov * Math.PI) / 360)) / r.height / exag
+          drag.current = { mode: 'lift', y: e.clientY, perPixel: ed.selection.type === 'island' ? perPixel : perPixel * exag, altitude: ed.selection.type === 'island' ? volumes.islands.get(ed.selection.id)!.altitude + volumes.shift(ed.selection.id).dz : null }
+        }
+        return
+      }
+      const id = pickObject(px, r, vol?.distance)
+      const picked: Selection = id ? { type: 'object', id } : vol ? { type: vol.kind, id: vol.id } : null
+      ed.onSelect(picked)
+      if (picked && (picked.type === 'object' || picked.type === 'island')) {
+        const at = vol?.point ?? hit
+        const o = id ? objects.find((x) => x.id === id) : undefined
+        if (controls) controls.enabled = false
+        el.setPointerCapture(e.pointerId)
+        ed.onMoveStart(picked, o ? [o.x, o.y] : [at!.x, at!.z])
+        drag.current = { mode: 'move', sel: picked, plane: picked.type === 'island' ? at!.y : null }
+        moved.current = [e.clientX, e.clientY]
       }
     }
     const move = (e: PointerEvent) => {
-      const { ray: rr } = ray(e)
-      const hit = pickTerrain(hm, exag, rr)
-      setCursor(hit)
+      const { ray: rr, rc } = ray(e)
       const d = drag.current
-      if (!d || !hit) return
+      if (d?.mode === 'lift') {
+        editRef.current.onLift((d.y - e.clientY) * d.perPixel, d.altitude)
+        return
+      }
+      const plane = (y: number) => rr.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), new THREE.Vector3())
+      if (d?.mode === 'turn') {
+        const base = handlesRef.current?.base
+        const at = base && plane(base.y)
+        if (at) editRef.current.onRotate(Math.round(e.shiftKey ? rotationToward(base.x, base.z, at.x, at.z) / 15 : rotationToward(base.x, base.z, at.x, at.z)) * (e.shiftKey ? 15 : 1) % 360)
+        return
+      }
+      // a press that barely moves is a click: it must not nudge what it selects
+      if (d?.mode === 'move' && moved.current) {
+        if (Math.hypot(e.clientX - moved.current[0], e.clientY - moved.current[1]) < 4) return
+        moved.current = null
+      }
+      if (d?.mode === 'move' && d.plane != null) {
+        const at = plane(d.plane)
+        if (at) editRef.current.onMove([at.x, at.z])
+        return
+      }
+      const hit = pickTerrain(hm, exag, rr)
+      const tool = editRef.current.tool
+      const vol = tool === 'sculpt' || tool === 'paint' ? null : pickVolume(rc, hit)
+      setCursor(vol?.point ?? hit)
+      if (!d || (!hit && !vol) || d.mode === 'span') return
       if (d.mode === 'move') {
-        editRef.current.onMove(d.id, [Math.min(doc.size[0], Math.max(0, hit.x)), Math.min(doc.size[1], Math.max(0, hit.z))])
-      } else {
+        const at = vol?.up && vol.kind !== 'tunnel' ? vol.point : hit
+        if (at) editRef.current.onMove([Math.min(doc.size[0], Math.max(0, at.x)), Math.min(doc.size[1], Math.max(0, at.z))], at === hit ? null : vol!.id)
+      } else if (hit) {
         const last = d.points[d.points.length - 1]
         if (Math.hypot(hit.x - last[0], hit.z - last[1]) >= Math.max(0.3, editRef.current.brush / 4)) {
           d.points.push([hit.x, hit.z])
@@ -289,7 +454,13 @@ function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPrev
       if (controls) controls.enabled = true
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId)
       if (!d) return
-      if (d.mode === 'move') editRef.current.onMoveEnd()
+      if (d.mode === 'span') {
+        setSpan(null)
+        const { ray: rr, rc } = ray(e)
+        const hit = pickTerrain(hm, exag, rr)
+        const to = pickVolume(rc, hit)?.point ?? hit
+        if (to) editRef.current.onSpan([d.from.x, d.from.z], [to.x, to.z])
+      } else if (d.mode !== 'stroke') editRef.current.onMoveEnd()
       else {
         const target = d.target != null ? d.target / Math.max(1e-3, doc.terrain.height_scale) : null
         editRef.current.onStroke(d.points, d.sculpt, target)
@@ -316,10 +487,8 @@ function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPrev
       el.removeEventListener('pointerleave', leave)
       window.removeEventListener('keydown', key)
     }
-  }, [gl, ray, pickObject, dab, hm, exag, controls, doc.size, doc.terrain.height_scale])
+  }, [gl, ray, pickObject, pickVolume, pickHandle, dab, hm, exag, volumes, objects, camera, controls, doc.size, doc.terrain.height_scale])
 
-  const sel = edit.selection ? objects.find((o) => o.id === edit.selection) : undefined
-  const selK = sel ? kinds.get(sel.kind) : undefined
   const ghostK = kinds.get(edit.kind)
   return (
     <>
@@ -333,18 +502,36 @@ function Editor3D({ edit, hm, exag, geometry, splat, doc, kinds, objects, onPrev
           <meshBasicMaterial color={ghostK.color} transparent opacity={0.35} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
         </mesh>
       )}
-      {sel && (
-        <group position={[sel.x, sampleHeight(hm, sel.x, sel.y) * exag + 0.15, sel.y]} rotation={[0, yaw(sel.rotation), 0]}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[(sel.radius ?? (selK?.radius ?? 1) * sel.scale) * 1.05, (sel.radius ?? (selK?.radius ?? 1) * sel.scale) * 1.05 + 0.25, 40]} />
+      {cursor && edit.tool === 'island' && (
+        <BrushRing hm={hm} exag={exag} at={span ?? cursor} color="#a5d8ff"
+          radius={span ? Math.max(1, Math.hypot(cursor.x - span.x, cursor.z - span.z)) : Math.max(5, Math.max(...doc.size) * 0.08)} />
+      )}
+      {cursor && span && (edit.tool === 'bridge' || edit.tool === 'tunnel') && <SpanLine hm={hm} exag={exag} from={span} to={cursor} width={edit.lineWidth} />}
+      {sel && handles && (
+        <mesh position={[handles.base.x, handles.base.y + 0.15, handles.base.z]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[selRadius * 1.05, selRadius * 1.05 + 0.25, 40]} />
+          <meshBasicMaterial color="#facc15" depthTest={false} toneMapped={false} />
+        </mesh>
+      )}
+      {handles?.turn && sel && (
+        <ScreenSize position={handles.turn.toArray()} rotation={[0, yaw(sel.rotation), 0]}>
+          <mesh rotation={[Math.PI / 2, 0, 0]} renderOrder={3}>
+            <coneGeometry args={[0.4, 0.9, 16]} />
             <meshBasicMaterial color="#facc15" depthTest={false} toneMapped={false} />
           </mesh>
-          {/* facing arrow: rotation 0 faces +y */}
-          <mesh position={[0, 0, (sel.radius ?? (selK?.radius ?? 1) * sel.scale) * 1.3 + 0.4]} rotation={[Math.PI / 2, 0, 0]}>
-            <coneGeometry args={[0.35, 0.8, 3]} />
-            <meshBasicMaterial color="#facc15" depthTest={false} toneMapped={false} />
+        </ScreenSize>
+      )}
+      {handles && (
+        <ScreenSize position={handles.lift.toArray()}>
+          <mesh renderOrder={3}>
+            <coneGeometry args={[0.4, 0.9, 16]} />
+            <meshBasicMaterial color="#4ade80" depthTest={false} toneMapped={false} />
           </mesh>
-        </group>
+          <mesh position={[0, -0.7, 0]} renderOrder={3}>
+            <cylinderGeometry args={[0.07, 0.07, 0.6, 8]} />
+            <meshBasicMaterial color="#4ade80" depthTest={false} toneMapped={false} />
+          </mesh>
+        </ScreenSize>
       )}
     </>
   )
@@ -388,7 +575,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   const S = Math.max(W, H)
 
   // heights: only what changes the terrain
-  const hKey = useDebounced(JSON.stringify([doc.size, doc.seed, doc.terrain, doc.regions.map((r) => [r.polygon, r.height, r.feather]), doc.paths]), 250)
+  const hKey = useDebounced(JSON.stringify([doc.size, doc.seed, doc.terrain, doc.regions.map((r) => [r.polygon, r.height, r.feather]), doc.paths, doc.tunnels]), 250)
   const [hm, setHm] = useState<Heights | null>(null)
   const [error, setError] = useState<string | null>(null)
   const docRef = useRef(doc)
@@ -402,8 +589,28 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hKey, project])
 
+  // islands, bridges and tunnels: what changes their meshes (and the ground they float over)
+  const vKey = useDebounced(JSON.stringify([hKey, doc.islands, doc.bridges, doc.materials.map((m) => [m.id, m.preset, m.tiling])]), 250)
+  const [volumes, setVolumes] = useState(() => new Volumes())
+  useEffect(() => {
+    const d = docRef.current
+    if (!d.islands?.length && !d.bridges?.length && !d.tunnels?.length) {
+      setVolumes((v) => (v.meshes.length ? new Volumes() : v))
+      return
+    }
+    const ctl = new AbortController()
+    mapApi.volumes(project, d, ctl.signal).then((r) => setVolumes(new Volumes(r, d)))
+      .catch((e: unknown) => { if (!ctl.signal.aborted) setError(String(e instanceof Error ? e.message : e)) })
+    return () => ctl.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vKey, project])
+  useEffect(() => () => volumes.dispose(), [volumes])
+  // while an island is dragged its mesh goes along; the server's new mesh takes over afterwards
+  useMemo(() => volumes.follow(doc), [volumes, doc])
+  const volumeGroup = useRef<THREE.Group>(null)
+
   // surface: splat weights + material texture urls
-  const sKey = useDebounced(JSON.stringify([doc.size, doc.seed, doc.terrain, doc.materials, doc.paint, doc.paths, doc.regions, doc.tiles]), 350)
+  const sKey = useDebounced(JSON.stringify([doc.size, doc.seed, doc.terrain, doc.materials, doc.paint, doc.paths, doc.regions, doc.tiles, doc.tunnels]), 350)
   const [surface, setSurface] = useState<Surface | null>(null)
   const [splat, setSplat] = useState<SplatData | null>(null)
   useEffect(() => {
@@ -459,12 +666,20 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   const [tick, setTick] = useState(0)
   const onPreview = useCallback(() => setTick((t) => (t + 1) % 1e6), [])
 
-  const ground = useMemo(() => (hm ? (x: number, y: number) => sampleHeight(hm, x, y) * exag : () => 0), [hm, exag])
+  const ground = useMemo<Ground>(() => (hm ? (x, y, on) => (volumes.height(on, x, y) ?? sampleHeight(hm, x, y)) * exag : () => 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hm, exag, volumes, volumes.shifts])
   const teamColor = useMemo<TeamColor>(() => {
     const m = new Map(doc.teams.map((t) => [t.id, t.color]))
     return (t) => (t ? m.get(t) ?? null : null)
   }, [doc.teams])
-  const walls = useMemo(() => blockers([...items, ...scatter], kinds), [items, scatter, kinds])
+  const walls = useMemo(() => blockers([...items, ...scatter], kinds, ground), [items, scatter, kinds, ground])
+  const launches = useMemo<Launch[]>(() => doc.objects.flatMap((o) => {
+    const to = o.kind === 'jump_pad' || o.kind === 'portal' ? objectTarget(o) : null
+    if (!to) return []
+    const on = (o.props.target_on as string | undefined) ?? volumes.islandAt(to[0], to[1])
+    return [{ x: o.x, y: o.y, h: ground(o.x, o.y, o.on), radius: Math.max(0.8, (o.radius ?? (kinds.get(o.kind)?.radius ?? 1) * o.scale) * 0.8), to: [to[0], to[1], ground(to[0], to[1], on)] as Launch['to'], portal: o.kind === 'portal' }]
+  }), [doc.objects, volumes, ground, kinds])
 
   const look = doc.look
   const [daylight, setDaylight] = useState(false)
@@ -476,7 +691,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   // sun azimuth: degrees clockwise from north (-y)
   const sun: [number, number, number] = [W / 2 + Math.sin(az) * Math.cos(alt) * S, Math.sin(alt) * S, H / 2 - Math.cos(az) * Math.cos(alt) * S]
   const amb = daylight ? 1.1 : look?.ambient ?? 1
-  const brushTool = !!edit && (edit.tool === 'sculpt' || edit.tool === 'paint' || edit.tool === 'object')
+  const brushTool = !!edit && (edit.tool === 'sculpt' || edit.tool === 'paint' || edit.tool === 'object' || SPAN_TOOLS.includes(edit.tool))
   const loadingTex = !!hm && (!surface || !splat)
 
   return (
@@ -495,9 +710,10 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         </directionalLight>
         {hm && (
           <Suspense fallback={null}>
-            <TerrainMesh hm={hm} exag={exag} surface={surface} splat={hd ? splat : null} textureSize={1024} onGeometry={setGeometry} />
+            <TerrainMesh hm={hm} exag={exag} holes={volumes.holes} surface={surface} splat={hd ? splat : null} textureSize={1024} onGeometry={setGeometry} />
           </Suspense>
         )}
+        <VolumeMeshes volumes={volumes} exag={exag} surface={hd ? surface : null} selected={edit?.selection?.id ?? null} groupRef={volumeGroup} />
         {/* ground beyond the map edges so the map does not float in a void */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, -0.05, H / 2]} receiveShadow>
           <planeGeometry args={[S * 8, S * 8]} />
@@ -511,9 +727,9 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         )}
         {hm && kinds.size > 0 && showObjects && <Props items={items} kinds={kinds} models={models} teamColor={teamColor} ground={ground} colors={look?.colors} />}
         {hm && kinds.size > 0 && showScatter && <Props items={scatter} kinds={kinds} models={models} teamColor={teamColor} ground={ground} colors={look?.colors} />}
-        <ShadowUpdates deps={[items, scatter, kinds, models, ground, geometry, tick, showObjects, showScatter, W, H, look?.sun_azimuth, look?.sun_altitude]} />
+        <ShadowUpdates deps={[items, scatter, kinds, models, ground, geometry, volumes, volumes.shifts, tick, showObjects, showScatter, W, H, look?.sun_azimuth, look?.sun_altitude]} />
         {mode === 'walk' && hm ? (
-          <WalkControls ground={(x, y) => sampleHeight(hm, x, y)} w={W} h={H} blockers={walls} start={target.current.clone()}
+          <WalkControls ground={(x, y) => sampleHeight(hm, x, y)} floor={(x, y, feet) => volumes.floor(x, y, feet, sampleHeight(hm, x, y), W / (hm.cols - 1))} launches={launches} w={W} h={H} blockers={walls} start={target.current.clone()}
             onExit={() => setMode('orbit')} onState={setWalk} />
         ) : (
           <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI * 0.49} minDistance={2} maxDistance={S * 3}
@@ -521,7 +737,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         )}
         <CameraRig w={W} h={H} mode={mode} resetKey={resetKey} targetRef={target} />
         {edit && hm && mode !== 'walk' && (
-          <Editor3D edit={edit} hm={hm} exag={exag} geometry={geometry} splat={splat} doc={doc} kinds={kinds} objects={items} onPreview={onPreview} />
+          <Editor3D edit={edit} hm={hm} exag={exag} volumes={volumes} volumeGroup={volumeGroup} ground={ground} geometry={geometry} splat={splat} doc={doc} kinds={kinds} objects={items} onPreview={onPreview} />
         )}
       </Canvas>
       <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1 rounded-md bg-background/80 p-1 text-xs backdrop-blur">
@@ -576,8 +792,10 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         <p className="pointer-events-none absolute right-2 bottom-2 max-w-[60%] rounded bg-background/75 px-2 py-0.5 text-right text-[10px] text-muted-foreground">
           {edit.tool === 'sculpt' ? tr('Drag to sculpt · Ctrl inverts · Shift smooths · [ ] brush size · right button orbits')
             : edit.tool === 'paint' ? tr('Drag to paint · [ ] brush size · right button orbits')
-              : edit.tool === 'object' ? tr('Click to place · right button orbits')
-                : tr('Click an object to select it, drag to move it over the ground · R rotates · Delete removes')}
+              : edit.tool === 'object' ? tr('Click to place, on the ground or on an island · right button orbits')
+                : edit.tool === 'island' ? tr('Drag from the center to the edge of the new island · right button orbits')
+                  : edit.tool === 'bridge' || edit.tool === 'tunnel' ? tr('Drag from one end to the other · right button orbits')
+                    : tr('Click to select, drag to move · green cone: height · yellow arrow or R: turn · Ctrl+D duplicates · Delete removes')}
         </p>
       )}
     </div>

@@ -6,8 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Eye, EyeOff, Grid3x3, Hand, Layers, LayoutGrid, Loader2, Maximize, Mountain, MousePointer2, Paintbrush, PanelRightClose, PanelRightOpen,
-  Pentagon, Redo2, Save, Spline, Tag, Undo2, MapPin, Box, Square,
+  Cable, Eye, EyeOff, Grid3x3, Hand, Layers, LayoutGrid, Loader2, Maximize, Mountain, MousePointer2, Paintbrush, PanelRightClose, PanelRightOpen,
+  Cloud, CircleDashed, Pentagon, Redo2, Save, Spline, Tag, TrainFrontTunnel, Undo2, MapPin, Box, Square,
 } from 'lucide-react'
 import type { Project } from '@/core/api'
 import { Button } from '@/components/ui/button'
@@ -16,17 +16,17 @@ import { cn } from '@/lib/utils'
 import { tr } from '@/core/i18n'
 import { drawMap, objectRadius, type Selection } from './draw'
 import {
-  clampToMap, fitView, hitTest, mirrorPoint, mirrorRotation, newId, otherTeam, round2, rotationToward, snap,
-  thinStroke, toWorld, zoomAt, type Symmetry, type View,
+  blob, clampToMap, fitView, hitTest, insertVertex, islandAt, mirrorPoint, mirrorRotation, moveIsland, newId, otherTeam, round2,
+  rotationToward, shapePoints, snap, standOn, thinStroke, toWorld, withShape, zoomAt, type ShapeType, type Symmetry, type View,
 } from './geometry'
 import { useHistory } from './history'
 import { AssetsPanel, InspectorPanel, LayersPanel, ReportPanel, ScatterPanel } from './panels'
 import { defaultCell, MAX_TILE_BRUSH, paintTiles, TILE_EMPTY, tileTerrains } from './tiles'
 import { MapScene, type Edit3D } from './scene3d/MapScene'
 import type { SculptMode } from './scene3d/terrain'
-import { docRefs, mapApi, PATH_KINDS, REGION_KINDS, type Evaluation, type Kind, type MapDoc, type MapObject, type PathKind, type Point, type RegionKind, type ResolvedRef } from './types'
+import { docRefs, mapApi, PATH_KINDS, REGION_KINDS, type Evaluation, type Bridge, type Island, type Kind, type MapDoc, type MapObject, type PathKind, type Point, type RegionKind, type ResolvedRef, type Tunnel } from './types'
 
-export type Tool = 'select' | 'object' | 'path' | 'region' | 'sculpt' | 'paint' | 'tiles' | 'pan'
+export type Tool = 'select' | 'object' | 'path' | 'region' | 'island' | 'bridge' | 'tunnel' | 'sculpt' | 'paint' | 'tiles' | 'pan'
 export type ToolOptions = {
   kind: string
   team: string | null
@@ -39,6 +39,11 @@ export type ToolOptions = {
   material: string
   tileTerrain: string // terrain id, or '.' to erase
   tileBrush: number // cells, 1..8
+  islandAltitude: number // meters, 0 = just above the ground
+  islandPad: boolean // adds a jump pad that throws the hero onto the new island
+  bridgeWidth: number
+  tunnelWidth: number
+  tunnelHeight: number
   symmetry: Symmetry
   snap: number
 }
@@ -46,8 +51,9 @@ export type ToolOptions = {
 type Drag =
   | { mode: 'pan'; sx: number; sy: number; view: View }
   | { mode: 'move'; ids: string[]; start: Point; orig: Record<string, Point>; mirror: boolean }
-  | { mode: 'vertex'; type: 'path' | 'region'; id: string; index: number }
-  | { mode: 'shape'; type: 'path' | 'region'; id: string; start: Point; orig: Point[] }
+  | { mode: 'vertex'; type: ShapeType; id: string; index: number }
+  | { mode: 'shape'; type: ShapeType; id: string; start: Point; doc: MapDoc }
+  | { mode: 'span'; start: Point; end: Point } // island (center to edge), bridge or tunnel (end to end)
   | { mode: 'stroke'; points: Point[] }
   | { mode: 'tiles'; doc: MapDoc; last: Point }
 
@@ -56,6 +62,9 @@ const TOOLS: { id: Tool; icon: typeof Hand; label: string; key: string }[] = [
   { id: 'object', icon: MapPin, label: tr('Place object (O)'), key: 'o' },
   { id: 'path', icon: Spline, label: tr('Draw path: lane, road, river, wall (P)'), key: 'p' },
   { id: 'region', icon: Pentagon, label: tr('Draw region: base, jungle, water, exclusion (G)'), key: 'g' },
+  { id: 'island', icon: Cloud, label: tr('Floating island: drag from the center to the edge (I)'), key: 'i' },
+  { id: 'bridge', icon: Cable, label: tr('Bridge: drag from one end to the other (U)'), key: 'u' },
+  { id: 'tunnel', icon: TrainFrontTunnel, label: tr('Tunnel: drag from mouth to mouth, or click a winding route (N)'), key: 'n' },
   { id: 'sculpt', icon: Mountain, label: tr('Sculpt terrain (S)'), key: 's' },
   { id: 'paint', icon: Paintbrush, label: tr('Paint material (B)'), key: 'b' },
   { id: 'tiles', icon: LayoutGrid, label: tr('Paint tiles: auto-tiled terrain cells (T)'), key: 't' },
@@ -99,7 +108,12 @@ function useRefImages(project: string, doc: MapDoc, onLoad: () => void) {
   }, [q.data, onLoad])
 }
 
-const TOOLS_3D: Tool[] = ['select', 'object', 'sculpt', 'paint']
+const TOOLS_3D: Tool[] = ['select', 'object', 'island', 'bridge', 'tunnel', 'sculpt', 'paint']
+const VOLUME_LAYERS: Record<string, string> = { islands: 'Islands', tunnels: 'Tunnels' }
+
+/** `doc` with a layer for its first island or tunnel. */
+const withLayer = (doc: MapDoc, id: string): MapDoc =>
+  doc.layers.some((l) => l.id === id) ? doc : { ...doc, layers: [...doc.layers, { id, name: VOLUME_LAYERS[id], visible: true, locked: false }] }
 
 export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Save version'), extraActions, compact, mapRef }: {
   project: Project
@@ -120,15 +134,17 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     kind: 'tower', team: initial.teams[0]?.id ?? null, pathKind: 'road', pathWidth: 5, regionKind: 'jungle', sculpt: 'raise',
     brush: Math.max(3, initial.size[0] / 40), strength: 0.5, material: initial.materials[0]?.id ?? '', snap: 0,
     tileTerrain: tileTerrains(initial)[0]?.id ?? TILE_EMPTY, tileBrush: 1,
-    symmetry: initial.template === 'moba' ? 'point' : 'none',
+    islandAltitude: 0, islandPad: true, bridgeWidth: 3, tunnelWidth: 5, tunnelHeight: 4,
+    symmetry: initial.template?.startsWith('moba') ? 'point' : 'none',
   }))
   const [selection, setSelection] = useState<Selection>(null)
   const [view3d, setView3d] = useState(false)
-  const move3d = useRef<{ ids: string[]; mirror: boolean } | null>(null)
+  const move3d = useRef<{ ids: string[]; mirror: boolean; doc: MapDoc; sel: NonNullable<Selection>; start: Point } | null>(null)
   const [side, setSide] = useState<SideTab>('inspector')
   const [panel, setPanel] = useState(!compact)
   const [labels, setLabels] = useState(false)
   const [grid, setGrid] = useState(false)
+  const [zones, setZones] = useState(true)
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const [draft, setDraft] = useState<Point[] | null>(null)
   const [cursor, setCursor] = useState<Point | null>(null)
@@ -159,7 +175,7 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
   }, [size, doc.size])
 
   // ---- evaluation (debounced; objects only matter through scatter exclusion, labels do not)
-  const evalKey = useMemo(() => JSON.stringify({ ...doc, objects: doc.objects.map((o) => [o.kind, o.x, o.y, o.radius, o.scale, o.layer]) }), [doc])
+  const evalKey = useMemo(() => JSON.stringify({ ...doc, objects: doc.objects.map((o) => [o.kind, o.x, o.y, o.radius, o.scale, o.layer, o.on, o.props.target]) }), [doc])
   useEffect(() => {
     if (evalKey === evalState.key) return
     const ctl = new AbortController()
@@ -212,7 +228,9 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     const extra = selection?.type === 'object' && drag.current?.mode === 'move' ? drag.current.ids.filter((i) => i !== selection.id) : []
     drawMap(ctx, {
       doc, view, base: evalState.img, scatter: null, kinds, refs, selection, extraSelection: extra, draft,
-      draftClosed: tool === 'region', cursor, brush: tool === 'sculpt' || tool === 'paint' ? opts.brush : tool === 'tiles' ? (opts.tileBrush * tileCell) / 2 : null, grid, labels, hidden, tileColors,
+      draftClosed: tool === 'region', cursor, stale, zones,
+      draftWidth: tool === 'tunnel' ? opts.tunnelWidth : tool === 'bridge' ? opts.bridgeWidth : 0,
+      circle: tool === 'island' && drag.current?.mode === 'span' ? { at: drag.current.start, radius: Math.hypot(drag.current.end[0] - drag.current.start[0], drag.current.end[1] - drag.current.start[1]) } : null, brush: tool === 'sculpt' || tool === 'paint' ? opts.brush : tool === 'tiles' ? (opts.tileBrush * tileCell) / 2 : null, grid, labels, hidden, tileColors,
     }, size.w, size.h)
   })
 
@@ -234,27 +252,83 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     return near[0] ?? null
   }
 
-  const placeObject = (p: Point) => {
+  const placeObject = (p: Point, on: string | null = islandAt(doc, p[0], p[1])?.id ?? null) => {
     const k = kinds.get(opts.kind)
     const base: MapObject = {
       id: newId('obj-'), name: '', kind: opts.kind, asset: null, x: round2(p[0]), y: round2(p[1]), z: 0, rotation: 0, scale: 1,
-      radius: null, team: k && ['structure', 'spawn'].includes(k.category) || opts.kind === 'shop' ? opts.team : null, layer: 'objects', props: {},
+      radius: null, team: k && ['structure', 'spawn'].includes(k.category) || opts.kind === 'shop' ? opts.team : null, layer: 'objects', props: {}, on,
     }
     // face the map center by default
     base.rotation = Math.round(rotationToward(base.x, base.y, doc.size[0] / 2, doc.size[1] / 2))
     const add = [base]
     const m = mirrorPoint(p, doc.size, opts.symmetry)
     if (m && Math.hypot(m[0] - p[0], m[1] - p[1]) > 1) {
-      add.push({ ...base, id: newId('obj-'), x: round2(m[0]), y: round2(m[1]), rotation: Math.round(mirrorRotation(base.rotation, opts.symmetry)), team: otherTeam(doc, base.team) })
+      add.push({ ...base, id: newId('obj-'), x: round2(m[0]), y: round2(m[1]), rotation: Math.round(mirrorRotation(base.rotation, opts.symmetry)), team: otherTeam(doc, base.team),
+        on: base.on ? islandAt(doc, m[0], m[1])?.id ?? null : null })
     }
     hist.commit({ ...doc, objects: [...doc.objects, ...add] })
     setSelection({ type: 'object', id: base.id })
+  }
+
+  const rounded = (pts: Point[]) => pts.map((p) => [round2(p[0]), round2(p[1])] as Point)
+
+  /** A floating island around `at`, with a jump pad next to it when asked. A plain click makes one of 8% of the map. */
+  const addIsland = (at: Point, radius: number) => {
+    const r = Math.min(Math.max(doc.size[0], doc.size[1]) / 2, radius >= 2 ? radius : Math.max(5, Math.max(...doc.size) * 0.08))
+    const seed = Math.floor(Math.random() * 1000)
+    const base: Island = {
+      id: newId('island-'), name: '', polygon: blob(at[0], at[1], r, seed), altitude: opts.islandAltitude > 0 ? opts.islandAltitude : null,
+      thickness: round2(Math.max(4, r * 0.75)), relief: 0.6, roughness: 0.5, smooth: true, material: null, side_material: null, seed, team: null, layer: 'islands',
+    }
+    const islands = [base]
+    const m = mirrorPoint(at, doc.size, opts.symmetry)
+    if (m && Math.hypot(m[0] - at[0], m[1] - at[1]) > r) {
+      islands.push({ ...base, id: newId('island-'), polygon: rounded(base.polygon.map((q) => mirrorPoint(q, doc.size, opts.symmetry)!)) })
+    }
+    const pads: MapObject[] = []
+    if (opts.islandPad) {
+      // on the ground, next to the island on the side of the map center
+      const c: Point = [doc.size[0] / 2, doc.size[1] / 2]
+      const d = Math.hypot(c[0] - at[0], c[1] - at[1])
+      const dir: Point = d > r ? [(c[0] - at[0]) / d, (c[1] - at[1]) / d] : [0, 1]
+      const from = clampToMap([at[0] + dir[0] * (r * 1.25 + 4), at[1] + dir[1] * (r * 1.25 + 4)], doc.size)
+      const pad = (id: string, p: Point, to: Point): MapObject => ({
+        id, name: '', kind: 'jump_pad', asset: null, x: round2(p[0]), y: round2(p[1]), z: 0, rotation: Math.round(rotationToward(p[0], p[1], to[0], to[1])),
+        scale: 1, radius: null, team: null, layer: 'objects', props: { target: rounded([to])[0] }, on: null,
+      })
+      pads.push(pad(newId('obj-'), from, at))
+      if (islands.length > 1) pads.push(pad(newId('obj-'), mirrorPoint(from, doc.size, opts.symmetry)!, m!))
+    }
+    hist.commit(withLayer({ ...doc, islands: [...(doc.islands ?? []), ...islands], objects: [...doc.objects, ...pads] }, 'islands'))
+    setSelection({ type: 'island', id: base.id })
+  }
+
+  /** A bridge or a tunnel along the points, and its mirrored copy. */
+  const addLine = (kind: 'bridge' | 'tunnel', pts: Point[]) => {
+    if (pts.length < 2 || Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 2) return
+    const mp = pts.map((p) => mirrorPoint(p, doc.size, opts.symmetry))
+    const lines = [rounded(pts)]
+    // a line through the center is its own mirror image
+    if (mp.every(Boolean) && Math.hypot(mp[0]![0] - pts[pts.length - 1][0], mp[0]![1] - pts[pts.length - 1][1]) > 2) lines.push(rounded(mp as Point[]))
+    if (kind === 'bridge') {
+      const add = lines.map((points): Bridge => ({ id: newId('bridge-'), name: '', points, width: opts.bridgeWidth, sag: 0, rails: true, material: null, layer: 'islands' }))
+      hist.commit(withLayer({ ...doc, bridges: [...(doc.bridges ?? []), ...add] }, 'islands'))
+      setSelection({ type: 'bridge', id: add[0].id })
+    } else {
+      const add = lines.map((points): Tunnel => ({
+        id: newId('tunnel-'), name: '', points, width: opts.tunnelWidth, height: opts.tunnelHeight, cover: 1, max_slope: 18, smooth: true,
+        material: null, wall_material: null, layer: 'tunnels',
+      }))
+      hist.commit(withLayer({ ...doc, tunnels: [...(doc.tunnels ?? []), ...add] }, 'tunnels'))
+      setSelection({ type: 'tunnel', id: add[0].id })
+    }
   }
 
   const finishDraft = () => {
     if (!draft) return
     const pts = draft
     setDraft(null)
+    if (tool === 'tunnel' || tool === 'bridge') return addLine(tool, pts)
     if (tool === 'path' && pts.length >= 2) {
       const id = newId('path-')
       const water = opts.pathKind === 'river' || opts.pathKind === 'stream'
@@ -316,6 +390,11 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
       setDraft((d) => [...(d ?? []), clampToMap(p, doc.size)])
       return
     }
+    if (tool === 'island' || tool === 'bridge' || tool === 'tunnel') {
+      const q = clampToMap(p, doc.size)
+      drag.current = { mode: 'span', start: q, end: q }
+      return
+    }
     if (tool === 'sculpt' || tool === 'paint') {
       drag.current = { mode: 'stroke', points: [p] }
       return
@@ -329,7 +408,7 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
       return
     }
     // select
-    const hit = hitTest(doc, p[0], p[1], { radiusOf: (o) => objectRadius(o, kinds), tolerance: tolerance(), hidden: hiddenLayers, locked })
+    const hit = hitTest(doc, p[0], p[1], { radiusOf: (o) => objectRadius(o, kinds), tolerance: tolerance(), selected: selection?.id, hidden: hiddenLayers, locked })
     if (!hit) {
       setSelection(null)
       return
@@ -345,8 +424,7 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     } else if (hit.vertex !== null) {
       drag.current = { mode: 'vertex', type: hit.type, id: hit.id, index: hit.vertex }
     } else {
-      const shape = hit.type === 'path' ? doc.paths.find((x) => x.id === hit.id)!.points : doc.regions.find((x) => x.id === hit.id)!.polygon
-      drag.current = { mode: 'shape', type: hit.type, id: hit.id, start: p, orig: shape }
+      drag.current = { mode: 'shape', type: hit.type, id: hit.id, start: p, doc }
     }
   }
 
@@ -361,6 +439,8 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
       setView({ ...d.view, ox: d.view.ox + e.clientX - d.sx, oy: d.view.oy + e.clientY - d.sy })
     } else if (d.mode === 'stroke') {
       d.points.push(p)
+    } else if (d.mode === 'span') {
+      d.end = clampToMap(p, doc.size)
     } else if (d.mode === 'tiles') {
       const next = paintTiles(d.doc, d.last, p, tileTerrain, opts.tileBrush, opts.symmetry)
       d.last = p
@@ -371,39 +451,39 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     } else if (d.mode === 'move') {
       const dx = p[0] - d.start[0]
       const dy = p[1] - d.start[1]
-      const [lead, partner] = d.ids
-      hist.live({
-        ...doc,
-        objects: doc.objects.map((o) => {
-          if (o.id === lead) {
-            const q = clampToMap([d.orig[lead][0] + dx, d.orig[lead][1] + dy], doc.size)
-            return { ...o, x: round2(q[0]), y: round2(q[1]) }
-          }
-          if (o.id === partner && d.mirror) {
-            const q = mirrorPoint(clampToMap([d.orig[lead][0] + dx, d.orig[lead][1] + dy], doc.size), doc.size, opts.symmetry)!
-            return { ...o, x: round2(q[0]), y: round2(q[1]) }
-          }
-          return o
-        }),
-      })
+      moveObjects(d.ids, d.mirror, [d.orig[d.ids[0]][0] + dx, d.orig[d.ids[0]][1] + dy])
     } else if (d.mode === 'vertex') {
-      const q = clampToMap(p, doc.size)
-      const pt: Point = [round2(q[0]), round2(q[1])]
-      if (d.type === 'path') hist.live({ ...doc, paths: doc.paths.map((x) => (x.id === d.id ? { ...x, points: x.points.map((v, i) => (i === d.index ? pt : v)) } : x)) })
-      else hist.live({ ...doc, regions: doc.regions.map((x) => (x.id === d.id ? { ...x, polygon: x.polygon.map((v, i) => (i === d.index ? pt : v)) } : x)) })
+      const pts = shapePoints(doc, d.type, d.id)
+      if (pts) hist.live(withShape(doc, d.type, d.id, pts.map((v, i) => (i === d.index ? rounded([clampToMap(p, doc.size)])[0] : v))))
     } else if (d.mode === 'shape') {
-      const dx = p[0] - d.start[0]
-      const dy = p[1] - d.start[1]
-      const moved = d.orig.map((v) => [round2(v[0] + dx), round2(v[1] + dy)] as Point)
-      if (d.type === 'path') hist.live({ ...doc, paths: doc.paths.map((x) => (x.id === d.id ? { ...x, points: moved } : x)) })
-      else hist.live({ ...doc, regions: doc.regions.map((x) => (x.id === d.id ? { ...x, polygon: moved } : x)) })
+      hist.live(shiftShape(d.doc, d.type, d.id, p[0] - d.start[0], p[1] - d.start[1]))
     }
   }
+
+  /** The document with a whole shape moved; an island takes along what is on it. */
+  const shiftShape = (from: MapDoc, type: ShapeType, id: string, dx: number, dy: number): MapDoc =>
+    type === 'island' ? moveIsland(from, id, dx, dy) : withShape(from, type, id, rounded((shapePoints(from, type, id) ?? []).map((v) => [v[0] + dx, v[1] + dy] as Point)))
 
   const onPointerUp = () => {
     const d = drag.current
     drag.current = null
     if (d?.mode === 'stroke') finishStroke(d.points)
+    if (d?.mode === 'span') {
+      const len = Math.hypot(d.end[0] - d.start[0], d.end[1] - d.start[1])
+      if (tool === 'island') addIsland(d.start, len)
+      else if ((tool === 'bridge' || tool === 'tunnel') && !draft && len >= 2) addLine(tool, [d.start, d.end])
+      // a click adds a point of a winding route
+      else setDraft((q) => [...(q ?? []), d.end])
+    }
+  }
+
+  /** Double click on the outline of the selected shape: one more point there. */
+  const addVertex = (p: Point) => {
+    if (!selection || selection.type === 'object') return
+    const pts = shapePoints(doc, selection.type, selection.id)
+    const closed = selection.type === 'region' || selection.type === 'island' || (selection.type === 'path' && !!doc.paths.find((x) => x.id === selection.id)?.closed)
+    const next = pts && insertVertex(pts, p[0], p[1], closed, tolerance() * 3)
+    if (next) hist.commit(withShape(doc, selection.type, selection.id, next))
   }
 
   const onWheel = (e: React.WheelEvent) => {
@@ -418,20 +498,53 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     if (selection.type === 'object') hist.commit({ ...doc, objects: doc.objects.filter((o) => o.id !== selection.id) })
     if (selection.type === 'path') hist.commit({ ...doc, paths: doc.paths.filter((o) => o.id !== selection.id) })
     if (selection.type === 'region') hist.commit({ ...doc, regions: doc.regions.filter((o) => o.id !== selection.id) })
+    // what stood on it goes down to the ground
+    const grounded = doc.objects.map((o) => (o.on === selection.id ? { ...o, on: null } : o))
+    if (selection.type === 'island') {
+      hist.commit({ ...doc, islands: doc.islands?.filter((o) => o.id !== selection.id), objects: grounded, scatter: doc.scatter.map((r) => (r.on?.includes(selection.id) ? { ...r, on: r.on.filter((i) => i !== selection.id), enabled: r.on.length > 1 && r.enabled } : r)) })
+    }
+    if (selection.type === 'bridge') hist.commit({ ...doc, bridges: doc.bridges?.filter((o) => o.id !== selection.id), objects: grounded })
+    if (selection.type === 'tunnel') hist.commit({ ...doc, tunnels: doc.tunnels?.filter((o) => o.id !== selection.id), objects: grounded })
     setSelection(null)
   }, [selection, doc, hist])
 
+  /** Copies the selection next to itself (an object with its mirrored partner gets both copies). */
+  const duplicateSelection = () => {
+    if (!selection) return
+    const id = newId(selection.type === 'object' ? 'obj-' : `${selection.type}-`)
+    if (selection.type === 'object') {
+      const o = doc.objects.find((x) => x.id === selection.id)
+      if (!o) return
+      const step = Math.max(1, objectRadius(o, kinds) * 2.2)
+      const [x, y] = clampToMap([o.x + step, o.y], doc.size)
+      const copy = (from: MapObject, nid: string, at: Point): MapObject => ({ ...from, id: nid, x: round2(at[0]), y: round2(at[1]), on: standOn(doc, at[0], at[1], from) })
+      const add = [copy(o, id, [x, y])]
+      const partner = partnerOf(o)
+      if (partner) add.push(copy(partner, newId('obj-'), mirrorPoint([x, y], doc.size, opts.symmetry)!))
+      hist.commit({ ...doc, objects: [...doc.objects, ...add] })
+    } else {
+      const pts = shapePoints(doc, selection.type, selection.id)
+      if (!pts) return
+      const step = Math.max(2, (Math.max(...pts.map((p) => p[0])) - Math.min(...pts.map((p) => p[0]))) * (selection.type === 'island' ? 1.15 : 0.1))
+      const again = <T extends { id: string }>(l: T[] | undefined) => [...(l ?? []), ...(l ?? []).filter((x) => x.id === selection.id).map((x) => ({ ...x, id }))]
+      const key = ({ path: 'paths', region: 'regions', island: 'islands', bridge: 'bridges', tunnel: 'tunnels' } as const)[selection.type]
+      const next = { ...doc, [key]: again<{ id: string }>(doc[key]) } as MapDoc
+      hist.commit(withShape(next, selection.type, id, rounded(pts.map((p) => [p[0] + step, p[1]] as Point))))
+    }
+    setSelection({ type: selection.type, id })
+  }
+
   // ---- 3D view editing (same document, same history)
-  const moveObjects = (ids: string[], mirror: boolean, to: Point) => {
+  const moveObjects = (ids: string[], mirror: boolean, to: Point, on?: string | null) => {
     const [lead, partner] = ids
     const q = clampToMap(to, doc.size)
     hist.live({
       ...hist.value,
       objects: hist.value.objects.map((o) => {
-        if (o.id === lead) return { ...o, x: round2(q[0]), y: round2(q[1]) }
+        if (o.id === lead) return { ...o, x: round2(q[0]), y: round2(q[1]), on: on === undefined ? standOn(doc, q[0], q[1], o) : on }
         if (o.id === partner && mirror) {
           const m = mirrorPoint(q, doc.size, opts.symmetry)!
-          return { ...o, x: round2(m[0]), y: round2(m[1]) }
+          return { ...o, x: round2(m[0]), y: round2(m[1]), on: standOn(doc, m[0], m[1], o) }
         }
         return o
       }),
@@ -444,25 +557,45 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     strength: opts.strength,
     material: opts.material,
     kind: opts.kind,
-    selection: selection?.type === 'object' ? selection.id : null,
-    onSelect: (id) => {
-      setSelection(id ? { type: 'object', id } : null)
-      if (id && side !== 'inspector') setSide('inspector')
+    lineWidth: tool === 'tunnel' ? opts.tunnelWidth : opts.bridgeWidth,
+    selection,
+    onSelect: (sel) => {
+      setSelection(sel)
+      if (sel && side !== 'inspector') setSide('inspector')
     },
-    onPlace: (p) => placeObject(clampToMap(opts.snap > 0 ? [snap(p[0], opts.snap), snap(p[1], opts.snap)] : p, doc.size)),
+    onPlace: (p, on) => placeObject(clampToMap(opts.snap > 0 ? [snap(p[0], opts.snap), snap(p[1], opts.snap)] : p, doc.size), on),
+    onSpan: (from, to) => {
+      if (tool === 'island') addIsland(from, Math.hypot(to[0] - from[0], to[1] - from[1]))
+      else if (tool === 'bridge' || tool === 'tunnel') addLine(tool, [clampToMap(from, doc.size), clampToMap(to, doc.size)])
+    },
     onStroke: (pts, sculpt: SculptMode, height) => finishStroke(pts, sculpt, height),
-    onMoveStart: (id) => {
-      const o = doc.objects.find((x) => x.id === id)
-      if (!o || locked.has(o.layer)) return
+    onMoveStart: (sel, at) => {
+      const layer = sel.type === 'object' ? doc.objects.find((x) => x.id === sel.id)?.layer : sel.type === 'island' ? doc.islands?.find((x) => x.id === sel.id)?.layer : undefined
+      if (!layer || locked.has(layer)) return
       hist.checkpoint()
-      const partner = partnerOf(o)
-      const ids = partner ? [o.id, partner.id] : [o.id]
-      move3d.current = { ids, mirror: !!partner }
+      const o = doc.objects.find((x) => x.id === sel.id)
+      const partner = o ? partnerOf(o) : null
+      move3d.current = { ids: partner ? [sel.id, partner.id] : [sel.id], mirror: !!partner, doc, sel, start: at }
     },
-    onMove: (_id, p) => {
+    onMove: (p, on) => {
       const m = move3d.current
-      if (m) moveObjects(m.ids, m.mirror, opts.snap > 0 ? [snap(p[0], opts.snap), snap(p[1], opts.snap)] : p)
+      if (!m) return
+      if (m.sel.type === 'island') hist.live(shiftShape(m.doc, 'island', m.sel.id, p[0] - m.start[0], p[1] - m.start[1]))
+      else moveObjects(m.ids, m.mirror, opts.snap > 0 ? [snap(p[0], opts.snap), snap(p[1], opts.snap)] : p, on)
     },
+    onLift: (dz, altitude) => {
+      const m = move3d.current
+      if (!m) return
+      if (m.sel.type === 'island') hist.live({ ...m.doc, islands: m.doc.islands?.map((i) => (i.id === m.sel.id ? { ...i, altitude: round2(Math.max(0, (altitude ?? 0) + dz)) } : i)) })
+      else hist.live({ ...m.doc, objects: m.doc.objects.map((o) => (m.ids.includes(o.id) ? { ...o, z: round2(o.z + dz) } : o)) })
+    },
+    onRotate: (deg) => {
+      const m = move3d.current
+      if (!m) return
+      hist.live({ ...m.doc, objects: m.doc.objects.map((o) => (o.id === m.ids[0] ? { ...o, rotation: deg } : m.mirror && o.id === m.ids[1] ? { ...o, rotation: mirrorRotation(deg, opts.symmetry) } : o)) })
+    },
+    onDuplicate: duplicateSelection,
+    onDelete: deleteSelection,
     onMoveEnd: () => { move3d.current = null },
     onBrush: (r) => set('brush', r),
   }
@@ -490,6 +623,9 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
       } else if (mod && e.key.toLowerCase() === 'y') {
         e.preventDefault()
         hist.redo()
+      } else if (mod && e.key.toLowerCase() === 'd') {
+        e.preventDefault()
+        duplicateSelection()
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         deleteSelection()
       } else if (e.key === 'Escape') {
@@ -578,6 +714,27 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
             <span className="text-xs text-muted-foreground">{tr('click to add corners, Enter or double-click to close')}</span>
           </>
         )}
+        {tool === 'island' && (
+          <>
+            <NumberField label={tr('altitude (m, 0 = just above the ground)')} value={opts.islandAltitude} min={0} step={1} onChange={(v) => set('islandAltitude', Math.max(0, v))} />
+            <label className="flex items-center gap-1 text-xs text-muted-foreground">
+              <input type="checkbox" checked={opts.islandPad} onChange={(e) => set('islandPad', e.target.checked)} />{tr('with a jump pad')}
+            </label>
+          </>
+        )}
+        {tool === 'bridge' && (
+          <>
+            <NumberField label={tr('width')} value={opts.bridgeWidth} min={0.5} step={0.5} onChange={(v) => set('bridgeWidth', Math.max(0.5, v))} />
+            <span className="text-xs text-muted-foreground">{tr('drag from one island (or the ground) to the other')}</span>
+          </>
+        )}
+        {tool === 'tunnel' && (
+          <>
+            <NumberField label={tr('width')} value={opts.tunnelWidth} min={1} step={0.5} onChange={(v) => set('tunnelWidth', Math.max(1, v))} />
+            <NumberField label={tr('height')} value={opts.tunnelHeight} min={1.5} step={0.5} onChange={(v) => set('tunnelHeight', Math.max(1.5, v))} />
+            <span className="text-xs text-muted-foreground">{tr('drag from mouth to mouth; it dives and comes up by itself')}</span>
+          </>
+        )}
         {(tool === 'sculpt' || tool === 'paint') && (
           <>
             {tool === 'sculpt' ? (
@@ -622,6 +779,9 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
         <Button size="icon-sm" variant="ghost" title={tr('Redo (Ctrl+Shift+Z)')} aria-label={tr('Redo (Ctrl+Shift+Z)')} disabled={!hist.canRedo} onClick={hist.redo}><Redo2 /></Button>
         <Button size="icon-sm" variant={labels ? 'secondary' : 'ghost'} title={tr('Labels')} aria-label={tr('Labels')} aria-pressed={labels} onClick={() => setLabels(!labels)}><Tag /></Button>
         <Button size="icon-sm" variant={grid ? 'secondary' : 'ghost'} title={tr('Grid')} aria-label={tr('Grid')} aria-pressed={grid} onClick={() => setGrid(!grid)}><Grid3x3 /></Button>
+        {(doc.zones?.length ?? 0) > 0 && (
+          <Button size="icon-sm" variant={zones ? 'secondary' : 'ghost'} title={tr('Safe zone circles')} aria-label={tr('Safe zone circles')} aria-pressed={zones} onClick={() => setZones(!zones)}><CircleDashed /></Button>
+        )}
         <Button size="icon-sm" variant="ghost" title={tr('Fit to view')} aria-label={tr('Fit to view')} onClick={() => { autoFit.current = true; setView(fitView(size.w, size.h, doc.size[0], doc.size[1])) }}><Maximize /></Button>
         {extraActions}
         <Button size="icon-sm" variant="ghost" title={panel ? tr('Hide side panel') : tr('Show side panel')} aria-label={panel ? tr('Hide side panel') : tr('Show side panel')}
@@ -648,7 +808,7 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerLeave={() => setCursor(null)}
-            onDoubleClick={() => finishDraft()}
+            onDoubleClick={(e) => (tool === 'select' ? addVertex(world(e)) : finishDraft())}
             onWheel={onWheel}
             onContextMenu={(e) => e.preventDefault()}
             aria-label={tr('Map canvas')}

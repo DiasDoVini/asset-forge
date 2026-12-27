@@ -8,8 +8,9 @@ import { useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import type { Kind } from '../types'
 
-export type Instance = { kind: string; asset?: string | null; x: number; y: number; rotation: number; scale: number; radius: number | null; team?: string | null; id?: string }
-export type Ground = (x: number, y: number) => number
+export type Instance = { kind: string; asset?: string | null; x: number; y: number; rotation: number; scale: number; radius: number | null; team?: string | null; id?: string; on?: string | null; z?: number }
+/** Height in the scene at (x, y): the ground, or the island, bridge or tunnel floor `on`. */
+export type Ground = (x: number, y: number, on?: string | null) => number
 export type TeamColor = (team: string | null | undefined) => string | null
 
 /** Map rotation (degrees clockwise seen from above, 0 = facing +y) → yaw around +Y. */
@@ -159,7 +160,7 @@ function PartInstances({ part, items, kinds, teamColor, ground, main }: { part: 
       s.set(part.sx * r, part.sy * h, (part.sz ?? part.sx) * r)
       q.setFromAxisAngle(up, yaw(it.rotation))
       off.set((part.ox ?? 0) * r, 0, (part.oz ?? 0) * r).applyQuaternion(q)
-      p.set(it.x + off.x, ground(it.x, it.y) + (part.y ?? 0) * h, it.y + off.z)
+      p.set(it.x + off.x, (ground(it.x, it.y, it.on) + (it.z ?? 0)) + (part.y ?? 0) * h, it.y + off.z)
       m.setMatrixAt(i, mat.compose(p, q, s))
       const col = part.color === 'team' ? teamColor(it.team) ?? k?.color ?? '#9aa0b0'
         : part.color === 'kind' ? main ?? k?.color ?? '#9aa0b0' : main ?? part.color
@@ -292,7 +293,7 @@ function ModelInstances({ urls: list, items, ground, scaleFor }: { urls: string[
     let need = n - 1
     items.forEach((it, i) => {
       const tall = Math.max(size.y, size.x, size.z) * scaleFor(it, size)
-      const dist = Math.hypot(it.x - camera.position.x, ground(it.x, it.y) + tall / 2 - camera.position.y, it.y - camera.position.z)
+      const dist = Math.hypot(it.x - camera.position.x, (ground(it.x, it.y, it.on) + (it.z ?? 0)) + tall / 2 - camera.position.y, it.y - camera.position.z)
       const l = lodLevel(tall / Math.max(1e-3, dist * view), n, st.wanted[i])
       if (l !== st.wanted[i]) {
         st.wanted[i] = l
@@ -317,7 +318,7 @@ function ModelInstances({ urls: list, items, ground, scaleFor }: { urls: string[
       if (!r) return
       const k = scaleFor(it, size)
       q.setFromAxisAngle(up, yaw(it.rotation))
-      p.set(it.x, ground(it.x, it.y) - 0.02 * k, it.y)
+      p.set(it.x, (ground(it.x, it.y, it.on) + (it.z ?? 0)) - 0.02 * k, it.y)
       s.setScalar(k)
       inst.compose(p, q, s)
       const at = counts[l]++
@@ -409,12 +410,12 @@ export function Props({ items, kinds, models, teamColor, ground, colors }: {
 }
 
 /** Collision circles (x, y, radius) of the objects that block movement, for walk mode. */
-export function blockers(items: Instance[], kinds: Map<string, Kind>): [number, number, number][] {
-  const out: [number, number, number][] = []
+export function blockers(items: Instance[], kinds: Map<string, Kind>, ground: Ground): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [] // x, y, radius, height of the base
   for (const it of items) {
     const k = kinds.get(it.kind)
     if (!k?.blocks) continue
-    out.push([it.x, it.y, Math.max(0.2, (it.radius ?? k.radius * it.scale) * 0.8)])
+    out.push([it.x, it.y, Math.max(0.2, (it.radius ?? k.radius * it.scale) * 0.8), ground(it.x, it.y, it.on)])
   }
   return out
 }

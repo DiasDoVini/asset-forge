@@ -130,7 +130,15 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
           <Row label={tr('Scale')}><Num value={o.scale} step={0.1} min={0.05} onChange={(v) => up({ scale: v ?? 1 })} /></Row>
           <Row label={tr('Radius (m)')} hint={tr('Footprint; empty = the kind default')}><Num value={o.radius} allowEmpty step={0.25} min={0.1} onChange={(v) => up({ radius: v })} /></Row>
           <Row label={tr('Elevation (m)')}><Num value={o.z} step={0.25} onChange={(v) => up({ z: v ?? 0 })} /></Row>
-          {o.kind === 'jump_pad' && (
+          {((doc.islands?.length ?? 0) > 0 || (doc.tunnels?.length ?? 0) > 0 || o.on) && (
+            <Row label={tr('Stands on')}>
+              <NativeSelect size="sm" wrapperClassName="w-full" value={o.on ?? ''} onChange={(e) => up({ on: e.target.value || null })}>
+                <option value="">{tr('the ground')}</option>
+                {[...(doc.islands ?? []), ...(doc.bridges ?? []), ...(doc.tunnels ?? [])].map((i) => <option key={i.id} value={i.id}>{i.name || i.id}</option>)}
+              </NativeSelect>
+            </Row>
+          )}
+          {(o.kind === 'jump_pad' || o.kind === 'portal') && (
             <Row label={tr('Target x / y (m)')} hint={tr('Where the pad throws the hero')}>
               <div className="grid grid-cols-2 gap-1">
                 <Num value={target?.[0] ?? null} onChange={(v) => v != null && setTarget(v, target?.[1] ?? o.y)} />
@@ -194,7 +202,84 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
       </Section>
     )
   }
+  if (selection?.type === 'island') {
+    const i = doc.islands?.find((x) => x.id === selection.id)
+    if (!i) return null
+    const up = (patch: Partial<typeof i>) => commit({ ...doc, islands: doc.islands?.map((x) => (x.id === i.id ? { ...x, ...patch } : x)) })
+    const rule = doc.scatter.find((r) => r.on?.includes(i.id))
+    return (
+      <Section title={tr('Floating island')} actions={<Button size="icon-xs" variant="ghost" title={tr('Delete (Del)')} aria-label={tr('Delete (Del)')} onClick={onDelete}><Trash2 /></Button>}>
+        <Row label={tr('Name')}><Text value={i.name} onChange={(v) => up({ name: v })} /></Row>
+        <Row label={tr('Altitude (m)')} hint={tr('Height of the top above the lowest point of the map; empty = floats just above the ground below it')}><Num value={i.altitude} allowEmpty step={1} min={0} onChange={(v) => up({ altitude: v })} /></Row>
+        <Row label={tr('Thickness (m)')}><Num value={i.thickness} step={1} min={0.5} onChange={(v) => up({ thickness: v ?? 8 })} /></Row>
+        <Row label={tr('Relief (m)')} hint={tr('Bumps on the top')}><Num value={i.relief} step={0.2} min={0} onChange={(v) => up({ relief: v ?? 0 })} /></Row>
+        <Row label={tr('Roughness')} hint={tr('How jagged the underside is (0..1)')}><Num value={i.roughness} step={0.1} min={0} max={1} onChange={(v) => up({ roughness: v ?? 0.5 })} /></Row>
+        <Row label={tr('Top material')}><MaterialSelect doc={doc} value={i.material} onChange={(v) => up({ material: v })} /></Row>
+        <Row label={tr('Rock material')}><MaterialSelect doc={doc} value={i.side_material} onChange={(v) => up({ side_material: v })} /></Row>
+        <Row label={tr('Shape')}>
+          <div className="flex items-center gap-2">
+            <Check label={tr('smooth')} value={i.smooth} onChange={(v) => up({ smooth: v })} />
+            <Button size="xs" variant="outline" onClick={() => up({ seed: i.seed + 1 })}>{tr('Another variation')}</Button>
+          </div>
+        </Row>
+        {doc.teams.length > 0 && <Row label={tr('Team')}><TeamSelect doc={doc} value={i.team} onChange={(v) => up({ team: v })} /></Row>}
+        <Button size="xs" variant="outline" className="w-full" onClick={() => {
+          if (rule) {
+            const on = rule.on!.filter((x) => x !== i.id)
+            commit({ ...doc, scatter: on.length ? doc.scatter.map((r) => (r === rule ? { ...r, on } : r)) : doc.scatter.filter((r) => r !== rule) })
+          } else commit({ ...doc, scatter: [...doc.scatter, islandVegetation(i.id, i.name || i.id)] })
+        }}>
+          {rule ? tr('Remove the vegetation of this island') : tr('Fill the top with vegetation')}
+        </Button>
+        <p className="text-[11px] text-muted-foreground">{tr('Drag it to move it with everything on top. Drag a corner to reshape it, double-click the outline to add one.')}</p>
+      </Section>
+    )
+  }
+  if (selection?.type === 'bridge') {
+    const b = doc.bridges?.find((x) => x.id === selection.id)
+    if (!b) return null
+    const up = (patch: Partial<typeof b>) => commit({ ...doc, bridges: doc.bridges?.map((x) => (x.id === b.id ? { ...x, ...patch } : x)) })
+    return (
+      <Section title={tr('Bridge')} actions={<Button size="icon-xs" variant="ghost" title={tr('Delete (Del)')} aria-label={tr('Delete (Del)')} onClick={onDelete}><Trash2 /></Button>}>
+        <Row label={tr('Name')}><Text value={b.name} onChange={(v) => up({ name: v })} /></Row>
+        <Row label={tr('Width (m)')}><Num value={b.width} step={0.5} min={0.5} onChange={(v) => up({ width: v ?? b.width })} /></Row>
+        <Row label={tr('Sag (m)')} hint={tr('How much the middle hangs; negative = arched')}><Num value={b.sag} step={0.25} onChange={(v) => up({ sag: v ?? 0 })} /></Row>
+        <Row label={tr('Material')}><MaterialSelect doc={doc} value={b.material} onChange={(v) => up({ material: v })} /></Row>
+        <Row label={tr('Options')}><Check label={tr('rails')} value={b.rails} onChange={(v) => up({ rails: v })} /></Row>
+        <p className="text-[11px] text-muted-foreground">{tr('Each end rests on the island or the ground under it.')}</p>
+      </Section>
+    )
+  }
+  if (selection?.type === 'tunnel') {
+    const t = doc.tunnels?.find((x) => x.id === selection.id)
+    if (!t) return null
+    const up = (patch: Partial<typeof t>) => commit({ ...doc, tunnels: doc.tunnels?.map((x) => (x.id === t.id ? { ...x, ...patch } : x)) })
+    return (
+      <Section title={tr('Tunnel')} actions={<Button size="icon-xs" variant="ghost" title={tr('Delete (Del)')} aria-label={tr('Delete (Del)')} onClick={onDelete}><Trash2 /></Button>}>
+        <Row label={tr('Name')}><Text value={t.name} onChange={(v) => up({ name: v })} /></Row>
+        <Row label={tr('Width (m)')}><Num value={t.width} step={0.5} min={1} onChange={(v) => up({ width: v ?? t.width })} /></Row>
+        <Row label={tr('Height (m)')}><Num value={t.height} step={0.5} min={1.5} onChange={(v) => up({ height: v ?? t.height })} /></Row>
+        <Row label={tr('Earth above (m)')} hint={tr('Ground over the ceiling, at least; more = deeper')}><Num value={t.cover} step={0.5} min={0.2} onChange={(v) => up({ cover: v ?? 1 })} /></Row>
+        <Row label={tr('Steepest floor (°)')} hint={tr('Lower = longer ways down')}><Num value={t.max_slope} step={1} min={2} max={45} onChange={(v) => up({ max_slope: v ?? 18 })} /></Row>
+        <Row label={tr('Floor material')}><MaterialSelect doc={doc} value={t.material} onChange={(v) => up({ material: v })} /></Row>
+        <Row label={tr('Wall material')}><MaterialSelect doc={doc} value={t.wall_material} onChange={(v) => up({ wall_material: v })} /></Row>
+        <Row label={tr('Options')}><Check label={tr('smooth')} value={t.smooth} onChange={(v) => up({ smooth: v })} /></Row>
+        <p className="text-[11px] text-muted-foreground">{tr('Drag the mouths to move them, double-click the line to add a bend. It dives and comes up by itself.')}</p>
+      </Section>
+    )
+  }
   return <MapSettings doc={doc} catalog={catalog} commit={commit} />
+}
+
+/** A light mix of trees, bushes and rocks for the top of an island. */
+function islandVegetation(id: string, name: string): ScatterRule {
+  const item = (kind: string, weight: number, lo: number, hi: number) => ({ kind, asset: null, weight, scale_min: lo, scale_max: hi, radius: null })
+  return {
+    id: newId('scatter-'), name: tr('Vegetation: {name}', { name }), items: [item('tree', 2, 0.6, 1), item('bush', 3, 0.7, 1.1), item('rock', 1, 0.5, 0.9)],
+    density: 4, min_distance: 2.2, regions: [], exclude_regions: [], materials: [], height_min: null, height_max: null, slope_max: null,
+    path_distance_min: null, path_distance_max: null, paths: [], object_distance_min: 1, mode: 'area', avoid_water: true, align_to_path: false,
+    seed: 0, enabled: true, layer: 'scatter', on: [id],
+  }
 }
 
 function Check({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
@@ -263,6 +348,33 @@ function MapSettings({ doc, catalog, commit }: { doc: MapDoc; catalog?: MapCatal
         )}
       </Section>
       <TilesSection doc={doc} commit={commit} />
+      <Section title={tr('Safe zone (battle royale)')} actions={(
+        <Button size="icon-xs" variant="ghost" title={tr('Add circle')} aria-label={tr('Add circle')} onClick={() => {
+          const z = doc.zones ?? []
+          const last = z[z.length - 1]
+          commit({ ...doc, zones: [...z, last ? { ...last, radius: Math.round(last.radius * 0.55), damage: last.damage * 2 } : { x: doc.size[0] / 2, y: doc.size[1] / 2, radius: Math.round(Math.min(...doc.size) * 0.45), wait: 90, shrink: 60, damage: 1 }] })
+        }}><Plus /></Button>
+      )}>
+        {(doc.zones ?? []).map((z, i) => {
+          const upZ = (patch: Partial<typeof z>) => commit({ ...doc, zones: doc.zones!.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
+          return (
+            <div key={i} className="space-y-1 rounded-md border p-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span>{tr('Circle {n}', { n: i + 1 })}</span>
+                <Button size="icon-xs" variant="ghost" title={tr('Delete')} aria-label={tr('Delete')} onClick={() => commit({ ...doc, zones: doc.zones!.filter((_, j) => j !== i) })}><Trash2 /></Button>
+              </div>
+              <Row label={tr('x / y / radius (m)')}>
+                <div className="grid grid-cols-3 gap-1"><Num value={z.x} onChange={(v) => upZ({ x: v ?? z.x })} /><Num value={z.y} onChange={(v) => upZ({ y: v ?? z.y })} /><Num value={z.radius} min={1} onChange={(v) => upZ({ radius: v ?? z.radius })} /></div>
+              </Row>
+              <Row label={tr('wait / shrink (s)')}>
+                <div className="grid grid-cols-2 gap-1"><Num value={z.wait} min={0} onChange={(v) => upZ({ wait: v ?? 0 })} /><Num value={z.shrink} min={0} onChange={(v) => upZ({ shrink: v ?? 0 })} /></div>
+              </Row>
+              <Row label={tr('Damage per second')}><Num value={z.damage} step={0.5} min={0} onChange={(v) => upZ({ damage: v ?? 0 })} /></Row>
+            </div>
+          )
+        })}
+        {!doc.zones?.length && <p className="text-[11px] text-muted-foreground">{tr('No circles. Add one for a map with a shrinking safe area.')}</p>}
+      </Section>
       <Section title={tr('Lighting')}>
         <Row label={tr('Tint')}><Color value={doc.look.tint} onChange={(v) => upL({ tint: v })} /></Row>
         <Row label={tr('Ambient')}><Num value={doc.look.ambient} step={0.05} min={0.2} max={1.5} onChange={(v) => upL({ ambient: v ?? 1 })} /></Row>

@@ -1,10 +1,10 @@
 // Draws the editor overlay on a 2D canvas: base render (terrain + scatter from the server), painted tile cells (while
 // the render is stale), regions, paths,
 // objects (asset preview or a kind icon in team colors), selection, drafts and brush cursor.
-import { catmullRom, heading, objectTarget, toScreen, type View } from './geometry'
+import { catmullRom, heading, islandOutline, objectTarget, toScreen, type ShapeType, type View } from './geometry'
 import type { Kind, MapDoc, MapObject, Point, ResolvedRef, ScatterInstance } from './types'
 
-export type Selection = { type: 'object' | 'path' | 'region'; id: string } | null
+export type Selection = { type: 'object' | ShapeType; id: string } | null
 
 export type DrawState = {
   doc: MapDoc
@@ -18,9 +18,13 @@ export type DrawState = {
   draft: Point[] | null
   draftClosed: boolean
   cursor: Point | null
+  circle: { at: Point; radius: number } | null // island being drawn
+  draftWidth: number // meters of the line being drawn (bridge, tunnel), 0 = a thin line
   brush: number | null // meters
   grid: boolean
   labels: boolean
+  stale: boolean // the render does not show the document yet
+  zones: boolean // circles of the shrinking safe area
   hidden: Set<string>
   tileColors: Map<string, string> | null // terrain id -> color; draws the tile cells as an overlay (null = do not)
 }
@@ -205,6 +209,63 @@ export function drawMap(ctx: CanvasRenderingContext2D, s: DrawState, w: number, 
       ctx.setLineDash([])
       if (sel) vertices(ctx, v, p.points, c)
     }
+  // tunnels, islands, bridges: outlines over the server's render
+  const isSel = (type: ShapeType, id: string) => s.selection?.type === type && s.selection.id === id
+  for (const t of doc.tunnels ?? []) {
+    if (s.hidden.has(t.layer)) continue
+    const sel = isSel('tunnel', t.id)
+    poly(ctx, v, t.smooth ? catmullRom(t.points) : t.points, false)
+    ctx.lineCap = 'butt'
+    if (sel) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.3)'
+      ctx.lineWidth = Math.max(3, t.width * v.scale)
+      ctx.stroke()
+    }
+    ctx.setLineDash([4, 6])
+    ctx.strokeStyle = sel ? '#fff' : '#e8c48acc'
+    ctx.lineWidth = sel ? 2 : 1.25
+    ctx.stroke()
+    ctx.setLineDash([])
+    if (sel) vertices(ctx, v, t.points, '#e8c48a')
+  }
+  for (const i of doc.islands ?? []) {
+    if (s.hidden.has(i.layer)) continue
+    const sel = isSel('island', i.id)
+    const c = teamColor(doc, i.team) ?? '#a5d8ff'
+    poly(ctx, v, islandOutline(i), true)
+    if (s.stale) {
+      ctx.fillStyle = `${c}55`
+      ctx.fill()
+    }
+    ctx.strokeStyle = sel ? '#fff' : `${c}cc`
+    ctx.lineWidth = sel ? 2 : 1.25
+    ctx.stroke()
+    if (sel) vertices(ctx, v, i.polygon, c)
+  }
+  for (const b of doc.bridges ?? []) {
+    if (s.hidden.has(b.layer)) continue
+    const sel = isSel('bridge', b.id)
+    poly(ctx, v, b.points, false)
+    if (s.stale || sel) {
+      ctx.strokeStyle = sel ? 'rgba(255,255,255,0.35)' : '#8a6340aa'
+      ctx.lineWidth = Math.max(3, b.width * v.scale)
+      ctx.stroke()
+    }
+    if (sel) vertices(ctx, v, b.points, '#c08457')
+  }
+  if (s.zones)
+    (doc.zones ?? []).forEach((z, i, all) => {
+      const [zx, zy] = toScreen(v, z.x, z.y)
+      ctx.beginPath()
+      ctx.arc(zx, zy, z.radius * v.scale, 0, Math.PI * 2)
+      ctx.strokeStyle = i === all.length - 1 ? '#fff' : '#74c0fc'
+      ctx.lineWidth = 2
+      ctx.stroke()
+      ctx.font = '11px ui-sans-serif, system-ui'
+      ctx.textAlign = 'center'
+      ctx.fillStyle = '#fff'
+      ctx.fillText(String(i + 1), zx, zy - z.radius * v.scale + 14)
+    })
   // objects
   if (!s.hidden.has('objects'))
     for (const o of doc.objects) {
@@ -239,7 +300,7 @@ export function drawMap(ctx: CanvasRenderingContext2D, s: DrawState, w: number, 
       ctx.strokeStyle = sel ? '#fff' : tc ?? 'rgba(0,0,0,0.7)'
       ctx.lineWidth = sel ? 3 : tc ? 2 : 1
       ctx.stroke()
-      const to = o.kind === 'jump_pad' ? objectTarget(o) : null
+      const to = o.kind === 'jump_pad' || o.kind === 'portal' ? objectTarget(o) : null
       if (to) drawJump(ctx, v, [o.x, o.y], to, r, sel ? '#fff' : color)
       // facing
       const [hx, hy] = heading(o.rotation)
@@ -264,12 +325,27 @@ export function drawMap(ctx: CanvasRenderingContext2D, s: DrawState, w: number, 
   if (s.draft && s.draft.length) {
     const pts = s.cursor ? [...s.draft, s.cursor] : s.draft
     poly(ctx, v, pts, s.draftClosed)
+    if (s.draftWidth > 0) {
+      ctx.strokeStyle = 'rgba(255,212,59,0.35)'
+      ctx.lineWidth = Math.max(3, s.draftWidth * v.scale)
+      ctx.stroke()
+    }
     ctx.strokeStyle = '#ffd43b'
     ctx.lineWidth = 2
     ctx.setLineDash([6, 4])
     ctx.stroke()
     ctx.setLineDash([])
     vertices(ctx, v, s.draft, '#ffd43b')
+  }
+  if (s.circle) {
+    const [sx, sy] = toScreen(v, s.circle.at[0], s.circle.at[1])
+    ctx.beginPath()
+    ctx.arc(sx, sy, s.circle.radius * v.scale, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(165,216,255,0.25)'
+    ctx.fill()
+    ctx.strokeStyle = '#ffd43b'
+    ctx.lineWidth = 2
+    ctx.stroke()
   }
   // brush
   if (s.brush && s.cursor) {

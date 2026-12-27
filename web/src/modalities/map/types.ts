@@ -80,6 +80,7 @@ export type MapObject = {
   team: string | null
   layer: string
   props: Record<string, unknown>
+  on?: string | null // island, bridge or tunnel it stands on (empty = the ground)
 }
 export type ScatterItem = { kind: string; asset: string | null; weight: number; scale_min: number; scale_max: number; radius: number | null }
 export type ScatterRule = {
@@ -104,7 +105,40 @@ export type ScatterRule = {
   seed: number
   enabled: boolean
   layer: string
+  on?: string[] // island ids or 'islands': fills the tops of floating islands instead of the ground
 }
+/** A floating island: a walkable top over a rock underside. */
+export type Island = {
+  id: string
+  name: string
+  polygon: Point[]
+  altitude: number | null // meters of the top; null = just above the highest ground below it
+  thickness: number
+  relief: number
+  roughness: number
+  smooth: boolean
+  material: string | null
+  side_material: string | null
+  seed: number
+  team: string | null
+  layer: string
+}
+export type Bridge = { id: string; name: string; points: Point[]; width: number; sag: number; rails: boolean; material: string | null; layer: string }
+export type Tunnel = {
+  id: string
+  name: string
+  points: Point[]
+  width: number
+  height: number
+  cover: number
+  max_slope: number
+  smooth: boolean
+  material: string | null
+  wall_material: string | null
+  layer: string
+}
+/** A circle of the shrinking safe area of a battle royale. */
+export type Zone = { x: number; y: number; radius: number; wait: number; shrink: number; damage: number }
 /** A terrain of the tile layer, keyed by one character of `TileLayer.grid`. */
 export type TileTerrain = { id: string; name: string; material: string | null; color: string | null }
 /** Square-cell terrain grid, auto-tiled by the server (corner/Wang tiles). Rows top to bottom, one char per cell, '.' = none. */
@@ -138,6 +172,11 @@ export type MapDoc = {
   objects: MapObject[]
   scatter: ScatterRule[]
   tiles?: TileLayer | null // absent in documents from before tile layers
+  // absent in documents from before they existed
+  islands?: Island[]
+  bridges?: Bridge[]
+  tunnels?: Tunnel[]
+  zones?: Zone[]
   layers: Layer[]
   teams: Team[]
   look: Look
@@ -154,10 +193,18 @@ export type MapCatalog = {
   materials: { id: string; title: string; color: string; color2: string }[]
   fill_presets: { id: string; title: string; keywords: string[] }[]
 }
-export type ScatterInstance = { rule: string; kind: string; asset: string | null; x: number; y: number; rotation: number; scale: number; radius: number }
+export type ScatterInstance = { rule: string; kind: string; asset: string | null; x: number; y: number; rotation: number; scale: number; radius: number; on?: string | null }
 export type MapCheck = { id: string; ok: boolean; message: string; level: 'error' | 'warning' | 'info' }
 export type MapReport = { ok: boolean; checks: MapCheck[]; stats: Record<string, unknown> }
 export type Evaluation = { image: string; width: number; height: number; scatter: ScatterInstance[]; height_range_m: number; report?: MapReport }
+/** Meshes and surfaces of the islands, bridges and tunnels, as the server sends them (arrays in base64). */
+export type VolumesData = {
+  volumes: { id: string; kind: 'island' | 'bridge' | 'tunnel'; layer: string; parts: { material: string | null; role: string; color: string; position: string; normal: string; uv: string; index: string }[] }[]
+  islands: { id: string; x0: number; y0: number; cell: number; rows: number; cols: number; altitude: number; bottom: number; top: string; edge: string }[]
+  bridges: { id: string; width: number; line: [number, number, number][] }[]
+  tunnels: { id: string; width: number; height: number; roof: [number, number] | null; line: [number, number, number][]; s: number[] }[]
+  holes: [number, number][] // terrain cells (row, column) left out at the tunnel mouths
+}
 export type FillPlan = { rules: ScatterRule[]; look: Partial<Look> | null; notes: string[] }
 export type AssetJob = {
   id: string
@@ -198,6 +245,8 @@ export const mapApi = {
     req<{ doc: MapDoc }>('POST', `/api/projects/${enc(project)}/map/template`, body),
   evaluate: (project: string, doc: MapDoc, size = 1024, signal?: AbortSignal) =>
     req<Evaluation>('POST', `/api/projects/${enc(project)}/map/evaluate`, { doc, size }, signal),
+  volumes: (project: string, doc: MapDoc, signal?: AbortSignal) =>
+    req<VolumesData>('POST', `/api/projects/${enc(project)}/map/volumes`, { doc }, signal),
   fillPlan: (project: string, doc: MapDoc, prompt: string, replace = false, use_llm = false) =>
     req<{ plan: FillPlan; doc: MapDoc }>('POST', `/api/projects/${enc(project)}/map/fill-plan`, { doc, prompt, replace, use_llm }),
   assetPlan: (project: string, doc: MapDoc, target: 'auto' | '2d' | '3d' = 'auto', kinds?: string[]) =>

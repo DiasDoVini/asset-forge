@@ -1,7 +1,8 @@
 // Walk / fly through the map in first person. Mouse look with pointer lock; WASD or arrows move, Shift runs,
 // Space jumps (walk) or rises (fly), C / Ctrl descends (fly), F switches walk ↔ fly, the wheel changes the speed,
 // Esc leaves. Walking follows the terrain with gravity, stops at slopes steeper than MAX_SLOPE and slides around
-// blocking objects (towers, trees, rocks...); flying ignores collisions but never goes under the ground.
+// blocking objects (towers, trees, rocks...); flying ignores collisions but never goes under the ground. Islands,
+// bridges and tunnel floors are walked like the ground, and jump pads and portals work.
 import { useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -14,17 +15,22 @@ const GRAVITY = 18
 const JUMP = 6.2
 const MAX_SLOPE = 0.9 // rise / run (~42°)
 
-export function WalkControls({ ground, w, h, blockers, start, onExit, onState }: {
+export type Launch = { x: number; y: number; h: number; radius: number; to: [number, number, number]; portal: boolean }
+
+export function WalkControls({ ground, floor, launches = [], w, h, blockers, start, onExit, onState }: {
   ground: (x: number, y: number) => number
+  /** The floor feet at a height can stand on at (x, y); null = a wall. */
+  floor: (x: number, y: number, feet: number) => number | null
+  launches?: Launch[] // jump pads and portals with a target
   w: number
   h: number
-  blockers: [number, number, number][]
+  blockers: [number, number, number, number][] // x, y, radius, height of the base
   start: THREE.Vector3 | null
   onExit: () => void
   onState?: (s: WalkState) => void
 }) {
   const { camera, gl } = useThree()
-  const st = useRef({ yaw: 0, pitch: -0.1, vy: 0, fly: false, speed: 6, onGround: false, keys: new Set<string>() })
+  const st = useRef({ yaw: 0, pitch: -0.1, vy: 0, fly: false, speed: 6, onGround: false, keys: new Set<string>(), jump: null as null | { from: THREE.Vector3; to: Launch['to']; t: number; time: number }, armed: true })
   const exitRef = useRef(onExit)
   exitRef.current = onExit
   const stateRef = useRef(onState)
@@ -110,6 +116,19 @@ export function WalkControls({ ground, w, h, blockers, start, onExit, onState }:
     let mx = (-sin * fwd + cos * side) * sp * dt
     let mz = (-cos * fwd - sin * side) * sp * dt
     const p = camera.position
+    if (s.jump && !s.fly) {
+      // thrown by a jump pad: an arc to its target
+      const j = s.jump
+      j.t = Math.min(1, j.t + dt / j.time)
+      const top = 4 * (2 + Math.max(0, j.to[2] - j.from.y) * 0.35 + j.time * 1.5)
+      p.set(j.from.x + (j.to[0] - j.from.x) * j.t, j.from.y + (j.to[2] - j.from.y) * j.t + top * j.t * (1 - j.t) + EYE, j.from.z + (j.to[1] - j.from.z) * j.t)
+      if (j.t >= 1) {
+        s.jump = null
+        s.vy = 0
+      }
+      camera.quaternion.setFromEuler(new THREE.Euler(s.pitch, s.yaw, 0, 'YXZ'))
+      return
+    }
     if (s.fly) {
       const up = (k.has('Space') || k.has('KeyE') ? 1 : 0) - (k.has('KeyC') || k.has('ControlLeft') || k.has('KeyQ') ? 1 : 0)
       // flying forward follows the view pitch
@@ -123,15 +142,18 @@ export function WalkControls({ ground, w, h, blockers, start, onExit, onState }:
       const feet = p.y - EYE
       // slope limit: refuse a step that climbs too steeply
       const nx = Math.min(w, Math.max(0, p.x + mx)), nz = Math.min(h, Math.max(0, p.z + mz))
-      const rise = ground(nx, nz) - ground(p.x, p.z)
+      const here = floor(p.x, p.z, feet) ?? ground(p.x, p.z)
+      const next = floor(nx, nz, feet)
+      const rise = next === null ? Infinity : next - here
       const run2 = Math.hypot(nx - p.x, nz - p.z)
-      if (run2 > 1e-4 && rise / run2 > MAX_SLOPE && s.onGround) {
+      if (run2 > 1e-4 && (next === null || (rise / run2 > MAX_SLOPE && s.onGround))) {
         mx = 0
         mz = 0
       }
       let x = Math.min(w, Math.max(0, p.x + mx)), z = Math.min(h, Math.max(0, p.z + mz))
       // slide around blocking objects (push out of their circles)
-      for (const [bx, by, br] of blockers) {
+      for (const [bx, by, br, bh] of blockers) {
+        if (Math.abs(bh - feet) > 5) continue // on an island above or on the ground below
         const dx = x - bx, dz = z - by
         const d = Math.hypot(dx, dz)
         const min = br + RADIUS
@@ -140,16 +162,31 @@ export function WalkControls({ ground, w, h, blockers, start, onExit, onState }:
           z = by + (dz / d) * min
         }
       }
-      p.x = x
-      p.z = z
+      if (floor(x, z, feet) !== null) {
+        p.x = x
+        p.z = z
+      }
       s.vy -= GRAVITY * dt
       let y = feet + s.vy * dt
-      const g = ground(p.x, p.z)
+      const g = floor(p.x, p.z, feet) ?? ground(p.x, p.z)
       s.onGround = y <= g + 0.02
       if (s.onGround) {
         y = g
         s.vy = 0
         if (k.has('Space')) s.vy = JUMP
+        const pad = launches.find((l) => Math.hypot(l.x - p.x, l.y - p.z) < l.radius && Math.abs(l.h - y) < 1.5)
+        // a portal does not send back someone who just arrived: step off it first
+        if (!pad) s.armed = true
+        else if (s.armed) {
+          s.armed = false
+          s.onGround = false
+          if (pad.portal) y = pad.to[2]
+          else s.jump = { from: new THREE.Vector3(p.x, y, p.z), to: pad.to, t: 0, time: Math.max(0.7, Math.hypot(pad.to[0] - p.x, pad.to[1] - p.z) / 28) }
+          if (pad.portal) {
+            p.x = pad.to[0]
+            p.z = pad.to[1]
+          }
+        }
       }
       p.y = y + EYE
     }

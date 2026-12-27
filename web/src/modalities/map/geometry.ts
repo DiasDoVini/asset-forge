@@ -1,6 +1,6 @@
 // Pure geometry of the map editor: view transform, curves, hit testing, symmetric editing and document edits.
 // Map frame: meters, origin top-left, x right, y down; rotation in degrees clockwise seen from above, 0 = facing +y.
-import type { MapDoc, MapObject, Point } from './types'
+import type { Island, MapDoc, MapObject, Point } from './types'
 
 export type View = { scale: number; ox: number; oy: number } // screen = world * scale + offset
 
@@ -86,12 +86,98 @@ export function polygonArea(poly: Point[]): number {
   return Math.abs(a / 2)
 }
 
-export type Hit =
-  | { type: 'object'; id: string }
-  | { type: 'path'; id: string; vertex: number | null }
-  | { type: 'region'; id: string; vertex: number | null }
+export type ShapeType = 'path' | 'region' | 'island' | 'bridge' | 'tunnel'
+export type Hit = { type: 'object'; id: string } | { type: ShapeType; id: string; vertex: number | null }
 
-export type HitOptions = { radiusOf: (o: MapObject) => number; tolerance: number; hidden?: Set<string>; locked?: Set<string> }
+/** The outline of an island as it is built (rounded when `smooth`). */
+export const islandOutline = (i: Island): Point[] => (i.smooth && i.polygon.length >= 3 ? catmullRom(i.polygon, true).slice(0, -1) : i.polygon)
+
+/** The topmost island over a point (the last one drawn when none has an altitude), or null. */
+export function islandAt(doc: MapDoc, x: number, y: number): Island | null {
+  let best: Island | null = null
+  for (const i of doc.islands ?? []) if ((best === null || (i.altitude ?? 0) >= (best.altitude ?? 0)) && pointInPolygon(x, y, islandOutline(i))) best = i
+  return best
+}
+
+/** What an object stands on after it goes to (x, y): the island there, unless it already was over that same island and
+ * the user chose something else (the ground below it, a tunnel). */
+export function standOn(doc: MapDoc, x: number, y: number, before?: { x: number; y: number; on?: string | null }): string | null {
+  const here = islandAt(doc, x, y)?.id ?? null
+  if (before) {
+    const was = islandAt(doc, before.x, before.y)?.id ?? null
+    if (was === here) return before.on ?? null
+    if (before.on && doc.tunnels?.some((t) => t.id === before.on)) return before.on
+  }
+  return here
+}
+
+/** Points of a path, region, island, bridge or tunnel. */
+export function shapePoints(doc: MapDoc, type: ShapeType, id: string): Point[] | null {
+  switch (type) {
+    case 'path': return doc.paths.find((x) => x.id === id)?.points ?? null
+    case 'region': return doc.regions.find((x) => x.id === id)?.polygon ?? null
+    case 'island': return doc.islands?.find((x) => x.id === id)?.polygon ?? null
+    case 'bridge': return doc.bridges?.find((x) => x.id === id)?.points ?? null
+    case 'tunnel': return doc.tunnels?.find((x) => x.id === id)?.points ?? null
+  }
+}
+
+export function withShape(doc: MapDoc, type: ShapeType, id: string, pts: Point[]): MapDoc {
+  const line = <T extends { id: string; points: Point[] }>(l: T[] | undefined) => (l ?? []).map((x) => (x.id === id ? { ...x, points: pts } : x))
+  const area = <T extends { id: string; polygon: Point[] }>(l: T[] | undefined) => (l ?? []).map((x) => (x.id === id ? { ...x, polygon: pts } : x))
+  switch (type) {
+    case 'path': return { ...doc, paths: line(doc.paths) }
+    case 'region': return { ...doc, regions: area(doc.regions) }
+    case 'island': return { ...doc, islands: area(doc.islands) }
+    case 'bridge': return { ...doc, bridges: line(doc.bridges) }
+    case 'tunnel': return { ...doc, tunnels: line(doc.tunnels) }
+  }
+}
+
+/** `doc` with an island moved by (dx, dy) and everything that belongs to it: objects on top, bridge ends and the
+ * places where jump pads and portals land. */
+export function moveIsland(doc: MapDoc, id: string, dx: number, dy: number): MapDoc {
+  const isle = doc.islands?.find((i) => i.id === id)
+  if (!isle) return doc
+  const ring = islandOutline(isle)
+  const go = (p: Point): Point => [round2(p[0] + dx), round2(p[1] + dy)]
+  const inside = (p: Point) => pointInPolygon(p[0], p[1], ring) || distToPolyline(p[0], p[1], ring, true) < 3
+  return {
+    ...withShape(doc, 'island', id, isle.polygon.map(go)),
+    bridges: (doc.bridges ?? []).map((b) => ({ ...b, points: b.points.map((p) => (inside(p) ? go(p) : p)) })),
+    objects: doc.objects.map((o) => {
+      const t = objectTarget(o)
+      const target = t && pointInPolygon(t[0], t[1], ring) ? go(t) : null
+      const moved = o.on === id ? { ...o, x: round2(o.x + dx), y: round2(o.y + dy) } : o
+      return target ? { ...moved, props: { ...o.props, target } } : moved
+    }),
+  }
+}
+
+/** An uneven round outline for a new island, always the same for a seed. */
+export function blob(x: number, y: number, r: number, seed: number, n = 10): Point[] {
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2
+    const k = 1 + 0.14 * Math.sin(a * 2 + seed) + 0.09 * Math.sin(a * 3 + seed * 2.7)
+    return [round2(x + Math.cos(a) * r * k), round2(y + Math.sin(a) * r * k)]
+  })
+}
+
+/** Adds a point to a shape where (x, y) is closest to its outline. Null when nothing is within `reach`. */
+export function insertVertex(pts: Point[], x: number, y: number, closed: boolean, reach: number): Point[] | null {
+  let best = -1
+  let d = reach
+  for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) {
+    const k = distToSegment(x, y, pts[i], pts[(i + 1) % pts.length])
+    if (k <= d) {
+      d = k
+      best = i
+    }
+  }
+  return best < 0 ? null : [...pts.slice(0, best + 1), [round2(x), round2(y)] as Point, ...pts.slice(best + 1)]
+}
+
+export type HitOptions = { radiusOf: (o: MapObject) => number; tolerance: number; selected?: string | null; hidden?: Set<string>; locked?: Set<string> }
 
 /** What is under the world point (x, y): objects first, then path/region vertices, path lines, region interiors
  * (smallest area first). Hidden or locked layers are skipped. */
@@ -104,6 +190,18 @@ export function hitTest(doc: MapDoc, x: number, y: number, o: HitOptions): Hit |
     if (d <= Math.max(o.radiusOf(ob), o.tolerance) && (!best || d < best.d)) best = { d, id: ob.id }
   }
   if (best) return { type: 'object', id: best.id }
+  const vertexAt = (pts: Point[]) => pts.findIndex((q) => Math.hypot(x - q[0], y - q[1]) <= o.tolerance)
+  const bridges = (doc.bridges ?? []).filter((b) => !skip(b.layer))
+  const tunnels = (doc.tunnels ?? []).filter((t) => !skip(t.layer))
+  const islands = (doc.islands ?? []).filter((i) => !skip(i.layer))
+  for (const b of bridges) if (vertexAt(b.points) >= 0) return { type: 'bridge', id: b.id, vertex: vertexAt(b.points) }
+  for (const t of tunnels) if (vertexAt(t.points) >= 0) return { type: 'tunnel', id: t.id, vertex: vertexAt(t.points) }
+  // the corners of an island answer only when it is selected: they would get in the way of what is on it
+  for (const i of islands) if (o.selected === i.id && vertexAt(i.polygon) >= 0) return { type: 'island', id: i.id, vertex: vertexAt(i.polygon) }
+  for (const b of bridges) if (distToPolyline(x, y, b.points) <= Math.max(b.width / 2, o.tolerance)) return { type: 'bridge', id: b.id, vertex: null }
+  const isle = islandAt({ ...doc, islands }, x, y)
+  if (isle) return { type: 'island', id: isle.id, vertex: null }
+  for (const t of tunnels) if (distToPolyline(x, y, t.smooth ? catmullRom(t.points) : t.points) <= Math.max(t.width / 2, o.tolerance)) return { type: 'tunnel', id: t.id, vertex: null }
   for (const p of doc.paths) {
     if (skip(p.layer)) continue
     const v = p.points.findIndex((q) => Math.hypot(x - q[0], y - q[1]) <= o.tolerance)

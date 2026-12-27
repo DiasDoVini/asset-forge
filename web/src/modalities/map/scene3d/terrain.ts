@@ -24,9 +24,10 @@ export function sampleHeight(hm: Heights, x: number, y: number): number {
   return a * (1 - ty) + b * ty
 }
 
-/** Mesh grid over the height samples (decimated to at most MESH_MAX_SIDE per side). Vertex (x, h·exag, y). */
-export function buildGeometry(hm: Heights, exag: number): THREE.BufferGeometry {
-  const step = Math.max(1, Math.ceil(Math.max(hm.rows, hm.cols) / MESH_MAX_SIDE))
+/** Mesh grid over the height samples (decimated to at most MESH_MAX_SIDE per side). Vertex (x, h·exag, y).
+ * `holes`: terrain cells (row, column) left out at the tunnel mouths; the mesh is finer when there are any. */
+export function buildGeometry(hm: Heights, exag: number, holes: [number, number][] = []): THREE.BufferGeometry {
+  const step = Math.max(1, Math.ceil(Math.max(hm.rows, hm.cols) / (holes.length ? 1025 : MESH_MAX_SIDE)))
   const cols = Math.floor((hm.cols - 1) / step) + 1
   const rows = Math.floor((hm.rows - 1) / step) + 1
   const pos = new Float32Array(rows * cols * 3)
@@ -40,11 +41,13 @@ export function buildGeometry(hm: Heights, exag: number): THREE.BufferGeometry {
       pos[i + 2] = y
     }
   }
-  const idx = new Uint32Array((rows - 1) * (cols - 1) * 6)
+  const skip = new Set(holes.map(([r, c]) => Math.min(rows - 2, Math.floor(r / step)) * cols + Math.min(cols - 2, Math.floor(c / step))))
+  const idx = new Uint32Array(((rows - 1) * (cols - 1) - skip.size) * 6)
   let k = 0
   for (let r = 0; r < rows - 1; r++) {
     for (let c = 0; c < cols - 1; c++) {
       const a = r * cols + c, b = a + 1, d = a + cols, e = d + 1
+      if (skip.has(a)) continue
       idx[k++] = a; idx[k++] = d; idx[k++] = b
       idx[k++] = b; idx[k++] = d; idx[k++] = e
     }
