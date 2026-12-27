@@ -668,7 +668,8 @@ train a LoRA from a Soul.
 ## Job history
 
 Every job (UI, CLI or MCP) is recorded in `<FORGE_PROJECTS_DIR>/.forge/jobs.db`, with the parameters, logs and error.
-The history survives server restarts; jobs that were running when the server went down become "interrupted".
+The history survives server restarts; jobs that were running when the server went down become "interrupted", and so do
+CLI/MCP jobs whose process is gone (or, without a recorded process, that are more than a day old).
 
 - UI: **Jobs** page, with Failed/Done filters and the actions **Retry** (same parameters),
   **Variation** (new seed) and **Edit and retry** (opens the filled-in form).

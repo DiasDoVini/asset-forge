@@ -5,11 +5,14 @@ Records jobs from the server, CLI and MCP so failures can be looked up and repea
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+
+from . import procs
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -27,9 +30,12 @@ CREATE TABLE IF NOT EXISTS jobs (
     retry_of TEXT
 );
 CREATE INDEX IF NOT EXISTS jobs_created ON jobs(created DESC);
+-- process that runs each unfinished job (a separate table: older versions keep reading and writing `jobs`)
+CREATE TABLE IF NOT EXISTS job_process (id TEXT PRIMARY KEY, pid INTEGER NOT NULL, token TEXT, host TEXT);
 """
 
 MAX_LOG_LINES = 300
+INTERRUPTED = "interrupted (server restarted or process ended)"
 
 
 class JobStore:
@@ -37,6 +43,7 @@ class JobStore:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self.on_dead: Callable[[], None] | None = None   # called when reap() finds jobs whose process died
         with self._conn() as c:
             c.executescript(_SCHEMA)
 
@@ -54,6 +61,11 @@ class JobStore:
                job.get("source", "server"), job.get("retry_of"))
         with self._lock, self._conn() as c:
             c.execute("INSERT OR REPLACE INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
+            if job["status"] in ("queued", "running"):
+                c.execute("INSERT OR REPLACE INTO job_process VALUES (?,?,?,?)",
+                          (job["id"], os.getpid(), procs.own_token(), procs.host()))
+            else:
+                c.execute("DELETE FROM job_process WHERE id=?", (job["id"],))
 
     @staticmethod
     def _row(r: sqlite3.Row) -> dict[str, Any]:
@@ -63,12 +75,14 @@ class JobStore:
         return d
 
     def get(self, job_id: str) -> dict[str, Any] | None:
+        self.reap()
         with self._conn() as c:
             r = c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         return self._row(r) if r else None
 
     def list(self, project: str | None = None, status: str | None = None, pipeline: str | None = None,
              limit: int = 200) -> list[dict[str, Any]]:
+        self.reap()
         where, args = [], []
         if project:
             where.append("project=?"); args.append(project)
@@ -96,13 +110,37 @@ class JobStore:
         with self._lock, self._conn() as c:
             return c.execute("DELETE FROM jobs WHERE " + " AND ".join(where), args).rowcount
 
-    def mark_interrupted(self) -> int:
-        """On server startup: jobs left 'running/queued' become errors."""
+    def reap(self, server_start: bool = False) -> int:
+        """Jobs left 'running/queued' by a process that no longer exists become errors. Records without a known process
+        (older versions, another computer) count as dead after a day, since a live one would have written something; those
+        of an older server only when this server starts (`server_start`), as nothing else writes them."""
+        day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT j.id, j.source, COALESCE(j.started, j.created) AS since, p.pid, p.token, p.host "
+                "FROM jobs j LEFT JOIN job_process p ON p.id = j.id WHERE j.status IN ('queued','running')").fetchall()
+        dead = []
+        for r in rows:
+            if r["pid"] is not None and r["host"] == procs.host():
+                gone = not procs.is_alive(r["pid"], r["token"])
+            elif r["pid"] is None and r["source"] == "server":
+                gone = server_start
+            else:
+                gone = r["since"] < day_ago
+            if gone:
+                dead.append(r["id"])
+        if not dead:
+            return 0
         now = datetime.now(timezone.utc).isoformat()
+        marked = 0
         with self._lock, self._conn() as c:
-            return c.execute(
-                "UPDATE jobs SET status='error', error='interrupted (server restarted or process ended)', "
-                "finished=? WHERE status IN ('queued','running') AND source='server'", (now,)).rowcount
+            for job_id in dead:
+                marked += c.execute("UPDATE jobs SET status='error', error=?, finished=? "
+                                    "WHERE id=? AND status IN ('queued','running')", (INTERRUPTED, now, job_id)).rowcount
+                c.execute("DELETE FROM job_process WHERE id=?", (job_id,))
+        if marked and self.on_dead is not None:
+            self.on_dead()
+        return marked
 
 
 def default_store() -> JobStore:

@@ -18,6 +18,8 @@ from typing import Any
 
 import httpx
 
+from . import procs
+from .comfy_prompts import release
 from .i18n import tr
 
 MODULE = "asset_forge_workflows"     # name of the node folder in custom_nodes (becomes the template's "source")
@@ -38,13 +40,43 @@ def record(url: str, graph: dict[str, Any], *, prompt_id: str | None, meta: dict
     try:
         rid = prompt_id or f"rejected-{int(time.time() * 1000)}"
         data = {"id": rid, "prompt_id": prompt_id, "url": url.rstrip("/"), "created": time.time(), "graph": graph,
-                "meta": meta or {}, "error": error, "pid": os.getpid()}
+                "meta": meta or {}, "error": error, "pid": os.getpid(), "pid_token": procs.own_token(), "host": procs.host()}
         (_dir() / f"{rid}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         files = sorted(_dir().glob("*.json"), key=lambda p: p.stat().st_mtime)
         for old in files[:-KEEP]:
             old.unlink(missing_ok=True)
     except Exception:  # noqa: BLE001
         pass
+
+
+def cancel_orphans() -> int:
+    """Removes from ComfyUI the prompts whose process died without cleaning up (killed CLI, computer shut down...)."""
+    waiting: dict[str, list[tuple[str, int, str | None]]] = {}
+    for f in _dir().glob("*.json"):
+        try:
+            r = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if r.get("prompt_id") and r.get("pid") and r.get("host", procs.host()) == procs.host():
+            waiting.setdefault(r["url"], []).append((r["prompt_id"], r["pid"], r.get("pid_token")))
+    n = 0
+    for url, prompts in waiting.items():
+        try:
+            q = httpx.get(f"{url}/queue", timeout=5).json()
+        except (httpx.HTTPError, ValueError):
+            continue
+        queued = {e[1] for key in ("queue_running", "queue_pending") for e in q.get(key, [])}
+        for prompt_id, pid, token in prompts:
+            if prompt_id in queued and not procs.is_alive(pid, token):
+                release(url, prompt_id)
+                n += 1
+    return n
+
+
+def cancel_orphans_in_background() -> None:
+    import threading
+
+    threading.Thread(target=cancel_orphans, daemon=True, name="comfy-orphans").start()
 
 
 def load(rid: str) -> dict[str, Any]:

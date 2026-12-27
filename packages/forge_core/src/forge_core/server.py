@@ -105,7 +105,11 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
     projects = ProjectRegistry(settings.projects_dir)
     store = JobStore(settings.projects_dir / ".forge" / "jobs.db") if persist_jobs else None
     jobs = JobManager(projects, comfy_url=settings.comfy_url, isolate=isolate_jobs, store=store)
+    from .comfy_workflows import cancel_orphans_in_background
     from .setup_tasks import TaskManager
+
+    if store is not None:
+        store.on_dead = cancel_orphans_in_background
 
     setup_tasks = TaskManager()   # downloads/installs of the Setup screen
     # orphan versions (job that died midway) older than 1h go to .forge/trash/incomplete
@@ -576,6 +580,8 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
     @app.on_event("startup")
     async def _resume_refine() -> None:
         refine_mgr.resume_interrupted()
+        if store is not None:
+            cancel_orphans_in_background()
 
     # ---- UI ------------------------------------------------------------
     if settings.web_dist and settings.web_dist.is_dir():

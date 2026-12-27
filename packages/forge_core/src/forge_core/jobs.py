@@ -65,7 +65,7 @@ class JobManager:
         # store: persistent history (survives restarts); orphan jobs become errors
         self.store = store
         if store is not None:
-            store.mark_interrupted()
+            store.reap(server_start=True)
         self.projects = projects
         self.comfy_url = comfy_url
         self.jobs: dict[str, Job] = {}
