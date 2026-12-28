@@ -260,8 +260,8 @@ def moba(b: Built, rep: Report) -> None:
             tr("{n} artifacts", n=sum(1 for o in doc.objects if o.kind == "artifact")), "warning")
     # every team-A object has a team-B twin at the mirrored spot
     flip_y = doc.meta.get("symmetry", "point") == "point"
-    c = doc.terrain.symmetry_center
-    W, H = (c[0] * 2, c[1] * 2) if c else doc.size
+    c = doc.terrain.canvas
+    W, H = (c[0] * 2 + c[2], c[1] * 2 + c[3]) if c else doc.size
     if len(teams) == 2:
         err = []
         for o in doc.objects:

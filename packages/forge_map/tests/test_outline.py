@@ -161,3 +161,123 @@ def test_simplify_keeps_the_shape():
     few = outline.simplify(ring, 0.002)
     assert len(few) < 400
     assert outline.ring_area(few) == pytest.approx(outline.ring_area(ring), rel=0.02)
+
+
+# ---------------------------------------------------------------- layouts on shapes
+
+@pytest.mark.parametrize("template", ["moba", "dungeon", "vr_arena", "town", "island", "river_valley"])
+@pytest.mark.parametrize("shape", ["circle", "triangle", "country", "wide"])
+def test_layouts_fit_the_shape(template, shape):
+    from forge_map.templates import TEMPLATES, TemplateParams, generate
+
+    o = {"circle": Outline(shape="circle"), "triangle": Outline(shape="triangle"), "wide": None,
+         "country": Outline(shape="custom", rings=[Ring(points=coast(300))])}[shape]
+    size = TEMPLATES[template].default_size * 1.7
+    d = generate(template, TemplateParams(size=size, length=size * 0.6 if shape == "wide" else None, outline=o, body=Body()))
+    assert d.size == (size, size * 0.6 if shape == "wide" else size)
+    assert not outline.left_out(d)
+    rep = validate(build(d, with_scatter=False))
+    assert next(c for c in rep.checks if c.id == "bounds").ok
+    assert rep.ok, [c.message for c in rep.checks if not c.ok and c.level == "error"]
+
+
+def test_a_layout_that_cannot_fit_says_what_would():
+    from forge_map.fit import DoesNotFit
+    from forge_map.templates import TemplateParams, generate
+
+    with pytest.raises(DoesNotFit) as e:
+        generate("moba", TemplateParams(size=160, outline=Outline(shape="ring", hole=0.7)))
+    assert "160" not in str(e.value) and "m" in str(e.value)
+
+
+def test_symmetric_hills_follow_the_layout():
+    from forge_map.templates import TemplateParams, generate
+
+    d = generate("moba", TemplateParams(size=300, outline=Outline(shape="triangle")))
+    x, y, w, h = d.terrain.canvas
+    b = build(d, with_scatter=False)
+    for u, v in ((0.3, 0.4), (0.2, 0.55), (0.6, 0.7)):
+        assert b.height_at(x + u * w, y + v * h) == pytest.approx(b.height_at(x + (1 - u) * w, y + (1 - v) * h), abs=0.4)
+
+
+def test_changing_shape_and_size_of_a_map():
+    from forge_map.fit import reshape
+    from forge_map.templates import TemplateParams, generate
+
+    d = generate("moba", TemplateParams(size=120))
+    before = build(d, with_scatter=False)
+    round_ = reshape(d, Outline(shape="circle"), Body(kind="block", material="bricks"))
+    assert round_.material(round_.body.material).preset == "bricks"
+    assert "objects" in outline.left_out(round_)       # the bases stand in the corners
+    big = reshape(round_, size=(200, 200))
+    assert not outline.left_out(big) and big.objects[0].x == pytest.approx(d.objects[0].x + 40)
+    after = build(big, with_scatter=False)
+    assert after.height_at(100, 100) == pytest.approx(before.height_at(60, 60), abs=0.3)      # the hills came along
+    wide = reshape(d, size=(240, 120), keep="stretch")
+    assert wide.objects[0].x == pytest.approx(d.objects[0].x * 2, abs=0.01)
+    assert reshape(d) == d
+    sea = reshape(d, body=Body(around="water"))
+    assert sea.terrain.water_level is not None
+
+
+# ---------------------------------------------------------------- drawings
+
+def test_silhouette_of_a_picture():
+    from PIL import Image, ImageDraw
+
+    from forge_map.trace import from_image
+
+    im = Image.new("RGBA", (400, 300), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(im)
+    dr.rectangle((40, 60, 239, 259), fill=(200, 40, 40, 255))
+    dr.rectangle((100, 120, 159, 179), fill=(0, 0, 0, 0))
+    dr.rectangle((300, 60, 359, 119), fill=(200, 40, 40, 255))
+    t = from_image(im)
+    assert (t.mode, t.pieces, t.holes) == ("alpha", 2, 0) and t.ratio == pytest.approx(320 / 200, rel=0.02)
+    assert t.points < 60
+    d = flat(t.outline, (320, 200))
+    assert outline.area(d) == pytest.approx(200 * 200 + 60 * 60, rel=0.02)
+    assert from_image(im, holes=True).holes == 1
+    assert from_image(im, min_piece=0.2).pieces == 1
+    white = Image.new("RGB", (400, 300), "white")      # a country drawn as a line on paper
+    ImageDraw.Draw(white).ellipse((50, 50, 350, 250), outline="black", width=4)
+    t = from_image(white)
+    assert (t.mode, t.pieces, t.holes) == ("background", 1, 0) and t.ratio == pytest.approx(1.5, rel=0.02)
+    assert from_image(white, holes=True).holes == 1
+    with pytest.raises(ValueError):
+        from_image(Image.new("RGB", (50, 50), "white"))
+
+
+def test_svg_paths():
+    from forge_map.trace import from_bytes, from_svg, path_rings
+
+    r = path_rings("M10 10h20v20h-20z m5 5 l5,0 0,5z")
+    assert len(r) == 2 and r[0].tolist() == [[10, 10], [30, 10], [30, 30], [10, 30]] and r[1][0].tolist() == [15, 15]
+    circle = path_rings("M0 50A50 50 0 0150 0 50 50 0 01100 50 50 50 0 010 50z")[0]
+    assert np.allclose(np.hypot(*(circle - 50).T), 50, atol=0.01)
+    assert np.ptp(path_rings("M0 0C0 10 10 10 10 0S20-10 20 0T30 0Z")[0][:, 0]) == pytest.approx(30)
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg"><defs><rect width="999" height="999"/></defs><g transform="translate(5 5) scale(2)">'
+           '<path fill-rule="evenodd" d="M0 0H40V20H0ZM10 5H20V15H10Z"/></g></svg>')
+    t = from_svg(svg)
+    assert (t.pieces, t.holes, t.ratio, t.points) == (1, 1, 2.0, 8)
+    assert from_svg(svg, holes=False).holes == 0
+    # neighbours become one country, and the sheet behind them is left out
+    states = '<svg><rect width="100" height="100"/><path d="M10 10H50V60H10Z"/><path d="M50 10H90V60H50Z"/></svg>'
+    t = from_bytes(states.encode())
+    assert t.pieces == 1 and t.ratio == pytest.approx(1.6, rel=0.02)
+    for bad in ("<svg>", "<svg></svg>", '<!DOCTYPE x [<!ENTITY a "b">]><svg/>'):
+        with pytest.raises(ValueError):
+            from_svg(bad)
+    with pytest.raises(ValueError):
+        from_bytes(b"nonsense")
+
+
+def test_geojson_keeps_proportions():
+    from forge_map.trace import from_geometry
+
+    t = from_geometry({"type": "Polygon", "coordinates": [[[0, 55], [20, 55], [20, 65], [0, 65], [0, 55]]]})
+    assert t.ratio == pytest.approx(1.0, rel=0.01)     # at 60° a degree of longitude is half as long
+    assert t.outline.rings[0].points[0][1] == 1        # south is down
+    two = {"type": "MultiPolygon", "coordinates": [[[[170, 0], [179, 0], [179, 9], [170, 9], [170, 0]]],
+                                                   [[[-180, 0], [-175, 0], [-175, 5], [-180, 5], [-180, 0]]]]}
+    assert from_geometry(two).ratio == pytest.approx(15 / 9, rel=0.02)

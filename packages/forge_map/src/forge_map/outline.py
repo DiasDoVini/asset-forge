@@ -227,9 +227,10 @@ def _distance(key: str, size: Point, rows: int, cols: int) -> np.ndarray:
     w, h = size
     dx, dy = w / (cols - 1), h / (rows - 1)
     o = Outline.model_validate_json(key)
+    x, y = np.linspace(0, w, cols), np.linspace(0, h, rows)[:, None]
+    box = np.minimum(np.minimum(x, w - x), np.minimum(y, h - y)).astype(np.float32)
     if o.shape == "rectangle":
-        x, y = np.linspace(0, w, cols), np.linspace(0, h, rows)[:, None]
-        out = np.minimum(np.minimum(x, w - x), np.minimum(y, h - y)).astype(np.float32)
+        out = box
     else:
         rings = lines(MapDoc.model_construct(size=size, outline=o))
         inside = raster(rings, rows, cols, dx, dy)
@@ -244,6 +245,7 @@ def _distance(key: str, size: Point, rows: int, cols: int) -> np.ndarray:
             d = _exact(rings, c * dx, r * dy, cell / 2)
             d[d < cell * 1e-3] = 0                 # on the line: the triangle is not cut into slivers
             out[r, c] = np.where(inside[r, c], d, -d)
+            out = np.minimum(out, box)             # the rectangle ends the ground too
     out.setflags(write=False)
     return out
 

@@ -157,6 +157,7 @@ def _must_fit(d: MapDoc) -> np.ndarray:
     lines = [(path_points(p), p.width / 2) for p in d.paths if p.kind in WAYS and len(p.points) >= 2]
     lines += [([*r.polygon, r.polygon[0]], 0.0) for r in d.regions if r.kind in ("base", "plaza", "objective") and len(r.polygon) >= 3]
     lines += [(t.points, t.width / 2 + 2) for t in d.tunnels]
+    lines += [([*i.polygon, i.polygon[0]], 0.0) for i in d.islands if len(i.polygon) >= 3]
     for pts, r in lines:
         a = np.asarray(pts, np.float64)
         run = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
@@ -194,7 +195,12 @@ def largest_square(d: MapDoc, q: np.ndarray, most: float) -> tuple[float, tuple[
     for _ in range(12):
         s = (lo + hi) / 2
         room = fits(s, centers)
-        i = int(np.argmax(room))
+        # where it fits, the closest to the middle of the map; else where the least is missing
+        away = np.hypot(*(centers - centers[0]).T)
+        i = int(np.argmin(np.where(room >= 0, away, np.inf))) if (room >= 0).any() else int(np.argmax(room))
+        if room[i] >= 0:
+            lo, best = s, centers[i]
+            continue
         # the exact middle lies between the centers tried: look closer around the best one
         near = centers[i] + np.stack(np.meshgrid(*[np.linspace(-1, 1, 9) * step * W / (cols - 1)] * 2), -1).reshape(-1, 2)
         fine = fits(s, near)

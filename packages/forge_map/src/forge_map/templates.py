@@ -19,12 +19,15 @@ import math
 import re
 
 from .doc import Layer, MapDoc, MapObject, MapPath, MaterialRule, Region, RiverSection, ScatterItem, Team, TerrainOp
+from .fit import lay_out, reshape
 from .geometry import catmull_rom, point_along
-from .template_base import Template, TemplateParams, _base_doc, _ellipse, _rule, level_pads
+from .template_base import Template, TemplateParams, _base_doc, _ellipse, _rule, inland, level_pads
 from .template_battle_royale import OPTIONS as BR_OPTIONS, battle_royale
 from . import template_games as games, template_open_world as world, template_vr as vr
 from .template_moba_vr import OPTIONS as VR_OPTIONS, moba_vr
+from .outline import Outline, ring_area, simplify
 from .themes import Theme, theme as get_theme
+from .trace import contours
 
 
 # ---------------------------------------------------------------- simple templates
@@ -39,6 +42,10 @@ def island(p: TemplateParams, th: Theme) -> MapDoc:
                   relief=0.5, feature_size=S / 3, height_scale=max(10, S / 8), water_level=0.16)
     d.materials[2].rule = MaterialRule(height_max=0.24, coverage=1.0, noise=0.25)
     ring = _ellipse(S / 2, S / 2, S * 0.24, S * 0.2, 10, 10, 0.12, p.seed)
+    if p.outline is not None:                       # around the island, at the same distance from the coast
+        edge, _ = inland(d, 128)
+        far = max(contours(edge, float(edge.max()) * 0.45), key=ring_area)
+        ring = [(round(float(x + 0.5) * S / 128, 1), round(float(y + 0.5) * S / 128, 1)) for x, y in simplify(far, 2)]
     d.paths.append(MapPath(id="path-ring", name="Ring road", kind="road", points=ring, closed=True, width=5,
                            material="road"))
     d.scatter += [
@@ -335,42 +342,42 @@ def moba(p: TemplateParams, th: Theme) -> MapDoc:
 
 
 TEMPLATES: dict[str, Template] = {t.id: t for t in [
-    Template("blank", "Blank", "Flat ground in the theme's materials, ready to paint.", blank),
-    Template("island", "Island", "Island with beach, forest and a ring road.", island, 160),
-    Template("highlands", "Highlands", "Mountains, rock slopes, snowy peaks and a winding pass road.", highlands, 192),
-    Template("river_valley", "River valley", "Valley with a river, a road, a village and forests.", river_valley, 160),
-    Template("town", "Town", "A plaza, a street grid and buildings.", town, 128),
-    Template("arena", "Arena", "Round arena with walls, cover and four spawn points.", arena, 96),
+    Template("blank", "Blank", "Flat ground in the theme's materials, ready to paint.", blank, min_size=16, outline=True),
+    Template("island", "Island", "Island with beach, forest and a ring road.", island, 160, outline=True),
+    Template("highlands", "Highlands", "Mountains, rock slopes, snowy peaks and a winding pass road.", highlands, 192, min_size=48),
+    Template("river_valley", "River valley", "Valley with a river, a road, a village and forests.", river_valley, 160, min_size=64),
+    Template("town", "Town", "A plaza, a street grid and buildings.", town, 128, min_size=64),
+    Template("arena", "Arena", "Round arena with walls, cover and four spawn points.", arena, 96, min_size=40),
     Template("moba", "MOBA (three lanes)", "Two bases with cores, towers and inhibitors, three lanes, a river with "
-             "neutral objectives, four jungle quadrants with camps, artifacts and brush. Point-symmetric.", moba, 160, lanes=(3, 2, 1)),
+             "neutral objectives, four jungle quadrants with camps, artifacts and brush. Point-symmetric.", moba, 160, lanes=(3, 2, 1), min_size=90),
     Template("moba_vr", "MOBA for VR (vertical)", "Two lanes at very different heights, a ridge and a canyon, with a "
              "center to fight over instead of a middle lane. Floating islands, bridges, jump pads and tunnels link the "
              "levels; slopes and widths are kept comfortable for a headset. Mirrored left and right.", moba_vr, 200,
-             lanes=(2, 3), options=VR_OPTIONS),
+             lanes=(2, 3), options=VR_OPTIONS, min_size=140),
     Template("battle_royale", "Battle royale", "A big island with named places to land on, roads between them, "
              "loot, vehicles, forests, a mountain with a tunnel, floating islands and the circles of the shrinking safe "
-             "zone.", battle_royale, 768, options=BR_OPTIONS),
+             "zone.", battle_royale, 768, options=BR_OPTIONS, min_size=256, outline=True),
     Template("shooter", "Tactical shooter", "Attack against defense on two or three sites: main routes, a middle to "
              "fight over, connectors and cover, cut into solid ground. Defenders get to every site first.", games.shooter, 128,
-             options=games.SHOOTER),
+             options=games.SHOOTER, min_size=80),
     Template("capture", "Capture the flag / domination", "Two bases, three ways between them and a hill or a river in the "
-             "middle, the same for both teams. Flags to steal or three points to hold.", games.capture, 144, options=games.CAPTURE),
+             "middle, the same for both teams. Flags to steal or three points to hold.", games.capture, 144, options=games.CAPTURE, min_size=90),
     Template("racing", "Racing track", "A closed track with a start grid, checkpoints in order, barriers and stands, on "
-             "flat, rolling or mountain ground.", games.racing, 384, options=games.RACING),
+             "flat, rolling or mountain ground.", games.racing, 384, options=games.RACING, min_size=200),
     Template("tower_defense", "Tower defense", "Winding enemy paths to the core, with places to build towers along both "
-             "sides.", games.tower_defense, 96, options=games.TOWER_DEFENSE),
+             "sides.", games.tower_defense, 96, options=games.TOWER_DEFENSE, min_size=60),
     Template("dungeon", "Dungeon", "Rooms and corridors cut into rock: entrance, monsters, treasure at the dead ends and a "
-             "boss room farthest away.", games.dungeon, 96, options=games.DUNGEON),
+             "boss room farthest away.", games.dungeon, 96, options=games.DUNGEON, min_size=56, outline=True),
     Template("open_world", "Open world", "A mountain with a cave, a river with waterfalls that gets wider on its way, forests, "
-             "ore and places to explore, for survival or extraction games.", world.open_world, 512, options=world.OPTIONS),
+             "ore and places to explore, for survival or extraction games.", world.open_world, 512, options=world.OPTIONS, min_size=256, outline=True),
     Template("vr_arena", "Arena shooter for VR", "A small round arena with chest-high cover, weapons, a platform or a pit in "
-             "the center and teleport anchors.", vr.vr_arena, 48, options=vr.ARENA),
+             "the center and teleport anchors.", vr.vr_arena, 48, options=vr.ARENA, min_size=40),
     Template("vr_waves", "Wave shooter for VR", "The player holds a platform and hardly moves; enemies come along the ways "
-             "from the front or from all around.", vr.vr_waves, 72, options=vr.WAVES),
+             "from the front or from all around.", vr.vr_waves, 72, options=vr.WAVES, min_size=48),
     Template("vr_climb", "Climbing for VR", "A mountain in steps: climbing walls, ledges with checkpoints, a summit and "
-             "lookout islands.", vr.vr_climb, 128, options=vr.CLIMB),
+             "lookout islands.", vr.vr_climb, 128, options=vr.CLIMB, min_size=90),
     Template("vr_hub", "Social hub for VR", "A plaza to meet in, with a stage, a shop, a shooting range, a pond and portals "
-             "to the games.", vr.vr_hub, 72, options=vr.HUB),
+             "to the games.", vr.vr_hub, 72, options=vr.HUB, min_size=52),
 ]}
 
 
@@ -380,8 +387,15 @@ def generate(template: str, params: TemplateParams | None = None) -> MapDoc:
         raise KeyError(f"unknown map template: {template}. Available: {sorted(TEMPLATES)}")
     p = params or TemplateParams()
     th = get_theme(p.theme)
-    doc = t.build(p, th)
+    size = (p.size, p.length or p.size)
+    if p.outline is None and size[0] == size[1]:
+        doc = t.build(p, th)
+    else:
+        doc = lay_out(t, p, th, size, p.outline or Outline())
+        if not t.outline:
+            doc.outline = p.outline
     doc.name = template
     doc.terrain.noise = "gradient"
     level_pads(doc)
-    return MapDoc.model_validate(doc.model_dump())     # adds the layers of islands and tunnels
+    # the validation adds the layers of islands and tunnels
+    return reshape(MapDoc.model_validate(doc.model_dump()), body=p.body)
