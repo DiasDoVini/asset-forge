@@ -173,5 +173,7 @@ def test_level_matches_the_map(tmp_path, template, size):
         "package": str(root), "name": data["name"],
         "heights": [[x * ls["scale_x"], y * ls["scale_y"], heights[y, x]] for x in grid for y in grid if closed[y, x]],
         "open": [[(x0 + x1) / 2 * ls["scale_x"], (y0 + y1) / 2 * ls["scale_y"]] for x0, y0, x1, y1 in ls["hole_rects"] if x1 > x0 and y1 > y0]}))
-    unreal_run.run_script(Path(__file__).with_name("unreal_check.py"), project / "Check.uproject", installed(), env={"ASSET_FORGE_CHECK": str(job)})
-    assert json.loads(job.read_text())["failures"] == []
+    log = unreal_run.run_script(Path(__file__).with_name("unreal_check.py"), project / "Check.uproject", installed(), env={"ASSET_FORGE_CHECK": str(job)})
+    answer = json.loads(job.read_text())
+    assert "failures" in answer, "the engine closed early: " + log[-3000:]
+    assert answer["failures"] == []
