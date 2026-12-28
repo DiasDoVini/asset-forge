@@ -1,6 +1,6 @@
 // Setup and preparation: everything Asset Forge needs (tools, accounts, ComfyUI, models per feature, LLMs),
 // with the state of each item, background download/installation and a "set up the essentials" action.
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, ExternalLink, FolderOpen, KeyRound, PackageCheck, RefreshCw, Sparkles } from 'lucide-react'
@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { fmtBytes, TaskProgress, useSetupTasks } from '../components/SetupTasks'
 import { useConfirm } from '../components/ConfirmDialog'
 import { PageBody, PageHeader } from '../components/PageHeader'
-import { ErrorState, LoadingState } from '../components/PageState'
+import { ErrorState } from '../components/PageState'
 import { tr } from '@/core/i18n'
 
 const STATE: Record<SetupItem['state'], { label: string; tone: string; icon: ReactNode }> = {
@@ -23,13 +23,30 @@ const STATE: Record<SetupItem['state'], { label: string; tone: string; icon: Rea
   manual: { label: '—', tone: 'text-muted-foreground', icon: <CircleDashed className="size-4 text-muted-foreground" /> },
 }
 
+// Checking takes several seconds: the last answer stays on screen meanwhile.
+const LAST = 'forge.setup-last'
+function lastSetup(): SetupOverview | undefined {
+  try {
+    const d = JSON.parse(localStorage.getItem(LAST) ?? 'null') as SetupOverview | null
+    return d?.items && d.groups ? { ...d, items: d.items.map((i) => ({ ...i, task: null })) } : undefined
+  } catch {
+    return undefined
+  }
+}
+function saveLast(d: SetupOverview) {
+  try {
+    localStorage.setItem(LAST, JSON.stringify(d))
+  } catch { /* no space or private mode: only the shortcut is lost */ }
+}
+
 export default function SetupPage() {
   const { confirm: ask } = useConfirm()
   const qc = useQueryClient()
   const tasks = useSetupTasks()
   const running = (tasks.data ?? []).some((t) => t.status === 'running' || t.status === 'queued')
-  const setup = useQuery({ queryKey: ['setup'], queryFn: api.setup, refetchInterval: running ? 3_000 : 30_000 })
+  const setup = useQuery({ queryKey: ['setup'], queryFn: api.setup, refetchInterval: running ? 3_000 : 30_000, placeholderData: lastSetup })
   const d = setup.data
+  useEffect(() => { if (d && !setup.isPlaceholderData) saveLast(d) }, [d, setup.isPlaceholderData])
 
   const install = async (it: SetupItem) => {
     const blocked = it.depends.map((id) => d?.items.find((x) => x.id === id)).filter((x) => x && x.state !== 'ok' && x.id !== 'huggingface')
@@ -67,7 +84,7 @@ export default function SetupPage() {
   return (
     <PageBody>
         <PageHeader
-          title={tr('Setup and downloads')}
+          title={tr('Models & setup')}
           description={tr('Everything Asset Forge uses to work, showing what is already ready on this machine.')}
           actions={
             <Button variant="ghost" size="sm" onClick={() => { qc.invalidateQueries({ queryKey: ['setup'] }); qc.invalidateQueries({ queryKey: ['setup-tasks'] }) }}>
@@ -76,10 +93,17 @@ export default function SetupPage() {
           }
         />
         {setup.isError && <ErrorState error={setup.error} retry={() => setup.refetch()} />}
-        {!d && !setup.isError && <LoadingState label={tr('Checking what is installed…')} />}
+        {!d && !setup.isError && (
+          <div role="status">
+            <p className="mb-4 text-sm text-muted-foreground">{tr('Checking what is installed…')}</p>
+            <div className="mb-6 h-20 animate-pulse rounded-2xl bg-foreground/5" />
+            <div className="divide-y overflow-hidden rounded-2xl border">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="flex h-16 items-center gap-3 px-4"><div className="size-4 rounded-full bg-foreground/8" /><div className="h-3 w-1/3 animate-pulse rounded bg-foreground/8" /></div>)}</div>
+          </div>
+        )}
+        {setup.isPlaceholderData && <p role="status" className="mb-3 flex items-center gap-2 text-sm text-muted-foreground"><RefreshCw className="size-3.5 animate-spin" />{tr('Showing the last check; checking again…')}</p>}
         {d && (
           <>
-            <div className="mb-5 grid gap-3 rounded-lg border bg-card p-4 md:grid-cols-[1fr_auto]">
+            <div className="mb-5 grid gap-3 rounded-2xl border bg-card/60 p-4 md:grid-cols-[1fr_auto]">
               <div className="space-y-1 text-sm">
                 <div className="flex items-center gap-2">
                   {reqMissing.length ? <AlertTriangle className="size-4 text-amber-500" /> : <PackageCheck className="size-4 text-emerald-500" />}
@@ -116,8 +140,8 @@ export default function SetupPage() {
             {d.groups.map((g) => (
               <section key={g.id} className="mb-6">
                 <h2 className="text-base font-medium">{g.title}</h2>
-                <p className="mb-2 text-xs text-muted-foreground">{g.description}{g.id === 'llm' && <>{' '}{tr('· choose the active model in')}{' '}<Link className="underline" to="/options?tab=models">{tr('Options > Models')}</Link></>}</p>
-                <div className="divide-y rounded-lg border bg-card">
+                <p className="mb-2 text-xs text-muted-foreground">{g.description}{g.id === 'llm' && <>{' '}{tr('· choose the active model in')}{' '}<Link className="underline" to="/options?tab=models">{tr('Settings > Models')}</Link></>}</p>
+                <div className="divide-y rounded-2xl border bg-card/60">
                   {d.items.filter((i) => i.group === g.id).map((it) => <ItemRow key={it.id} it={it} d={d} onInstall={install} tasks={tasks.data} />)}
                 </div>
               </section>

@@ -53,7 +53,7 @@ export function ModelPicker({ info, value, onChange, allowAuto = false, size = '
       )}
       {unavailable && (
         <span className="text-xs text-amber-300">
-          {provider === 'claude' ? tr('no Claude credential (Options › AI assistant)') : tr('Ollama is down')}
+          {provider === 'claude' ? tr('no Claude credential (Settings › AI assistant)') : tr('Ollama is down')}
         </span>
       )}
     </div>

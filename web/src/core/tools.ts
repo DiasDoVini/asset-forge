@@ -54,6 +54,10 @@ const IDS: Record<Exclude<Purpose, 'make'>, string[]> = {
   advanced: ['map.build', 'map.generate', '3d.from_raw', '3d.apply_texture', '2d.anim_frame', 'pixel.map'],
 }
 
+/** Tools that have their own page and make no sense as a form. */
+const OWN_PAGE = ['library.add', 'library.import_pack']
+export const listed = (p: PipelineInfo) => !OWN_PAGE.includes(p.id)
+
 const goalOf = (id: string) => GOALS.find((g) => g.methods.some((m) => m.pipeline === id))
 
 export function purposeOf(p: PipelineInfo): Purpose {
@@ -84,9 +88,10 @@ const PINNED: Record<string, string[]> = {
 const CROSSINGS: Record<string, string[]> = { '2d': ['3d.image_to_3d', '3d.character', '3d.cloud_image_to_3d', 'video.animate', 'pixel.fit'] }
 
 /** What can be done with an asset: the usual tools first, the rest by purpose. */
-export function transformsFor(asset: Pick<AssetVersion, 'modality'>, all: PipelineInfo[]): { title: string; tools: PipelineInfo[] }[] {
+export function transformsFor(asset: Pick<AssetVersion, 'modality' | 'kind'>, all: PipelineInfo[]): { title: string; tools: PipelineInfo[] }[] {
   const mod = asset.modality
-  const usable = all.filter((p) => p.accepts_input && purposeOf(p) !== 'advanced' && (p.modality === mod || CROSSINGS[mod]?.includes(p.id)))
+  if (asset.kind === 'hdri') return []   // a sky is only looked at and exported
+  const usable = all.filter((p) => p.accepts_input && listed(p) && purposeOf(p) !== 'advanced' && (p.modality === mod || (p.modality === 'library' && asset.kind === 'mesh') || CROSSINGS[mod]?.includes(p.id)))
   const pinned = (PINNED[mod] ?? []).flatMap((id) => usable.filter((p) => p.id === id))
   const rest = usable.filter((p) => !pinned.includes(p))
   return [

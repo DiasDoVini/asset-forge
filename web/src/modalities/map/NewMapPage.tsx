@@ -147,15 +147,26 @@ function NewMapInner({ project }: { project: Project }) {
   )
 
   return (
-    <div className="flex h-[calc(100dvh-3rem)] min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       {form}
-      {tpl && !doc && <p className="px-4 py-3 text-sm text-muted-foreground">{tpl.description}</p>}
       {doc ? (
         <div className="min-h-0 flex-1">
           <MapEditor key={gen} project={project} initial={doc} onSave={create} saving={pending !== null} saveLabel={tr('Create map')} />
         </div>
       ) : (
-        <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{tr('Choose a layout and a theme, then Generate. Everything stays editable.')}</div>
+        <div className="min-h-0 flex-1 overflow-auto p-4 md:p-6">
+          <h2 className="text-[15px] font-semibold">{tr('Choose a layout')}</h2>
+          <p className="mb-4 text-sm text-muted-foreground">{tr('Choose a layout and a theme, then Generate. Everything stays editable.')}</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+            {(catalog.data?.templates ?? []).map((t) => (
+              <button key={t.id} aria-pressed={t.id === template} onClick={() => setTemplate(t.id)}
+                className={`rounded-2xl border p-4 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${t.id === template ? 'border-primary bg-primary/10' : 'bg-card/60 hover:border-primary/40 hover:bg-card'}`}>
+                <span className="flex items-baseline justify-between gap-2 font-medium">{t.title}<span className="shrink-0 text-xs font-normal text-muted-foreground">{t.default_size} m</span></span>
+                <span className="mt-1 line-clamp-3 block text-sm text-muted-foreground">{t.description}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   )

@@ -3,10 +3,11 @@ import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Activity, Bot, Check, ChevronsUpDown, FolderOpen, Home, Images, Loader2, Menu as MenuIcon, PackageCheck, Palette, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sparkles, WandSparkles,
+  Activity, Bot, Check, ChevronsUpDown, FolderOpen, Home, Images, Library, Loader2, Menu as MenuIcon, PackageCheck, Palette, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sparkles, WandSparkles,
 } from 'lucide-react'
 import { api, type Project } from '../api'
 import { pipelineTitle } from '../i18n/pipelines'
+import { allRoutes } from '../registry'
 import { byRecent, isKit, rememberProject } from '../recents'
 import { CreateProjectDialog } from './CreateProjectDialog'
 import { Button } from '@/components/ui/button'
@@ -21,8 +22,12 @@ type Entry = { to: string; title: string; icon: ComponentType<{ className?: stri
 
 /** Things that are shared by every project. A new page of this kind only needs a line here. */
 const EXPLORE: Entry[] = [
+  { to: '/library', title: tr('Library'), icon: Library },
   { to: '/souls', title: tr('Creator Souls'), icon: Sparkles },
 ]
+
+/** The library comes as a modality: its entry only shows up when that page exists. */
+const available = (e: Entry) => e.to !== '/library' || allRoutes().some((r) => r.path === '/library')
 
 const projectEntries = (slug: string): Entry[] => {
   const at = (...tabs: string[]) => (path: string) => tabs.some((t) => path === `/p/${slug}/${t}` || path.startsWith(`/p/${slug}/${t}/`))
@@ -108,7 +113,7 @@ function NavBody({ rail }: { rail: boolean }) {
         ) : (
           <Group rail={rail}><Item to="/" title={tr('Home')} icon={Home} match={(p) => p === '/'} rail={rail} /></Group>
         )}
-        <Group title={tr('Explore')} rail={rail}>{EXPLORE.map((e) => <Item key={e.to} {...e} rail={rail} />)}</Group>
+        <Group title={tr('Explore')} rail={rail}>{EXPLORE.filter(available).map((e) => <Item key={e.to} {...e} rail={rail} />)}</Group>
       </nav>
       <div className="border-t px-2 py-2">
         <Group title={tr('System')} rail={rail}>

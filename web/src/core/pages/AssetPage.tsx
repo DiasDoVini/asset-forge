@@ -2,9 +2,12 @@ import { useState } from 'react'
 import { useNsfwBlur } from '../components/Nsfw'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Download, PackageOpen, Play, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Copy, Download, MoreHorizontal, PackageOpen, Trash2, WandSparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, previewFile, primaryFile, type AssetFile, type AssetVersion, type Project } from '../api'
+import { modLabel, modVars } from '../modality'
+import { transformsFor } from '../tools'
+import { Disclosure } from '../SchemaForm'
 import { findViewer, panelsFor } from '../registry'
 import { checker } from '../components/ImageViewer'
 import { ExportDialog } from '../components/ExportDialog'
@@ -12,12 +15,11 @@ import { useOrganize } from '../components/FolderTree'
 import { CategorySelect, FolderSelect } from '../components/Organize'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { ErrorState, LoadingState } from '../components/PageState'
 import { pipelineTitle } from '../i18n/pipelines'
@@ -53,46 +55,50 @@ export default function AssetPage() {
   const file = current.files.find((f) => f.path === fileIdx) ?? primaryFile(current)!
   const tabPanels = panelsFor(current, 'tab')
   const inspectorPanels = panelsFor(current, 'inspector')
-  const actions = (modalities.data ?? [])
-    .flatMap((m) => m.pipelines)
-    .filter((p) => p.accepts_input && (p.modality === current.modality || (p.modality === '3d' && current.modality === '2d')))
+  const transforms = transformsFor(current, (modalities.data ?? []).flatMap((m) => m.pipelines))
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-3 border-b px-4 py-2.5">
-        <Button size="icon-sm" variant="ghost" aria-label={tr('Back to project')} title={tr('Back to project')} render={<Link to={`/p/${slug}`} />}><ArrowLeft /></Button>
+      <header className="glass flex flex-wrap items-center gap-3 border-b px-4 py-2.5">
+        <Button size="icon-sm" variant="ghost" aria-label={tr('Back to project')} title={tr('Back to project')} nativeButton={false} render={<Link to={`/p/${slug}`} />}><ArrowLeft /></Button>
         <div className="min-w-0">
-          <h1 className="truncate font-semibold">{current.name || current.slug}</h1>
+          <h1 className="flex items-center gap-2 text-[15px] font-semibold">
+            <span className="truncate">{current.name || current.slug}</span>
+            <span style={modVars(current.modality)} className="mod-tint shrink-0 rounded-md px-1.5 py-px text-xs font-medium" title={current.kind}>{modLabel(current.modality)}</span>
+            <span className="shrink-0 text-xs font-normal text-muted-foreground">v{current.version}</span>
+          </h1>
           <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
             <Link className="truncate hover:text-foreground hover:underline" to={`/p/${slug}`}>{project.data.name}</Link>
-            <span aria-hidden>›</span>
-            {current.folder ? (
-              <Link className="hover:text-foreground hover:underline" to={`/p/${slug}/assets?f=${encodeURIComponent(current.folder)}`}>/{current.folder}</Link>
-            ) : <span>/</span>}
-            <span>· {current.ref} · {current.modality}/{current.kind}</span>
+            {current.folder && <><span aria-hidden>›</span><Link className="truncate hover:text-foreground hover:underline" to={`/p/${slug}/assets?f=${encodeURIComponent(current.folder)}`}>{current.folder}</Link></>}
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          {transforms.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button><WandSparkles />{' '}{tr('Transform')}<ChevronDown /></Button>} />
+              <DropdownMenuContent align="end" className="max-h-[70vh] w-64">
+                {transforms.map((g) => (
+                  <DropdownMenuGroup key={g.title}>
+                    <DropdownMenuLabel>{g.title}</DropdownMenuLabel>
+                    {g.tools.map((p) => (
+                      <DropdownMenuItem key={p.id} style={modVars(p.modality)} title={p.description} onClick={() => nav(`/p/${slug}/generate?pipeline=${p.id}&input=${current.ref}`)}>
+                        <span className="mx-1 size-2 shrink-0 rounded-full bg-mod" />{pipelineTitle(p)}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          <ExportDialog asset={current} project={project.data} trigger={<Button variant="outline"><PackageOpen />{' '}{tr('Export')}</Button>} />
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button size="sm"><Play />{' '}{tr('Use as input')}</Button>} />
+            <DropdownMenuTrigger render={<Button size="icon" variant="ghost" aria-label={tr('More actions')} title={tr('More actions')}><MoreHorizontal /></Button>} />
             <DropdownMenuContent align="end" className="w-56">
-              {actions.map((p) => (
-                <DropdownMenuItem key={p.id} onClick={() => nav(`/p/${slug}/generate?pipeline=${p.id}&input=${current.ref}`)}>
-                  {pipelineTitle(p)}
-                  <span className="ml-auto text-xs text-muted-foreground">{p.modality}</span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <ExportDialog asset={current} project={project.data} trigger={<Button size="sm" variant="outline"><PackageOpen />{' '}{tr('Export')}</Button>} />
-          <Button size="icon-sm" variant="ghost" aria-label={tr('Download {path}', { path: file.path })} title={tr('Download {path}', { path: file.path })} render={<a href={file.url} download={`${current.slug}_v${current.version}_${file.path.split('/').pop()}`} />}>
-            <Download />
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={tr('Delete')} title={tr('Delete version or asset')}><Trash2 /></Button>} />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => del.mutate(current.version)}>{tr('Delete version v{version}', { version: current.version })}</DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onClick={() => del.mutate(undefined)}>{tr('Delete entire asset')}</DropdownMenuItem>
+              <DropdownMenuItem render={<a href={file.url} download={`${current.slug}_v${current.version}_${file.path.split('/').pop()}`} />}><Download />{tr('Download the open file')}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => navigator.clipboard.writeText(current.ref).then(() => toast.success(tr('Copied')))}><Copy />{tr('Copy the reference')}</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => del.mutate(current.version)}><Trash2 />{tr('Delete version v{version}', { version: current.version })}</DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onClick={() => del.mutate(undefined)}><Trash2 />{tr('Delete entire asset')}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -128,16 +134,15 @@ export default function AssetPage() {
           <VersionStrip versions={list} current={current} slug={slug} />
         </div>
 
-        <aside className="min-h-0 space-y-4 border-t p-4 text-sm lg:overflow-auto lg:border-t-0 lg:border-l">
-          <Files files={current.files} active={file.path} onPick={setFileIdx} />
-          <Separator />
+        <aside className="min-h-0 space-y-3 border-t p-3 text-sm lg:overflow-auto lg:border-t-0 lg:border-l">
           <Meta key={current.ref} asset={current} project={project.data} />
           {inspectorPanels.map((p) => (
-            <section key={p.id} className="border-t pt-4">
-              <h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">{p.title}</h3>
-              <p.component asset={current} project={project.data} />
-            </section>
+            <Disclosure key={p.id} title={p.title} defaultOpen><p.component asset={current} project={project.data} /></Disclosure>
           ))}
+          <Generation asset={current} project={project.data} />
+          <Disclosure title={tr('Files')} hint={String(current.files.length)} defaultOpen={current.files.length > 1 && current.files.length <= 4}>
+            <Files files={current.files} active={file.path} onPick={setFileIdx} />
+          </Disclosure>
         </aside>
       </div>
     </div>
@@ -185,8 +190,6 @@ function VersionStrip({ versions, current, slug }: { versions: AssetVersion[]; c
 
 function Files({ files, active, onPick }: { files: AssetFile[]; active: string; onPick: (p: string) => void }) {
   return (
-    <section>
-      <h3 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">{tr('Files')}</h3>
       <div className="space-y-1">
         {files.map((f) => (
           <button key={f.path} onClick={() => onPick(f.path)} className={cn('flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-muted', f.path === active && 'bg-muted')}>
@@ -195,7 +198,6 @@ function Files({ files, active, onPick }: { files: AssetFile[]; active: string; 
           </button>
         ))}
       </div>
-    </section>
   )
 }
 
@@ -214,13 +216,10 @@ function Meta({ asset, project }: { asset: AssetVersion; project: Project }) {
     },
     onError: (e) => toast.error(String(e instanceof Error ? e.message : e)),
   })
-  const extra = asset.extra ?? {}
   const organize = useOrganize(project.slug)
-  const h3 = 'text-xs font-medium tracking-wide text-muted-foreground uppercase'
   return (
     <>
-      <section className="space-y-2">
-        <h3 className={h3}>{tr('Organization')}</h3>
+      <Disclosure title={tr('Organization')} defaultOpen>
         <div className="grid grid-cols-[70px_1fr] items-center gap-2 text-xs">
           <span className="text-muted-foreground">{tr('Folder')}</span>
           <FolderSelect project={project} value={asset.folder ?? ''} className="h-7 w-full"
@@ -229,8 +228,8 @@ function Meta({ asset, project }: { asset: AssetVersion; project: Project }) {
           <CategorySelect project={project} value={asset.category ?? null} className="h-7 w-full"
             onChange={(v) => v !== undefined && organize([asset.slug], v === null ? { clear_category: true } : { category: v })} />
         </div>
-      </section>
-      <Separator />
+      </Disclosure>
+      <Disclosure title={tr('Details')} hint={dirty ? tr('not saved') : [asset.name, ...asset.tags].filter(Boolean).join(', ')}>
       <form
         className="space-y-2"
         onSubmit={(e) => {
@@ -238,7 +237,6 @@ function Meta({ asset, project }: { asset: AssetVersion; project: Project }) {
           if (dirty) save.mutate()
         }}
       >
-        <h3 className={h3}>{tr('Details')}</h3>
         <div className="grid gap-1">
           <Label htmlFor="asset-name" className="text-xs">{tr('Name')}</Label>
           <Input id="asset-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={asset.slug} />
@@ -261,11 +259,19 @@ function Meta({ asset, project }: { asset: AssetVersion; project: Project }) {
           {!dirty && <span className="text-xs text-muted-foreground">{tr('no changes')}</span>}
         </div>
       </form>
-      <Separator />
-      <details open className="group space-y-2 text-xs">
-        <summary className={cn(h3, 'cursor-pointer list-none select-none')}>{tr('Generation')}{' '}<span className="normal-case">▾</span></summary>
+      </Disclosure>
+    </>
+  )
+}
+
+/** Where this version came from; the full prompt and the parameters stay folded. */
+function Generation({ asset, project }: { asset: AssetVersion; project: Project }) {
+  const extra = asset.extra ?? {}
+  return (
+    <Disclosure title={tr('How it was made')} hint={asset.pipeline ? pipelineTitle(asset.pipeline) : undefined}>
+      <div className="space-y-2 text-xs">
         <dl className="grid grid-cols-[80px_1fr] gap-x-2 gap-y-1">
-          <dt className="text-muted-foreground">{tr('Pipeline')}</dt><dd title={asset.pipeline ?? ''}>{asset.pipeline ? pipelineTitle(asset.pipeline) : '—'}</dd>
+          <dt className="text-muted-foreground">{tr('Tool')}</dt><dd title={asset.pipeline ?? ''}>{asset.pipeline ? pipelineTitle(asset.pipeline) : '—'}</dd>
           {asset.seed != null && (<><dt className="text-muted-foreground">{tr('Seed')}</dt><dd className="tabular-nums">{asset.seed}</dd></>)}
           {asset.parent && (
             <>
@@ -283,7 +289,7 @@ function Meta({ asset, project }: { asset: AssetVersion; project: Project }) {
           <summary className="cursor-pointer text-muted-foreground">{tr('parameters')}</summary>
           <pre className="mt-1 overflow-auto rounded bg-muted/50 p-2 text-xs">{JSON.stringify({ ...asset.params, ...extra }, null, 2)}</pre>
         </details>
-      </details>
-    </>
+      </div>
+    </Disclosure>
   )
 }

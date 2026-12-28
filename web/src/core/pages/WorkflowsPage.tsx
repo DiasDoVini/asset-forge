@@ -11,7 +11,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { PageBody, PageHeader } from '../components/PageHeader'
+import { ActivityHeader } from '../components/ActivityHeader'
+import { PageBody } from '../components/PageHeader'
 import { EmptyState, ErrorState, LoadingState } from '../components/PageState'
 import { language, tr } from '@/core/i18n'
 
@@ -52,8 +53,8 @@ export default function WorkflowsPage() {
 
   return (
     <PageBody>
-        <PageHeader
-          title={tr('Workflows in ComfyUI')}
+        <ActivityHeader
+          current="workflows"
           description={tr('Every graph Asset Forge sent (through the interface, MCP or the CLI), with the live state on each instance.')}
           actions={active > 0 ? <Badge>{tr('{active} active', { active })}</Badge> : undefined}
         />
@@ -89,7 +90,7 @@ function InstallNode({ missing }: { missing: string[] }) {
         onClick={async () => {
           try {
             const r = await api.workflowInstallNode()
-            toast.success(r.installed.length ? tr('Installed in {installed}: restart those instances in Options > ComfyUI', { installed: r.installed.join(', ') }) : tr('Already installed'))
+            toast.success(r.installed.length ? tr('Installed in {installed}: restart those instances in Settings > Generators', { installed: r.installed.join(', ') }) : tr('Already installed'))
           } catch (e) {
             toast.error(String(e instanceof Error ? e.message : e))
           }

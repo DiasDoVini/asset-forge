@@ -6,7 +6,7 @@ import { ArrowRight, ChevronDown, Cpu, Search, Wand2, Zap } from 'lucide-react'
 import { api, type PipelineInfo, type Project } from '../api'
 import { pipelineTitle } from '../i18n/pipelines'
 import { modLabel, modVars } from '../modality'
-import { GOALS, PURPOSES, purposeOf, type Goal, type Method } from '../tools'
+import { GOALS, listed, PURPOSES, purposeOf, type Goal, type Method } from '../tools'
 import { PageBar } from './PageHeader'
 import { ErrorState } from './PageState'
 import { NewSpriteButton } from '@/modalities/2d/sprite/NewSprite'
@@ -16,7 +16,7 @@ import { tr } from '@/core/i18n'
 
 export function CreateHub({ project }: { project: Project }) {
   const modalities = useQuery({ queryKey: ['modalities'], queryFn: api.modalities })
-  const tools = useMemo(() => (modalities.data ?? []).flatMap((m) => m.pipelines), [modalities.data])
+  const tools = useMemo(() => (modalities.data ?? []).flatMap((m) => m.pipelines).filter(listed), [modalities.data])
   const has = (m: Method) => !m.pipeline || !modalities.data || tools.some((t) => t.id === m.pipeline)
   if (modalities.isError) return <ErrorState error={modalities.error} retry={() => modalities.refetch()} />
   const goals = GOALS.map((g) => ({ ...g, methods: g.methods.filter(has) })).filter((g) => g.methods.length)
