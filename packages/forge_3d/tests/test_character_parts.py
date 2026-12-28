@@ -375,3 +375,26 @@ def test_diffused_weights_agree_across_texture_seams():
     _, ids = np.unique(split.vertices.round(6), axis=0, return_inverse=True)
     spread = [np.ptp(x[ids.ravel() == i]) for i in range(20)]
     assert max(spread) < 1e-9 and 0 < x.mean() < 1
+
+
+def test_rim_teeth_are_smoothed_and_the_rest_stays():
+    tube = trimesh.creation.cylinder(radius=1, height=2, sections=48).subdivide().subdivide()
+    c = tube.triangles_center
+    teeth = 0.5 + 0.15 * (np.arange(len(c)) % 2)
+    cut = fit.keep_faces(tube, (c[:, 2] < teeth) & (np.hypot(c[:, 0], c[:, 1]) > 0.95))
+    near = np.asarray(cut.vertices)[:, 2] > 0
+    out = fit.even_rim(cut, near)
+    def roughness(m):
+        g = m.copy()
+        g.merge_vertices(merge_tex=True, merge_norm=True)
+        e = g.edges_sorted[trimesh.grouping.group_rows(g.edges_sorted, require_count=1)]
+        e = e[g.vertices[e].mean(1)[:, 2] > 0]
+        return np.abs(g.vertices[e[:, 0], 2] - g.vertices[e[:, 1], 2]).mean()
+    assert roughness(out) < 0.4 * roughness(cut)
+    assert np.allclose(out.vertices[~near], cut.vertices[~near])
+
+
+def test_same_hue_in_the_shade_but_not_greys():
+    red = np.array([0.7, 0.3, 0.2])
+    assert fit.same_hue(red[None] * 0.4, red).all() and not fit.same_hue(np.array([[0.2, 0.3, 0.7]]), red).any()
+    assert not fit.same_hue(np.array([[0.5, 0.5, 0.5]]), np.array([0.6, 0.6, 0.62])).any()
