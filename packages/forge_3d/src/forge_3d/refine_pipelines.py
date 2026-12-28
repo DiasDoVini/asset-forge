@@ -116,6 +116,7 @@ class RefineRegion(Pipeline):
         big = crop
         if params.upscale:
             ctx.progress(0.06, "upscaling the crop")
+            ctx.log("4x-UltraSharp only sharpens the reference image; its license does not allow commercial use (upscale=false skips it)")
             big = self._upscale(client, crop_path, crop) or crop
         k = big.width / crop.width
         cmask = tx.subject_mask(big)

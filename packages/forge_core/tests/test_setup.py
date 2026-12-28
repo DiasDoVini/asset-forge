@@ -167,3 +167,10 @@ def test_setup_routes(tmp_path, server, monkeypatch):
     assert c.get("/api/setup").json()["items"][0]["state"] == "ok"
     assert c.post("/api/setup/items/nothing/install").status_code == 404
     assert c.delete("/api/setup/tasks").json()["cleared"] == 1
+
+
+def test_every_model_item_states_its_license():
+    models = [i for i in setup_catalog.ITEMS if i.group == "models"]
+    assert models and all(i.license and i.license_use in ("open", "restricted", "noncommercial") for i in models)
+    assert all(i.license_note for i in models if i.license_use != "open")
+    assert setup_catalog.get("models-qwen-image").license_use == "noncommercial"

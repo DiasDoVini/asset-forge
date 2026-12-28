@@ -127,11 +127,11 @@ license**, which applies to the model and, in many cases, to what you generate w
 
 | Feature | Models used |
 |---|---|
-| 2D images and editing | Z-Image Turbo, Qwen-Image 2.1, Qwen-Image-Edit 2511, SDXL base 1.0 |
+| 2D images and editing | Z-Image Turbo, Qwen-Image 2.1 (non-commercial), Qwen-Image-Edit 2511, SDXL base 1.0 |
 | 3D | Hunyuan3D 2.0 MV / 2.1 (shape and PBR texture), TRELLIS.2 + DINOv3 |
 | Video and animation | Wan 2.2 (TI2V 5B, I2V 14B) and acceleration LoRAs |
 | Audio | Stable Audio 3, ACE-Step 1.5 |
-| Upscaling and background removal | BiRefNet and upscaling models |
+| Upscaling and background removal | SeedVR2, 4x-UltraSharp (non-commercial), BiRefNet, Lucida |
 | LLMs | local models through Ollama (e.g. Qwen3) and, optionally, the Claude API (Anthropic terms) |
 | Engine | ComfyUI (GPL-3.0) and third-party custom nodes (their own licenses), running as separate processes |
 | 3D animations | Universal Animation Library (Quaternius, CC0), which you download separately |

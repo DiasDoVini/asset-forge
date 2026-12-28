@@ -25,7 +25,7 @@ DEFAULT = "en"
 PACKAGES = ("forge_core", "forge_2d", "forge_3d", "forge_audio", "forge_vfx", "forge_video", "forge_pixel", "forge_map")
 
 # Metadata keys whose values are shown to people; everything else (ids, enum values, paths) is left alone.
-TEXT_KEYS = frozenset({"title", "description", "help", "hint", "label", "manual", "note", "detail", "group",
+TEXT_KEYS = frozenset({"title", "description", "help", "hint", "label", "manual", "note", "license_note", "detail", "group",
                        "used_by", "warning", "placeholder"})
 
 

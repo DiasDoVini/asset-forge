@@ -43,6 +43,12 @@ def _models(style: dict[str, Any]) -> dict[str, str]:
     return m
 
 
+def _noncommercial(ctx: Context, model: str) -> None:
+    """The model's license forbids commercial use: says so in the job log and keeps it in the asset's metadata."""
+    ctx.log(tr("{model}: the license of this model does not allow commercial use of the result", model=model))
+    ctx.meta.setdefault("extra", {})["license_use"] = "noncommercial"
+
+
 def _seed(seed: int | None) -> int:
     return seed if seed is not None and seed >= 0 else random.randint(0, 2**31 - 1)
 
@@ -202,7 +208,8 @@ class Text2DParams(_GenParams):
     raw_prompt: bool = Field(False, description="use the prompt literally, without composition")
     engine: EngineName | None = Field(None, description="engine: z-image (fast), qwen-image-2.1 (Turbo, 8 steps, "
                                                         "best with text and composition) or qwen-image-2.1-full (25 "
-                                                        "steps). Empty = the project's 2d.engine, otherwise z-image")
+                                                        "steps). Empty = the project's 2d.engine, otherwise z-image. The "
+                                                        "Qwen-Image 2.1 license does not allow commercial use")
     negative: str = Field("", description="negative prompt (Qwen-Image 2.1 only)")
 
 
@@ -252,6 +259,8 @@ class Text2D(Pipeline):
         out = _run(ctx, g, [img_id, mask_id])
         ctx.meta.update(seed=seed, prompt=p.prompt, extra={"full_prompt": full, "model": model_name,
                                                            "width": w, "height": h, "asset_type": p.asset_type})
+        if engine != "z-image":
+            _noncommercial(ctx, "Qwen-Image 2.1")
         return _finish(ctx, out[img_id], mask=out.get(mask_id) if mask_id else None, pixel=pixel,
                        palette=_palette(style))
 
@@ -374,7 +383,8 @@ class Edit(Pipeline):
 
 class EnhanceParams(PipelineParams):
     method: Literal["auto", "esrgan", "seedvr2", "nearest"] = Field(
-        "auto", description="auto: nearest for sprites/pixel art, esrgan for the rest; seedvr2 = maximum quality (slow)")
+        "auto", description="auto: nearest for sprites/pixel art, seedvr2 for the rest (faithful, slower); esrgan = fast, but the "
+                            "4x-UltraSharp license does not allow commercial use")
     scale: float = Field(2.0, ge=1.0, le=8.0)
     seed: int | None = None
     color_correction: Literal["lab", "wavelet", "adain", "none"] = "lab"
@@ -383,7 +393,7 @@ class EnhanceParams(PipelineParams):
 class Enhance(Pipeline):
     id = "2d.enhance"
     title = "2D Enhancement"
-    description = "Increases resolution and sharpness (ESRGAN 4x-UltraSharp, SeedVR2 or nearest for pixel art). Preserves transparency."
+    description = "Increases resolution and sharpness (SeedVR2, ESRGAN 4x-UltraSharp or nearest for pixel art). Preserves transparency."
     resources = {"gpu"}
     requires_input = True
     same_asset = True
@@ -395,7 +405,7 @@ class Enhance(Pipeline):
         is_sprite = ctx.input is not None and ctx.input.kind == "sprite"
         method = p.method
         if method == "auto":
-            method = "nearest" if is_sprite or max(img.size) <= 128 else "esrgan"
+            method = "nearest" if is_sprite or max(img.size) <= 128 else "seedvr2"
         target = (round(img.width * p.scale), round(img.height * p.scale))
         alpha = img.convert("RGBA").split()[3] if imaging.has_alpha(img) else None
         ctx.meta.update(kind=ctx.input.kind if ctx.input else "image",
@@ -410,6 +420,7 @@ class Enhance(Pipeline):
         _ensure_comfy(ctx)
         name = _upload(ctx, imaging.flatten(img), "src.png")
         if method == "esrgan":
+            _noncommercial(ctx, "4x-UltraSharp")
             g, nid = graphs.upscale_esrgan(name, p.scale, models=_models(style))
         else:
             g, nid = graphs.upscale_seedvr2(name, p.scale, _seed(p.seed), models=_models(style),
@@ -426,6 +437,9 @@ class Enhance(Pipeline):
 # ---------------------------------------------------------------- Remove background
 
 class RemoveBgParams(PipelineParams):
+    model: Literal["birefnet", "lucida"] = Field(
+        "birefnet", description="birefnet: general use, best with hair and thin parts; lucida: drawings, effects, glass and "
+                                "smoke (optional download in Setup)")
     hard_edges: bool = Field(False, description="binary alpha (good for sprites)")
     threshold: int = Field(128, ge=1, le=254)
     trim: bool = Field(True, description="crop to the object's outline")
@@ -435,7 +449,7 @@ class RemoveBgParams(PipelineParams):
 class RemoveBg(Pipeline):
     id = "2d.remove_bg"
     title = "Remove background"
-    description = "Removes the background with BiRefNet and writes a transparent PNG."
+    description = "Removes the background (BiRefNet or Lucida) and writes a transparent PNG."
     resources = {"gpu"}
     requires_input = True
     same_asset = True
@@ -444,8 +458,11 @@ class RemoveBg(Pipeline):
     def run(self, ctx: Context, p: RemoveBgParams) -> list[OutputFile]:
         style = ctx.style()
         img = imaging.flatten(_input_image(ctx))
-        _ensure_comfy(ctx)
-        g, nid = graphs.remove_background(_upload(ctx, img, "src.png"), models=_models(style))
+        models = _models(style)
+        if p.model == "lucida":
+            models["bg_removal"] = models["bg_lucida"]
+        _ensure_comfy(ctx, {"background_removal": models["bg_removal"]})
+        g, nid = graphs.remove_background(_upload(ctx, img, "src.png"), models=models)
         mask = _run(ctx, g, [nid], label=tr("removing background"))[nid]
         out = imaging.apply_mask(img, mask, hard=p.hard_edges, threshold=p.threshold)
         if p.trim:
@@ -453,6 +470,7 @@ class RemoveBg(Pipeline):
         path = ctx.version_dir / "image.png"
         out.save(path)
         ctx.meta["kind"] = ctx.input.kind if ctx.input else "image"
+        ctx.meta["extra"] = {"model": p.model}
         return [OutputFile(path, "primary")]
 
 

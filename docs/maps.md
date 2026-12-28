@@ -31,13 +31,22 @@ and engine packages, is rebuilt from that document, so a map stays editable afte
 
 ## Layouts
 
-Besides the empty map, the landscapes, the town, the arena and the three-lane `moba`, two layouts use height:
+Besides the empty map, the landscapes, the town, the arena and the three-lane `moba`, these layouts are made for one kind of game. Each has its own checks in the
+validators (every site reachable, enough room to dodge, checkpoints in order...):
 
 - **`moba_vr`**: a vertical arena for headsets, mirrored left/right. One route climbs a ridge, the other goes down a
   canyon, and an optional third crosses the center. The center is a floating island over a crater, a crater, a plateau
   or a temple. Jump pads, tunnels and lookout islands link the levels; slopes are gentle and lanes wide.
 - **`battle_royale`**: 6, 9 or 12 named places joined by roads, on an island or on land closed by cliffs, with loot,
   vehicles, supply drops and a safe area that shrinks in circles (`zones`). Every place can be reached on foot.
+- **`shooter`**: attack against defense on two or three sites, with main routes, a middle and connectors.
+- **`capture`**: two bases and three ways between them, with flags to steal or points to hold.
+- **`racing`**: a closed track with a start grid, checkpoints, barriers and stands.
+- **`tower_defense`**: winding enemy paths to the core and places to build towers along them.
+- **`dungeon`**: rooms and corridors cut into rock, with treasure at the dead ends and a boss room.
+- **`open_world`**: a mountain with a cave, a river with waterfalls, forests, ore and places to explore.
+- **`vr_arena`**, **`vr_waves`**, **`vr_climb`**, **`vr_hub`**: for headsets: a small arena shooter, a wave shooter around a
+  platform, a climb in steps with checkpoints, and a social plaza. Distances, slopes and cover heights suit a headset.
 
 A layout lists its own options (center, floating islands, tunnels, places...) in `map_catalog` and in the New map page.
 
@@ -104,6 +113,22 @@ Terrain fields worth knowing when writing a document by hand or with an agent:
 - **Jump pad:** an object of kind `jump_pad` with `props.target = [x, y]` (map meters) draws a dashed arc to its landing
   point in the renders and the 2D editor. `mapdata.json` in the engine packages carries it as `target_x`, `target_y` and
   `target_height`, in map meters, and the Godot scene as `metadata/target` (a Vector3 in scene space). `portal` and `heal` are the other gameplay devices.
+
+### Rivers, waterfalls and water
+
+A `river` or `stream` path digs its own bed. The water never stands above the ground around it: at each point the surface
+is at the lowest ground across the river, minus `bank`, and it only goes down along the way. Select the river to edit it:
+
+- **Depth** (`carve`): meters of water, dug under the surface. **Bank** (`bank`): from the ground down to the water.
+- **Stretches** (`sections`): from `at` (0 to 1 of the length) to the next one, each with its own `width` and `depth`.
+- **Waterfall:** `drop` in a stretch lowers the water by that many meters where it starts. The bed below stays lower, so
+  the rest of the river is dug deeper when the ground does not fall by itself. The 3D view and the engines get the
+  falling sheet and foam.
+- **Rocks:** the buttons in the river panel add scatter rules, in the bed (`along_path`) or around the falls (`falls`).
+- **Texture on the water:** `water_material` draws one of the map's materials on the surface, with `water_opacity`.
+  `flow` moves it, in meters per second. The presets include water, foam, algae and ice. Water regions have the same
+  fields, with `depth` instead of `carve`.
+- **Crossings:** lanes and roads cross on fords. With `fords` off they leave the gap, for a bridge.
 
 ### Floating islands, bridges and tunnels
 

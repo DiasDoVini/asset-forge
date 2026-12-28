@@ -180,6 +180,7 @@ export type LlmInfo = {
 }
 export type SetupItem = {
   id: string; group: string; title: string; description: string; needed_for: string; required: boolean; size: number
+  license: string; license_use: '' | 'open' | 'restricted' | 'noncommercial'; license_note: string
   link: string | null; manual: string | null; depends: string[]; can_install: boolean; install_label: string
   state: 'ok' | 'missing' | 'partial' | 'manual'; detail: string; have?: number
   files?: { name: string; folder: string; size: number; state: 'ok' | 'missing' | 'partial' | 'mismatch'; url: string }[]

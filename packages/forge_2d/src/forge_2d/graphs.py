@@ -21,6 +21,7 @@ DEFAULT_MODELS: dict[str, str] = {
     "qwen_clip": "qwen_2.5_vl_7b_fp8_scaled.safetensors",
     "qwen_vae": "qwen_image_vae.safetensors",
     "bg_removal": "birefnet.safetensors",
+    "bg_lucida": "lucida.safetensors",
     "esrgan": "4x-UltraSharp.safetensors",
     "seedvr2_unet": "seedvr2_3b_fp8_e4m3fn.safetensors",
     "seedvr2_vae": "seedvr2_ema_vae_fp16.safetensors",

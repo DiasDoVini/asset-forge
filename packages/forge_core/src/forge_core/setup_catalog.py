@@ -83,6 +83,7 @@ QI21_TURBO = [_f("diffusion_models", "qwen_image_2.1_turbo_int8_convrot.safetens
                  f"{_QI21}/diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors", 7256787829), *QI21_SHARED]
 QI21_FULL = [_f("diffusion_models", "qwen_image_2.1_int8_convrot.safetensors",
                 f"{_QI21}/diffusion_models/qwen_image_2.1_int8_convrot.safetensors", 7256783064), *QI21_SHARED]
+LUCIDA = [_f("background_removal", "lucida.safetensors", f"{_CO}/BiRefNet/resolve/main/background_removal/lucida.safetensors", 884878856)]
 ENHANCE = [
     _f("upscale_models", "4x-UltraSharp.safetensors", f"{HF}/Kim2091/UltraSharp/resolve/main/4x-UltraSharp.safetensors", 66864028),
     _f("background_removal", "birefnet.safetensors", f"{_CO}/BiRefNet/resolve/main/background_removal/birefnet.safetensors", 444473596),
@@ -138,6 +139,10 @@ class Item:
     manual: str | None = None                       # instruction when it cannot be installed from here
     depends: list[str] = field(default_factory=list)
     install_label: str = "Install"
+    license: str = ""
+    # "open": commercial use is fine; "restricted": allowed with conditions; "noncommercial": not in a game you sell
+    license_use: str = ""
+    license_note: str = ""
 
     def status(self, root: Path) -> dict[str, Any]:
         if self.files:
@@ -164,7 +169,8 @@ class Item:
         return {"id": self.id, "group": self.group, "title": self.title, "description": self.description,
                 "needed_for": self.needed_for, "required": self.required, "size": size, "link": self.link,
                 "manual": self.manual, "depends": self.depends, "can_install": self.install is not None or bool(self.files),
-                "install_label": self.install_label, **self.status(root)}
+                "install_label": self.install_label, "license": self.license, "license_use": self.license_use,
+                "license_note": self.license_note, **self.status(root)}
 
 
 def _which(*names: str, extra: list[str] = ()) -> str | None:
@@ -361,38 +367,58 @@ ITEMS: list[Item] = [
          depends=["git", "uv"]),
     Item("trellis-weights", "comfy", "TRELLIS.2 + DINOv3 weights", "TRELLIS.2-4B (~16 GB) and DINOv3 (restricted: accept the "
                                                                     "license and set the Hugging Face token first).", "3D with TRELLIS.2", size=17_500_000_000, check=_trellis_weights_check,
+         license="MIT, DINOv3", license_use="open", license_note="TRELLIS.2 is MIT; DINOv3 has its own license, accepted on Hugging Face.",
          install=_venv_script("comfy/instance-trellis/ComfyUI/.venv", "comfy/download_trellis_models.py"), depends=["comfy-trellis", "huggingface"],
          install_label="Download"),
     Item("hunyuan-paint", "comfy", "Hunyuan3D 2.1 PBR texture", "Downloads Tencent's official weights and converts them for ComfyUI (~4 GB).",
-         "3d.texture_ai", size=4_300_000_000, check=_paint_check,
+         "3d.texture_ai", size=4_300_000_000, check=_paint_check, license="Tencent Hunyuan Community", license_use="restricted",
+         license_note="Commercial use is allowed, but the license does not apply in the European Union, the United Kingdom and South Korea.",
          install=_venv_script("comfy/instance/ComfyUI/.venv", "comfy/convert_hunyuan_paint.py"), depends=["comfy-3d"], install_label="Download and convert"),
     # ---- models (shared folder)
     Item("models-image", "models", "2D images — Z-Image Turbo", "Generates sprites, icons and textures from text.",
-         "2d.text2d, pixel art, Souls, VFX textures, text→3D", required=True, files=ZIMAGE),
+         "2d.text2d, pixel art, Souls, VFX textures, text→3D", required=True, license="Apache-2.0", license_use="open", files=ZIMAGE),
     Item("models-qwen-image", "models", "2D images — Qwen-Image 2.1 Turbo (new)",
          "Alibaba's latest image model (Sep/Oct 2026): great with text written in the image, composition and "
          "portraits; 8 steps, int8 (~7 GB) + Qwen3-VL 8B encoder. Runs on ComfyUI 0.38+ (the TRELLIS instance "
          "qualifies).",
-         "2d.text2d / text2pixel with engine=qwen-image-2.1", files=QI21_TURBO),
+         "2d.text2d / text2pixel with engine=qwen-image-2.1", license="Qwen Research", license_use="noncommercial", 
+         license_note="The license only allows research and evaluation. For assets of a game you sell, use Z-Image Turbo or get a separate license from the author.",
+         files=QI21_TURBO),
     Item("models-qwen-image-full", "models", "2D images — Qwen-Image 2.1 full", "The base version (25 steps): slower, a bit more faithful; "
-                                                                                     "shares the encoder and the VAE with the Turbo.", "engine=qwen-image-2.1-full", files=QI21_FULL,
+                                                                                     "shares the encoder and the VAE with the Turbo.", "engine=qwen-image-2.1-full", license="Qwen Research", license_use="noncommercial", 
+         license_note="The license only allows research and evaluation. For assets of a game you sell, use Z-Image Turbo or get a separate license from the author.",
+         files=QI21_FULL,
          depends=["models-qwen-image"]),
     Item("models-edit", "models", "Editing — Qwen-Image-Edit 2511", "Edits by instruction, generates animation frames and views; Lightning LoRA (4 steps).",
-         "2d.edit, image2d, frame-by-frame animation, 3d.ai_edit", required=True, files=QWEN_EDIT),
+         "2d.edit, image2d, frame-by-frame animation, 3d.ai_edit", required=True, license="Apache-2.0", license_use="open", files=QWEN_EDIT),
     Item("models-enhance", "models", "Upscale and background removal", "4x-UltraSharp, SeedVR2 3B (faithful upscale) and BiRefNet (background cutout).",
-         "2d.enhance, 2d.remove_bg, remove_bg in all pipelines", required=True, files=ENHANCE),
-    Item("models-video", "models", "Video — Wan 2.2 TI2V 5B", "Text/image → 720p video, lightweight.", "video.generate/animate/extend", files=VIDEO_5B),
+         "2d.enhance, 2d.remove_bg, remove_bg in all pipelines", required=True, license="Apache-2.0, MIT, CC BY-NC-SA 4.0", license_use="restricted", 
+         license_note="SeedVR2 (Apache-2.0) and BiRefNet (MIT) are free for commercial use; 4x-UltraSharp (CC BY-NC-SA 4.0) is not. The automatic upscale uses SeedVR2.",
+         files=ENHANCE),
+    Item("models-lucida", "models", "Background removal for illustrations — Lucida",
+         "Second cutout model (Jul 2026): better with drawings, effects, glass and smoke. BiRefNet is still better with "
+         "hair and thin parts.", "2d.remove_bg with model=lucida", files=LUCIDA, license="MIT", license_use="open"),
+    Item("models-video", "models", "Video — Wan 2.2 TI2V 5B", "Text/image → 720p video, lightweight.", "video.generate/animate/extend", license="Apache-2.0", license_use="open", files=VIDEO_5B),
     Item("models-video-14b", "models", "Animation — Wan 2.2 I2V 14B", "Image → video with end frame; heavier and more precise (4-step LoRA).",
-         "2d.animate, video with end frame, regen_segment", files=VIDEO_14B),
+         "2d.animate, video with end frame, regen_segment", license="Apache-2.0", license_use="open", files=VIDEO_14B),
     Item("models-audio", "models", "Audio — Stable Audio 3 + ACE-Step 1.5", "Sound effects and music (with or without lyrics).",
-         "audio.sfx, audio.music, audio.variation", files=AUDIO),
+         "audio.sfx, audio.music, audio.variation", license="Stability AI Community, MIT", license_use="restricted", 
+         license_note="Stable Audio 3 is free for commercial use below a yearly revenue limit set by Stability AI; ACE-Step (music) is MIT.",
+         files=AUDIO),
     Item("models-audio-hq", "models", "HQ audio — Stable Audio 3 medium", "Effects and ambiences in higher quality.", "audio.sfx (high quality)",
-         files=AUDIO_HQ, depends=["models-audio"]),
-    Item("models-3d", "models", "3D — Hunyuan3D 2.1", "Image → 3D mesh.", "3d.image_to_3d, text_to_3d, ai_edit", files=HUNYUAN, depends=["comfy-3d"]),
+         license="Stability AI Community", license_use="restricted",
+         license_note="Stable Audio 3 is free for commercial use below a yearly revenue limit set by Stability AI.", files=AUDIO_HQ, depends=["models-audio"]),
+    Item("models-3d", "models", "3D — Hunyuan3D 2.1", "Image → 3D mesh.", "3d.image_to_3d, text_to_3d, ai_edit", license="Tencent Hunyuan Community", license_use="restricted", 
+         license_note="Commercial use is allowed, but the license does not apply in the European Union, the United Kingdom and South Korea.",
+         files=HUNYUAN, depends=["comfy-3d"]),
     Item("models-3d-mv", "models", "Multi-view 3D — Hunyuan3D 2.0 MV", "Front/side/back → mesh.", "3D from multiple views",
+         license="Tencent Hunyuan Community", license_use="restricted",
+         license_note="Commercial use is allowed, but the license does not apply in the European Union, the United Kingdom and South Korea.",
          files=HUNYUAN_MV, depends=["comfy-3d"]),
     Item("models-sdxl", "models", "SDXL base 1.0", "Base checkpoint for Creator Soul LoRAs (LoRA mode) and 2d.checkpoint.",
-         "Souls with LoRA, 2d.checkpoint", files=SDXL),
+         "Souls with LoRA, 2d.checkpoint", license="OpenRAIL++-M", license_use="open", 
+         license_note="Commercial use is allowed, with rules about harmful content.",
+         files=SDXL),
 ]
 
 

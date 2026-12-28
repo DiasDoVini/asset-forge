@@ -26,6 +26,9 @@ CATALOG: list[dict[str, Any]] = [
      "capabilities": ["vision", "tools", "thinking"], "released": "2026-08",
      "description": "The latest Qwen that runs locally (Alibaba, Aug/2026, Apache-2.0): dense, 256K context, "
                     "understands image and video. With 16 GB of VRAM part stays in RAM (slower, but it fits)."},
+    {"id": "gemma4:12b", "title": "Gemma 4 12B", "size_gb": 7.7, "capabilities": ["vision", "tools", "thinking"], "released": "2026",
+     "description": "Google, Apache-2.0: understands images and fits entirely on 16 GB GPUs. The faster choice when "
+                    "Qwen3.8 27B does not fit."},
     {"id": "qwen3:8b", "title": "Qwen3 8B", "size_gb": 5.2, "capabilities": ["tools", "thinking"], "released": "2025-04",
      "description": "Light and fast: fits entirely on 8 GB GPUs. Good for rewriting short prompts."},
     {"id": "huihui_ai/qwen3-abliterated:8b", "title": "Qwen3 8B abliterated", "size_gb": 5.0, "nsfw": True,

@@ -128,6 +128,12 @@ export default function SetupPage() {
   )
 }
 
+const LICENSE: Record<string, { label: () => string; tone: string }> = {
+  open: { label: () => tr('commercial use OK'), tone: 'text-emerald-300' },
+  restricted: { label: () => tr('commercial use with conditions'), tone: 'text-amber-300' },
+  noncommercial: { label: () => tr('no commercial use'), tone: 'text-red-300' },
+}
+
 function ItemRow({ it, d, onInstall, tasks }: { it: SetupItem; d: SetupOverview; onInstall: (i: SetupItem) => void; tasks: ReturnType<typeof useSetupTasks>['data'] }) {
   const [open, setOpen] = useState(false)
   const st = STATE[it.state]
@@ -135,7 +141,7 @@ function ItemRow({ it, d, onInstall, tasks }: { it: SetupItem; d: SetupOverview;
   const last = (tasks ?? []).find((t) => t.item === it.id)
   const remaining = Math.max(0, it.size - (it.have ?? 0))
   const deps = it.depends.map((id) => d.items.find((x) => x.id === id)).filter((x) => x && x.state !== 'ok')
-  const expandable = !!it.files?.length || !!it.manual || it.id === 'huggingface'
+  const expandable = !!it.files?.length || !!it.manual || !!it.license_note || it.id === 'huggingface'
   return (
     <div className="px-4 py-3">
       <div className="flex flex-wrap items-start gap-3">
@@ -147,6 +153,7 @@ function ItemRow({ it, d, onInstall, tasks }: { it: SetupItem; d: SetupOverview;
               {it.title}
             </button>
             {it.required && <Badge variant="secondary">{tr('essential')}</Badge>}
+            {it.license_use && <Badge variant="outline" className={LICENSE[it.license_use].tone} title={[it.license, it.license_note].filter(Boolean).join(': ')}>{LICENSE[it.license_use].label()}</Badge>}
             <span className={cn('text-xs', st.tone)}>{st.label}{it.detail ? ` · ${it.detail}` : ''}</span>
           </div>
           <p className="text-xs text-muted-foreground">{it.description}</p>
@@ -173,6 +180,7 @@ function ItemRow({ it, d, onInstall, tasks }: { it: SetupItem; d: SetupOverview;
       {open && (
         <div className="mt-2 space-y-2 pl-7 text-xs">
           {it.manual && <p className="text-muted-foreground">{it.manual}</p>}
+          {it.license && <p className="text-muted-foreground">{tr('License: {license}', { license: it.license })}{it.license_note ? `. ${it.license_note}` : ''}</p>}
           {it.id === 'huggingface' && <HfToken />}
           {it.files && (
             <table className="w-full">

@@ -2316,5 +2316,9 @@
  "up to 10, 3 credits each; a biped already gets walking and running": "até 10, 3 créditos cada; um bípede já ganha andar e correr",
  "your balance: {n}": "seu saldo: {n}",
  "{n} credits": "{n} créditos",
- "{service} API key": "Chave de API de {service}"
+ "{service} API key": "Chave de API de {service}",
+ "commercial use OK": "uso comercial liberado",
+ "commercial use with conditions": "uso comercial com condições",
+ "no commercial use": "sem uso comercial",
+ "License: {license}": "Licença: {license}"
 }

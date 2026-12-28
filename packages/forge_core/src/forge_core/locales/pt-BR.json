@@ -489,5 +489,16 @@
  "{service} is taking too long. The task {task} may still finish: fetch it later by its id.": "{service} está demorando demais. A tarefa {task} ainda pode terminar: busque-a depois pelo id.",
  "{service} rejected the API key": "{service} recusou a chave de API",
  "{service} returned an invalid download link": "{service} devolveu um link de download inválido",
- "{service} task {status}: {detail}": "tarefa de {service} {status}: {detail}"
+ "{service} task {status}: {detail}": "tarefa de {service} {status}: {detail}",
+ "The license only allows research and evaluation. For assets of a game you sell, use Z-Image Turbo or get a separate license from the author.": "A licença só permite pesquisa e avaliação. Para assets de um jogo que você vende, use o Z-Image Turbo ou obtenha uma licença separada do autor.",
+ "SeedVR2 (Apache-2.0) and BiRefNet (MIT) are free for commercial use; 4x-UltraSharp (CC BY-NC-SA 4.0) is not. The automatic upscale uses SeedVR2.": "SeedVR2 (Apache-2.0) e BiRefNet (MIT) são livres para uso comercial; o 4x-UltraSharp (CC BY-NC-SA 4.0) não. O upscale automático usa o SeedVR2.",
+ "Stable Audio 3 is free for commercial use below a yearly revenue limit set by Stability AI; ACE-Step (music) is MIT.": "O Stable Audio 3 é livre para uso comercial abaixo de um limite de receita anual definido pela Stability AI; o ACE-Step (música) é MIT.",
+ "Stable Audio 3 is free for commercial use below a yearly revenue limit set by Stability AI.": "O Stable Audio 3 é livre para uso comercial abaixo de um limite de receita anual definido pela Stability AI.",
+ "Commercial use is allowed, but the license does not apply in the European Union, the United Kingdom and South Korea.": "Uso comercial permitido, mas a licença não vale na União Europeia, no Reino Unido e na Coreia do Sul.",
+ "Commercial use is allowed, with rules about harmful content.": "Uso comercial permitido, com regras sobre conteúdo nocivo.",
+ "TRELLIS.2 is MIT; DINOv3 has its own license, accepted on Hugging Face.": "O TRELLIS.2 é MIT; o DINOv3 tem licença própria, aceita no Hugging Face.",
+ "Background removal for illustrations — Lucida": "Remoção de fundo para ilustrações — Lucida",
+ "Second cutout model (Jul 2026): better with drawings, effects, glass and smoke. BiRefNet is still better with hair and thin parts.": "Segundo modelo de recorte (jul/2026): melhor com desenhos, efeitos, vidro e fumaça. O BiRefNet ainda é melhor com cabelo e partes finas.",
+ "2d.remove_bg with model=lucida": "2d.remove_bg com model=lucida",
+ "Google, Apache-2.0: understands images and fits entirely on 16 GB GPUs. The faster choice when Qwen3.8 27B does not fit.": "Google, Apache-2.0: entende imagens e cabe inteiro em GPUs de 16 GB. A opção mais rápida quando o Qwen3.8 27B não cabe."
 }

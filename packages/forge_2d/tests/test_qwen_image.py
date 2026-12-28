@@ -135,3 +135,10 @@ def test_skips_instance_with_empty_models_folder(instances):
     ctx = _Ctx(_FakeComfy("http://127.0.0.1:8188", models={}))
     pipelines._ensure_comfy(ctx, NEED)                        # with files: also skips the empty one
     assert ctx.comfy.url == "http://127.0.0.1:8189"
+
+
+def test_lucida_is_only_used_when_asked():
+    models = dict(graphs.DEFAULT_MODELS)
+    g, _ = graphs.remove_background("a.png", models=models)
+    assert _by_type(g)["LoadBackgroundRemovalModel"][0][1]["bg_removal_name"] == "birefnet.safetensors"
+    assert pipelines.RemoveBgParams().model == "birefnet" and models["bg_lucida"] == "lucida.safetensors"
