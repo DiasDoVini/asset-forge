@@ -47,6 +47,7 @@ _EVAL_SLOTS = asyncio.Semaphore(2)
 
 class EvalBody(BaseModel):
     doc: dict[str, Any]
+    map: str | None = Field(None, max_length=200, description="map asset ref whose folder holds the file: textures")
     size: int = Field(1024, ge=128, le=4096, description="side of the rendered image")
     objects: bool = False          # the editor draws objects itself; base render = terrain + scatter
     scatter: bool = True
@@ -217,7 +218,6 @@ def build_router(projects) -> APIRouter:
     async def map_evaluate(slug: str, body: EvalBody) -> dict[str, Any]:
         """Evaluates a document without saving: base render, scatter and validation."""
         doc_mod = _map()
-        from forge_map.assets import AssetResolver
         from forge_map.build import build
         from forge_map.render import RenderOptions, render
         from forge_map.validate import validate
@@ -226,7 +226,7 @@ def build_router(projects) -> APIRouter:
         d = _parse(doc_mod, body.doc)
 
         def run() -> dict[str, Any]:
-            b = build(d, AssetResolver(p), with_scatter=body.scatter)
+            b = build(d, _map_resolver(p, body.map), with_scatter=body.scatter)
             img = render(b, RenderOptions(size=body.size, objects=body.objects, scatter=body.scatter,
                                           labels=body.labels, zones=body.zones))
             out: dict[str, Any] = {"image": _png_data_url(img), "width": img.width, "height": img.height,

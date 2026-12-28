@@ -266,8 +266,8 @@ export const mapApi = {
   kits: (project: string) => req<ModelKit[]>('GET', `/api/projects/${enc(project)}/map/kits`),
   useKit: (project: string, doc: MapDoc, kit: string, overwrite = false) =>
     req<{ doc: MapDoc; count: number }>('POST', `/api/projects/${enc(project)}/map/kit`, { doc, kit, overwrite }),
-  evaluate: (project: string, doc: MapDoc, size = 1024, signal?: AbortSignal) =>
-    req<Evaluation>('POST', `/api/projects/${enc(project)}/map/evaluate`, { doc, size }, signal),
+  evaluate: (project: string, doc: MapDoc, size = 1024, signal?: AbortSignal, map?: string | null) =>
+    req<Evaluation>('POST', `/api/projects/${enc(project)}/map/evaluate`, { doc, size, map }, signal),
   volumes: (project: string, doc: MapDoc, signal?: AbortSignal) =>
     req<VolumesData>('POST', `/api/projects/${enc(project)}/map/volumes`, { doc }, signal),
   fillPlan: (project: string, doc: MapDoc, prompt: string, replace = false, use_llm = false) =>

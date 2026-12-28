@@ -183,7 +183,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
     const ctl = new AbortController()
     const t = setTimeout(() => {
       setEvalState((s) => ({ ...s, busy: true }))
-      mapApi.evaluate(project.slug, doc, Math.min(2048, Math.max(768, Math.round(Math.max(size.w, size.h) * 1.25))), ctl.signal)
+      mapApi.evaluate(project.slug, doc, Math.min(2048, Math.max(768, Math.round(Math.max(size.w, size.h) * 1.25))), ctl.signal, mapRef)
         .then((data) => {
           const img = new Image()
           img.onload = () => setEvalState({ data, img, key: evalKey, busy: false, error: null })

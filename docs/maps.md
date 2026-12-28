@@ -29,6 +29,18 @@ and engine packages, is rebuilt from that document, so a map stays editable afte
   - `map_asset_plan` lists the generation jobs for the assets the map is missing.
   - `export_asset` with `map.godot`, `map.unity`, `map.unreal`, `map.tiled` or `map.topdown`.
 
+## Layouts
+
+Besides the empty map, the landscapes, the town, the arena and the three-lane `moba`, two layouts use height:
+
+- **`moba_vr`**: a vertical arena for headsets, mirrored left/right. One route climbs a ridge, the other goes down a
+  canyon, and an optional third crosses the center. The center is a floating island over a crater, a crater, a plateau
+  or a temple. Jump pads, tunnels and lookout islands link the levels; slopes are gentle and lanes wide.
+- **`battle_royale`**: 6, 9 or 12 named places joined by roads, on an island or on land closed by cliffs, with loot,
+  vehicles, supply drops and a safe area that shrinks in circles (`zones`). Every place can be reached on foot.
+
+A layout lists its own options (center, floating islands, tunnels, places...) in `map_catalog` and in the New map page.
+
 ## Pipelines
 
 | id | what it does |
@@ -61,6 +73,9 @@ The editor is a canvas, a tool bar and side panels. It has these tools:
 | Object | O | Places objects. They face the map center by default. |
 | Path | P | Draws a lane, road, trail, river, stream, wall or fence. |
 | Region | G | Draws a base, jungle, water, forest, brush, exclusion or other region. |
+| Floating island | I | Drag from the center to the edge. |
+| Bridge | U | Drag from one end to the other. Each end sits on an island or on the ground. |
+| Tunnel | N | Drag from mouth to mouth, or click a winding route. |
 | Sculpt | S | Raises, lowers, flattens or smooths the terrain, or drags a ramp from one end to the other. |
 | Paint | B | Paints a material. |
 | Tiles | T | Paints terrain cells on a grid (2 m by default); edges between cells are auto-tiled with a 16-tile corner set. The first stroke creates the tile layer, edited under Properties > Tiles. |
@@ -90,6 +105,18 @@ Terrain fields worth knowing when writing a document by hand or with an agent:
   point in the renders and the 2D editor. `mapdata.json` in the engine packages carries it as `target_x`, `target_y` and
   `target_height`, in map meters, and the Godot scene as `metadata/target` (a Vector3 in scene space). `portal` and `heal` are the other gameplay devices.
 
+### Floating islands, bridges and tunnels
+
+- **Island** (`islands`): an outline with an `altitude` (empty = just above the highest ground below it), a `thickness`
+  and a rocky underside. Objects and scatter stand on it through `on = "<island id>"`; the editor sets it when you drop
+  something there, and can add a jump pad that leads up. The ground below stays usable.
+- **Bridge** (`bridges`): a deck between islands or ground, with optional rails and sag.
+- **Tunnel** (`tunnels`): two mouths and a route. It dives by itself until there are `cover` meters over the ceiling and
+  never gets steeper than `max_slope`. The mouths open real holes in the terrain, in the 3D view and in the engines.
+
+All three follow the symmetry of the editor. Every version with any of them has a `volumes.glb`, which the engine
+packages include with collision.
+
 Side panels:
 
 - **Properties:** the selected item, or the map settings when nothing is selected. Map settings cover the terrain
@@ -104,9 +131,10 @@ Side panels:
 ### 3D editing
 
 The **2D / 3D** switch in the tool bar (key 3) edits the same document in the 3D scene, with the same history, symmetry
-and snapping. Select, Object, Sculpt and Paint work in 3D; the other tools are 2D only.
+and snapping. Select, Object, Island, Bridge, Tunnel, Sculpt and Paint work in 3D; the other tools are 2D only.
 
-- **Select/move:** click an object to select it and drag it over the ground. R rotates, Del removes.
+- **Select/move:** click an object to select it and drag it over the ground. The green cone lifts it, the yellow arrow or R
+  turns it, Ctrl+D duplicates it and Del removes it.
 - **Object:** a ghost of the kind follows the cursor; click to place.
 - **Sculpt / Paint:** a brush ring follows the terrain. The stroke is applied at once in the view (heights and splat
   weights on the client) and committed to the document on release, then the server result replaces the preview.
@@ -141,12 +169,29 @@ The asset page (**3D terrain**) and the 3D editor share one scene:
   changes the speed and Esc leaves. Walking follows the ground with gravity, stops at slopes over about 42° and slides
   around blocking objects; flying never goes under the ground.
 
+- **Hero:** a high camera over a hero that walks where you click, by the shortest way over ramps, bridges, tunnels and
+  jump pads. The bar shows how long each team takes to get there at the chosen speed; **vision** darkens what the hero
+  cannot see. Q/E turn the camera, 1/2 go to the bases, S stops.
+- **Arrival times** paints the ground with the team that gets there first; white is where both arrive together.
+
 ## Assets in a map
 
 An object or scatter item has a `kind`, such as tower, tree or lamp. It can also have an `asset` reference: `slug`,
 `slug@v002`, or `other-project:slug`. 3D models become model instances in the engines, and images become
 sprites/billboards. Without an asset, exports use a placeholder shape sized from the kind (box, cylinder, cone or
 sphere), so the map can be play-tested before any art exists.
+
+**Model kits** give every kind a model from the start. The starter kit (113 low-poly models built by the tool, in meters,
+CC0) is always there and has snow, dark and arid versions. **Setup > Map models** downloads the KayKit packs, also
+CC0, from their GitHub repositories at a pinned commit. A kit lives in a library project of its own, and is applied by
+the New map page, the Assets panel, `kit` in `map.generate` or the `map.kit` pipeline.
+
+**Models of your own, as a set** (Assets panel): first a picture of each item in the map's style, then a 3D model of the
+ones you keep. The second team's picture is an edit of the first one's, so both match. Each model is linked to the map
+when it is ready.
+
+**Texture variations:** `map.textures` with `variations` (1 to 6) makes several textures per material, puts the one that
+shows the least repetition in use and keeps the others in the material's `variants`, to choose from in Properties.
 
 **Generating missing assets** (`map_asset_plan`, the Assets panel) follows the flow that gave the best results in
 earlier concept work:
@@ -179,7 +224,8 @@ Every export is a folder with a README describing the import steps.
   (placements) and an editor script under `Editor/`.
 - To import, copy the folder under `Assets/` and run **Tools → Asset Forge → Import <name>**. The script creates a
   Terrain with layers and instantiates the prefabs and models.
-- glTF models need glTFast or UnityGLTF.
+- The models need no other package: each `.glb` comes with a `.mesh.json` the script builds meshes and materials from.
+  With glTFast or UnityGLTF installed, the `.glb` files are used instead.
 - Navigation: blocking objects get a carving NavMeshObstacle. With the AI Navigation package
   (`com.unity.ai.navigation`) the script adds a NavMeshSurface to the root and bakes it; the package is reached by
   reflection, so the script compiles without it.

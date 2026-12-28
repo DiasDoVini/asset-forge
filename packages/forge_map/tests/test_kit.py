@@ -169,6 +169,18 @@ def test_texture_variations_stay_in_the_map(tmp_path, monkeypatch):
             assert (p.store.version_dir("m", av.version) / ref[5:]).exists()
     assert first.version == 1
 
+    # the editor sends the version it edits: without it the render would fall back to the procedural texture
+    from fastapi.testclient import TestClient
+    from forge_core.config import Settings
+    from forge_core.server import create_app
+
+    doc = json.loads((p.store.version_dir("m", av.version) / "map.json").read_text(encoding="utf-8"))
+    settings = Settings(projects_dir=tmp_path, comfy_url="http://127.0.0.1:1", host="127.0.0.1", port=0, web_dist=None)
+    with TestClient(create_app(settings, isolate_jobs=False)) as c:
+        pics = [c.post("/api/projects/game/map/evaluate", json={"doc": doc, "size": 256, "validate_map": False, **extra})
+                .json()["image"] for extra in ({}, {"map": av.ref})]
+    assert pics[0] != pics[1]
+
 
 def test_unity_package_carries_models_without_gltf(tmp_path):
     """Unity reads no glTF by itself: every .glb of the package comes with plain mesh data the import script reads."""

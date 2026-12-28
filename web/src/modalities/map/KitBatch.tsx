@@ -101,7 +101,7 @@ export function KitBatch({ project, doc, commit, getDoc }: { project: Project; d
   return (
     <div className="space-y-2">
       <p className="text-[11px] text-muted-foreground">{tr('First a picture of each item in the map\'s style, in seconds. Untick what you do not want, redo what came out wrong, and only then make the 3D models, which take minutes each.')}</p>
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="grid grid-cols-3 gap-1.5">
         {items.map((it) => {
           const run = running[it.id]
           const on = !skipped.has(it.id)
