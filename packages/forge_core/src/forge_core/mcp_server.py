@@ -513,14 +513,19 @@ def pixel_validate(project: str, asset: str, spec: str | None = None, references
 
 @mcp.tool()
 def map_catalog() -> dict[str, Any]:
-    """Map templates (moba, island, highlands, river_valley, town, arena, blank), themes (materials, lighting,
-    scatter, names, asset prompts), object kinds, material presets and fill presets, plus the document format.
+    """Map templates (moba, moba_vr, battle_royale, island, highlands, river_valley, town, arena, blank), themes (materials, lighting,
+    scatter, names, asset prompts), object kinds, material presets, fill presets and model kits (map.kit), plus the document format.
     Use before run_pipeline map.generate / map.build."""
     from forge_map import fill, kinds, materials, templates, themes
+    from forge_map.kit import KITS, installed
+
+    from .config import get_settings
 
     return {"templates": [t.describe() for t in templates.TEMPLATES.values()],
             "themes": [t.describe() for t in themes.THEMES.values()],
             "kinds": [k.to_dict() for k in kinds.KINDS.values()],
+            "kits": [{"id": k.id, "title": k.title, "installed": installed(k, get_settings().projects_dir), "license": k.license,
+                      "project": k.project} for k in KITS.values()],
             "materials": sorted(materials.PRESETS),
             "fill_presets": {p.id: list(p.keywords[:5]) for p in fill.PRESETS.values()},
             "document": {"format": "asset-forge-map/1", "units": "meters; origin top-left, x right, y down",

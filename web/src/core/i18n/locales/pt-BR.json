@@ -2205,5 +2205,15 @@
  "the ground": "o chão",
  "wait / shrink (s)": "espera / fechamento (s)",
  "with a jump pad": "com plataforma de salto",
- "x / y / radius (m)": "x / y / raio (m)"
+ "x / y / radius (m)": "x / y / raio (m)",
+ "3D models": "Modelos 3D",
+ "Simple shapes": "Formas simples",
+ "{title} (install in Setup)": "{title} (instale em Instalação)",
+ "{n} objects and vegetation items now have a model": "{n} objetos e itens de vegetação agora têm modelo",
+ "Base models": "Modelos-base",
+ "{title} (not installed)": "{title} (não instalado)",
+ "Author: {author}. License: {license}.": "Autor: {author}. Licença: {license}.",
+ "Install in Setup ({size} MB)": "Abrir Instalação ({size} MB)",
+ "Fill what has none": "Preencher o que não tem",
+ "Replace all": "Trocar todos"
 }

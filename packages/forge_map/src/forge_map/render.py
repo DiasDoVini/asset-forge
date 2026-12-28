@@ -201,11 +201,13 @@ class _Overlay:
         self.dg.ellipse((cx - r * 0.25, cy - r * 0.25, cx + r * 0.25, cy + r * 0.25),
                         fill=tuple(int(min(255, v * 0.35 * strength)) for v in color[:3]))
 
-    def picture(self, ref: str, x: float, y: float, rad: float, rot: float) -> bool:
+    def picture(self, ref: str, x: float, y: float, rad: float, rot: float, scale: float = 1.0) -> bool:
         a = self.b.resolver.resolve(ref)
-        src = (a.preview or a.image) if a else None
+        src = (a.top or a.preview or a.image) if a else None
         if src is None:
             return False
+        if a.top:                               # a picture from above has its real size
+            rad = a.top_radius * scale
         size = max(4, int(self.r(rad) * 2))
         key = (ref, size)
         if key not in self._pics:
@@ -218,7 +220,7 @@ class _Overlay:
         im = self._pics[key]
         if im is None:
             return False
-        if a and not a.is_3d and rot:
+        if a and (a.top or not a.is_3d) and rot:
             im = im.rotate(-rot, expand=True, resample=Image.BICUBIC)
         cx, cy = self.p(x, y)
         self.img.alpha_composite(im, (int(cx - im.width / 2), int(cy - im.height / 2)))
@@ -228,7 +230,7 @@ class _Overlay:
 def _draw_instance(o: _Overlay, it, rng: np.random.Generator) -> None:
     k = kind(it.kind)
     x, y, r = it.x, it.y, it.radius
-    if it.asset and o.picture(it.asset, x, y, r, it.rotation):
+    if it.asset and o.picture(it.asset, x, y, r, it.rotation, it.scale):
         o.cast(x, y, r * 0.8, k.height * it.scale * 0.3)
         return
     icon = k.icon
@@ -306,9 +308,11 @@ def _draw_object(o: _Overlay, b: Built, obj: MapObject, labels: bool, font, use_
     team = _team_rgba(b, obj, k.color)
     dark = (24, 22, 28, 255)
     o.cast(x, y, r, k.height * obj.scale * 0.25, 130)
-    drawn = bool(obj.asset) and use_assets and o.picture(obj.asset, x, y, r * 1.25, obj.rotation)
+    drawn = bool(obj.asset) and use_assets and o.picture(obj.asset, x, y, r * 1.25, obj.rotation, obj.scale)
     icon = k.icon
-    if drawn:
+    if drawn and use_assets and k.category in ("decor", "building", "vegetation", "rock", "light") and not obj.team:
+        pass                                    # scenery needs no ring around its picture
+    elif drawn:
         o.circle(x, y, r * 1.25, None, outline=team, width=max(1.0, r * 0.12 * o.ppm / SS))
     elif icon == "tower":
         o.circle(x, y, r, dark)

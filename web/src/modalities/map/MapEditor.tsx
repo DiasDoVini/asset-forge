@@ -91,7 +91,7 @@ function useRefImages(project: string, doc: MapDoc, onLoad: () => void) {
     const out = new Map<string, { ref: ResolvedRef; img: HTMLImageElement | null }>()
     for (const [r, info] of Object.entries(q.data ?? {})) {
       if (!info) continue
-      const url = info.preview_url ?? info.image_url
+      const url = info.top_url ?? info.preview_url ?? info.image_url
       let img: HTMLImageElement | null = null
       if (url) {
         img = cache.current.get(url) ?? null

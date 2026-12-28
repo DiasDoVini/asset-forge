@@ -830,16 +830,17 @@ def map_templates(as_json: bool = JsonOpt) -> None:
 
 
 @map_app.command("new")
-def map_new(template: str = typer.Argument("moba", help="moba, island, highlands, river_valley, town, arena, blank"),
+def map_new(template: str = typer.Argument("moba", help="moba, moba_vr, battle_royale, island, highlands, river_valley, town, arena, blank"),
             theme: str = typer.Option("verdant_fantasy", "--theme", "-t"),
             size: Optional[float] = typer.Option(None, help="side in meters"), seed: int = 1,
             lanes: Optional[int] = typer.Option(None, help="moba, moba_vr: number of lanes"),
+            kit: str = typer.Option("", help="model kit: starter, or an installed pack"),
             density: float = 1.0, prompt: str = typer.Option("", help="fill from a prompt after the layout"),
             name: Optional[str] = None, folder: Optional[str] = typer.Option(None, "--folder", "-f"),
             project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
     """Generates a map (pipeline map.generate) and saves it as a new asset."""
     params: dict[str, Any] = {"template": template, "theme": theme, "seed": seed, "lanes": lanes,
-                              "density": density, "prompt": prompt, "name": name or ""}
+                              "density": density, "prompt": prompt, "name": name or "", "kit": kit}
     if size:
         params["size"] = size
     _run_and_report(_project(project), "map.generate", params, None, name, [], as_json, folder=folder)

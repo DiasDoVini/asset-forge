@@ -25,6 +25,11 @@ def split_ref(ref: str) -> tuple[str | None, str]:
     return None, ref
 
 
+def is_stand_in(ref: str | None) -> bool:
+    """No asset yet, or a base model of a kit (kit/library.py): something to replace with the map's own art."""
+    return not ref or ref.startswith("map-kit-")
+
+
 @dataclass
 class ResolvedAsset:
     ref: str
@@ -37,6 +42,8 @@ class ResolvedAsset:
     mesh: Path | None
     image: Path | None
     preview: Path | None
+    top: Path | None = None        # seen from above, transparent (kit models): what the 2D map draws
+    top_radius: float | None = None     # meters from its center to its border, at scale 1
 
     @property
     def is_3d(self) -> bool:
@@ -99,6 +106,10 @@ class AssetResolver:
                 preview = proj.store.file_path(av, pv) if pv else image
                 res = ResolvedAsset(ref, proj.slug, av.slug, av.version, av.modality, av.kind,
                                     av.name or av.slug, mesh, image, preview)
+                top = next((f for f in files if f.name == "top.png"), None)
+                reach = (av.extra or {}).get("top_radius")
+                if mesh and top and reach:
+                    res.top, res.top_radius = top, float(reach)
             except (FileNotFoundError, KeyError, ValueError):
                 res = None
         self._cache[ref] = res

@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Literal
 
+from .assets import is_stand_in
 from .doc import MapDoc
 from .kinds import kind
 from .themes import theme as get_theme
@@ -40,11 +41,11 @@ KEEP = "Keep the design, shape, materials, proportions, camera and art style ide
 def needed(doc: MapDoc) -> Counter:
     c: Counter = Counter()
     for o in doc.objects:
-        if not o.asset:
+        if is_stand_in(o.asset):
             c[o.kind] += 1
     for s in doc.scatter:
         for it in s.items:
-            if not it.asset:
+            if is_stand_in(it.asset):
                 c[it.kind] += 1
     return c
 
@@ -121,17 +122,17 @@ def plan(doc: MapDoc, *, souls: bool = False, target: Target = "auto", kinds: li
 
 def link(doc: MapDoc, mapping: dict[str, str], overwrite: bool = False) -> tuple[MapDoc, int]:
     """Sets `asset` on objects and scatter items. Keys: "kind" (every team) or "kind:team" (that team's objects
-    only; wins over "kind"). Returns (doc, changes)."""
+    only; wins over "kind"). Base models of a kit are replaced as if there were none. Returns (doc, changes)."""
     d = doc.model_copy(deep=True)
     n = 0
     for o in d.objects:
         ref = (mapping.get(f"{o.kind}:{o.team}") if o.team else None) or mapping.get(o.kind)
-        if ref and (overwrite or not o.asset):
+        if ref and (overwrite or is_stand_in(o.asset)):
             o.asset = ref
             n += 1
     for s in d.scatter:
         for it in s.items:
-            if it.kind in mapping and (overwrite or not it.asset):
+            if it.kind in mapping and (overwrite or is_stand_in(it.asset)):
                 it.asset = mapping[it.kind]
                 n += 1
     return d, n

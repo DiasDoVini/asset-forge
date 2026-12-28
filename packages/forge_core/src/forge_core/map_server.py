@@ -38,6 +38,7 @@ class TemplateBody(BaseModel):
     density: float = Field(1.0, ge=0, le=4)
     resolution: int | None = Field(None, ge=65, le=2049)
     use_palette: bool = True
+    kit: str = Field("", max_length=64, description="model kit for the objects and plants (empty = none)")
 
 
 # map evaluations run in worker threads that a client abort cannot stop: at most two at a time
@@ -65,6 +66,12 @@ class AssetPlanBody(BaseModel):
     doc: dict[str, Any]
     target: Literal["auto", "2d", "3d"] = "auto"
     kinds: list[str] | None = None
+
+
+class KitBody(BaseModel):
+    doc: dict[str, Any]
+    kit: str = Field("starter", max_length=64)
+    overwrite: bool = False
 
 
 class SurfaceBody(BaseModel):
@@ -152,6 +159,7 @@ def build_router(projects) -> APIRouter:
     async def map_template(slug: str, body: TemplateBody) -> dict[str, Any]:
         """A new map document from a template (not saved)."""
         _map()
+        from forge_map.kit import apply as apply_kit
         from forge_map.pipelines import tint_to_palette
         from forge_map.templates import TEMPLATES, TemplateParams, generate
 
@@ -168,10 +176,38 @@ def build_router(projects) -> APIRouter:
             style = p.style_for("map")
             if body.use_palette and style.get("palette"):
                 tint_to_palette(d, style["palette"])
-            return d
+            return apply_kit(d, body.kit, p.root.parent)[0] if body.kit else d
 
-        d = await asyncio.to_thread(make)
+        try:
+            d = await asyncio.to_thread(make)
+        except ValueError as e:  # unknown kit, or one that is not installed
+            raise HTTPException(422, str(e)) from None
         return {"doc": d.model_dump(mode="json")}
+
+    @r.get("/api/projects/{slug}/map/kits")
+    async def map_kits(slug: str) -> list[dict[str, Any]]:
+        """Model kits, with their license and whether they are installed."""
+        _map()
+        from forge_map.kit import describe
+
+        from .i18n import localize
+
+        p = project_or_404(slug)
+        return localize(await asyncio.to_thread(describe, p.root.parent))
+
+    @r.post("/api/projects/{slug}/map/kit")
+    async def map_use_kit(slug: str, body: KitBody) -> dict[str, Any]:
+        """The document with the models of a kit on what has no asset (not saved)."""
+        doc_mod = _map()
+        from forge_map.kit import apply as apply_kit
+
+        p = project_or_404(slug)
+        d = _parse(doc_mod, body.doc)
+        try:
+            d, n = await asyncio.to_thread(apply_kit, d, body.kit, p.root.parent, body.overwrite)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        return {"doc": d.model_dump(mode="json"), "count": n}
 
     @r.post("/api/projects/{slug}/map/evaluate")
     async def map_evaluate(slug: str, body: EvalBody) -> dict[str, Any]:
@@ -428,6 +464,7 @@ def build_router(projects) -> APIRouter:
             out[ref] = {"project": a.project, "slug": a.slug, "version": a.version, "modality": a.modality,
                         "kind": a.kind, "name": a.name, "is_3d": a.is_3d,
                         "preview_url": _file_url(a.preview or a.image, root),
+                        "top_url": _file_url(a.top, root), "top_radius": a.top_radius,
                         "image_url": _file_url(a.image, root), "mesh_url": _file_url(a.mesh, root),
                         **lod_info(a)}
         return out

@@ -64,6 +64,7 @@ KINDS: dict[str, Kind] = {k.id: k for k in [
     Kind("grave", "Gravestone", "decor", 0.6, 1.2, "box", "grave", "#a8a29e"),
     Kind("statue", "Statue", "decor", 1.2, 3.5, "cylinder", "statue", "#d6d3d1"),
     Kind("fence", "Fence segment", "decor", 1.2, 1.4, "box", "fence", "#3f3f46"),
+    Kind("dummy", "Dummy / mannequin", "decor", 0.6, 1.8, "cylinder", "statue", "#e8a33d"),
     Kind("crate", "Crate / barrel", "decor", 0.7, 1.0, "box", "crate", "#a16207"),
     Kind("ruin", "Ruin", "building", 3.0, 4.0, "box", "ruin", "#8b8178"),
     Kind("building", "Building", "building", 5.0, 8.0, "box", "building", "#8b5e3c"),

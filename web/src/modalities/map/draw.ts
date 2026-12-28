@@ -280,7 +280,13 @@ export function drawMap(ctx: CanvasRenderingContext2D, s: DrawState, w: number, 
       ctx.save()
       ctx.shadowColor = 'rgba(0,0,0,0.6)'
       ctx.shadowBlur = 6
-      if (res?.img && res.img.complete && res.img.naturalWidth) {
+      if (res?.img && res.img.complete && res.img.naturalWidth && res.ref.top_url) {
+        // seen from above, at its real size and turned like the object
+        const half = Math.max(5, (res.ref.top_radius ?? 1) * o.scale * v.scale)
+        ctx.translate(sx, sy)
+        ctx.rotate((o.rotation * Math.PI) / 180)
+        ctx.drawImage(res.img, -half, -half, half * 2, half * 2)
+      } else if (res?.img && res.img.complete && res.img.naturalWidth) {
         ctx.beginPath()
         ctx.arc(sx, sy, r, 0, Math.PI * 2)
         ctx.fillStyle = 'rgba(0,0,0,0.35)'

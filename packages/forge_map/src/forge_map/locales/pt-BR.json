@@ -171,5 +171,21 @@
   "Inland, cliffs all around": "Interior, com penhascos em volta",
   "Places": "Lugares",
   "Two lanes at very different heights, a ridge and a canyon, with a center to fight over instead of a middle lane. Floating islands, bridges, jump pads and tunnels link the levels; slopes and widths are kept comfortable for a headset. Mirrored left and right.": "Duas rotas em alturas bem diferentes, uma crista e um cânion, com um centro para disputar no lugar da rota do meio. Ilhas flutuantes, pontes, plataformas de salto e túneis ligam os níveis; inclinações e larguras ficam confortáveis para o headset. Espelhado entre esquerda e direita.",
-  "A big island with named places to land on, roads between them, loot, vehicles, forests, a mountain with a tunnel, floating islands and the circles of the shrinking safe zone.": "Uma ilha grande com lugares com nome para pousar, estradas entre eles, saque, veículos, florestas, uma montanha com túnel, ilhas flutuantes e os círculos da zona segura que encolhe."
+  "A big island with named places to land on, roads between them, loot, vehicles, forests, a mountain with a tunnel, floating islands and the circles of the shrinking safe zone.": "Uma ilha grande com lugares com nome para pousar, estradas entre eles, saque, veículos, florestas, uma montanha com túnel, ilhas flutuantes e os círculos da zona segura que encolhe.",
+  "Asset Forge starter kit": "Kit inicial do Asset Forge",
+  "Low-poly trees, rocks, houses, crates, towers, creatures and mannequins built by the tool itself, in meters, with snow, dark and dry versions. Ready right away.": "Árvores, rochas, casas, caixas, torres, criaturas e manequins low-poly feitos pela própria ferramenta, em metros, com versões de neve, sombria e árida. Pronto para usar.",
+  "Medieval buildings in four team colors, towers, castles, trees, rocks and props.": "Construções medievais em quatro cores de equipe, torres, castelos, árvores, rochas e objetos.",
+  "Barrels, crates, chests, columns, banners, torches and walls.": "Barris, caixas, baús, colunas, estandartes, tochas e paredes.",
+  "City buildings, cars, street lights and street props.": "Prédios, carros, postes e objetos de rua.",
+  "Graves, crypts, dead trees, autumn pines, fences and lanterns.": "Túmulos, criptas, árvores mortas, pinheiros de outono, cercas e lanternas.",
+  "Grey-box pieces: dummies, targets, crates, barrels, walls, ramps and primitives.": "Peças de protótipo: bonecos, alvos, caixas, barris, paredes, rampas e formas básicas.",
+  "Dummy / mannequin": "Boneco / manequim",
+  "Use a model kit in map": "Usar um kit de modelos no mapa",
+  "Gives every object and scatter item a ready 3D model from a kit: the starter kit made by Asset Forge or an installed free pack (CC0). Good as a base until the map has its own art.": "Dá a cada objeto e item espalhado um modelo 3D pronto de um kit: o kit inicial feito pelo Asset Forge ou um pacote livre (CC0) instalado. Serve de base até o mapa ter a própria arte.",
+  "Models for maps: {title}. Author: {author}. License: {license} ({url}).": "Modelos para mapas: {title}. Autor: {author}. Licença: {license} ({url}).",
+  "the pack is larger than expected": "o pacote é maior do que o esperado",
+  "no 3D models in the pack": "nenhum modelo 3D no pacote",
+  "none of the models could be read: {error}": "nenhum dos modelos pôde ser lido: {error}",
+  "unknown model kit: {kit} (use {kits})": "kit de modelos desconhecido: {kit} (use {kits})",
+  "the kit {title} is not installed yet: install it in Setup, under Map models": "o kit {title} ainda não foi instalado: instale em Instalação, na parte Modelos para mapas"
 }

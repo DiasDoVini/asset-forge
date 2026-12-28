@@ -220,7 +220,8 @@ export type AssetJob = {
   params: Record<string, unknown>
   depends_on: string | null
 }
-export type ResolvedRef = { project: string; slug: string; version: number; modality: string; kind: string; name: string; is_3d: boolean; preview_url: string | null; image_url: string | null; mesh_url: string | null; lod_urls?: string[]; lods_pending?: boolean }
+export type ModelKit = { id: string; title: string; description: string; project: string; license: string; license_url: string; author: string; source: string; size: number; pack: boolean; installed: boolean; kinds: string[] }
+export type ResolvedRef = { project: string; slug: string; version: number; modality: string; kind: string; name: string; is_3d: boolean; preview_url: string | null; image_url: string | null; top_url?: string | null; top_radius?: number | null; mesh_url: string | null; lod_urls?: string[]; lods_pending?: boolean }
 
 async function req<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const r = await fetch(url, { method, signal, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? undefined : { 'Content-Type': 'application/json' } })
@@ -241,8 +242,11 @@ const enc = encodeURIComponent
 
 export const mapApi = {
   catalog: () => req<MapCatalog>('GET', '/api/map/catalog'),
-  template: (project: string, body: { template: string; theme: string; size?: number | null; seed?: number; lanes?: number | null; options?: Record<string, string>; density?: number; use_palette?: boolean }) =>
+  template: (project: string, body: { template: string; theme: string; size?: number | null; seed?: number; lanes?: number | null; options?: Record<string, string>; density?: number; use_palette?: boolean; kit?: string }) =>
     req<{ doc: MapDoc }>('POST', `/api/projects/${enc(project)}/map/template`, body),
+  kits: (project: string) => req<ModelKit[]>('GET', `/api/projects/${enc(project)}/map/kits`),
+  useKit: (project: string, doc: MapDoc, kit: string, overwrite = false) =>
+    req<{ doc: MapDoc; count: number }>('POST', `/api/projects/${enc(project)}/map/kit`, { doc, kit, overwrite }),
   evaluate: (project: string, doc: MapDoc, size = 1024, signal?: AbortSignal) =>
     req<Evaluation>('POST', `/api/projects/${enc(project)}/map/evaluate`, { doc, size }, signal),
   volumes: (project: string, doc: MapDoc, signal?: AbortSignal) =>

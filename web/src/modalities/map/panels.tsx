@@ -2,6 +2,7 @@
 // assets (pick from any project or generate the missing ones in the project style), validators and layers.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { CircleCheck, CircleX, Eye, EyeOff, Info, Loader2, Lock, LockOpen, Plus, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { api, type Project } from '@/core/api'
@@ -580,6 +581,46 @@ export function ScatterPanel({ project, doc, kinds, commit, evaluation }: { proj
 
 // ---------------------------------------------------------------- assets
 
+/** Ready 3D models for everything that has none: the starter kit or an installed free pack. */
+function KitSection({ project, getDoc, commit }: { project: Project; getDoc: () => MapDoc; commit: Commit }) {
+  const kits = useQuery({ queryKey: ['map-kits', project.slug], queryFn: () => mapApi.kits(project.slug) })
+  const [kit, setKit] = useState('starter')
+  const [busy, setBusy] = useState(false)
+  const k = kits.data?.find((x) => x.id === kit)
+  const use = async (overwrite: boolean) => {
+    setBusy(true)
+    try {
+      const r = await mapApi.useKit(project.slug, getDoc(), kit, overwrite)
+      commit(r.doc)
+      toast.success(tr('{n} objects and vegetation items now have a model', { n: r.count }))
+    } catch (e) {
+      toast.error(String(e instanceof Error ? e.message : e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Section title={tr('Base models')}>
+      <NativeSelect size="sm" className="w-full" value={kit} onChange={(e) => setKit(e.target.value)}>
+        {(kits.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.installed ? x.title : tr('{title} (not installed)', { title: x.title })}</option>)}
+      </NativeSelect>
+      {k && (
+        <p className="text-[11px] text-muted-foreground">
+          {k.description} {tr('Author: {author}. License: {license}.', { author: k.author, license: k.license })}
+        </p>
+      )}
+      {k && !k.installed ? (
+        <Button size="xs" variant="outline" nativeButton={false} render={<Link to="/setup" />}>{tr('Install in Setup ({size} MB)', { size: Math.round(k.size / 1e6) })}</Button>
+      ) : (
+        <div className="flex gap-1">
+          <Button size="xs" variant="outline" disabled={busy || !k} onClick={() => void use(false)}>{busy && <Loader2 className="animate-spin" />}{tr('Fill what has none')}</Button>
+          <Button size="xs" variant="ghost" disabled={busy || !k} onClick={() => void use(true)}>{tr('Replace all')}</Button>
+        </div>
+      )}
+    </Section>
+  )
+}
+
 export function AssetsPanel({ project, doc, kinds, refs, commit, getDoc }: { project: Project; doc: MapDoc; kinds: Map<string, Kind>; refs: Refs; commit: Commit; getDoc: () => MapDoc }) {
   const [target, setTarget] = useState<'auto' | '2d' | '3d'>('auto')
   const plan = useQuery({
@@ -647,6 +688,7 @@ export function AssetsPanel({ project, doc, kinds, refs, commit, getDoc }: { pro
   const jobs = plan.data?.jobs ?? []
   return (
     <div className="space-y-3">
+      <KitSection project={project} getDoc={getDoc} commit={commit} />
       <Section title={tr('Assets in the map')}>
         <p className="text-[11px] text-muted-foreground">{tr('Pick an asset for every object or scatter item of a kind, from this or another project. Without an asset the exports use a placeholder shape.')}</p>
         {used.map(([k, e]) => {

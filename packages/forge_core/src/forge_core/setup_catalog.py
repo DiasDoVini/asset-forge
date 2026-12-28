@@ -416,8 +416,44 @@ def _llm_items() -> list[Item]:
                  depends=["ollama"], install_label=tr("Download")) for c in local_llm.CATALOG]
 
 
+def _kit_items() -> list[Item]:
+    """Free model packs for maps (forge_map.kit), each installed as a library project."""
+    try:
+        from forge_map.kit import KITS, install_zip, installed
+    except ImportError:
+        return []
+    from .config import get_settings
+
+    def check_for(kit) -> Callable[[], tuple[str, str]]:
+        return lambda: ("ok", kit.license) if installed(kit, get_settings().projects_dir) else ("missing", kit.license)
+
+    def install_for(kit) -> Callable[[TaskManager, Item], Any]:
+        def fn(t) -> None:
+            import tempfile
+
+            import httpx
+
+            from .setup_tasks import _download
+
+            with tempfile.TemporaryDirectory(prefix="forge-pack-") as tmp:
+                archive = Path(tmp) / f"{kit.id}.zip"
+                t.total = kit.size
+                t.out(tr("downloading {name} → {parent}", name=kit.source, parent=kit.project))
+                with httpx.Client(timeout=60, follow_redirects=True) as c:
+                    _download(c, kit.url, archive, t, 0)
+                t.done = t.total = archive.stat().st_size
+                n = install_zip(kit, archive, get_settings().projects_dir, on=lambda _, name: t.out(name),
+                                cancelled=t.cancel.is_set)
+            t.out(tr("{n} models installed in the project {project}", n=n, project=kit.project))
+        return lambda tm, it: tm.run_python(it.id, it.title, fn)
+
+    return [Item(f"kit:{k.id}", "maps", k.title, k.description, "map editor, starting models", size=k.size,
+                 check=check_for(k), install=install_for(k), link=k.source, install_label="Download")
+            for k in KITS.values() if k.is_pack]
+
+
 def items() -> list[Item]:
-    return ITEMS + _llm_items()
+    return ITEMS + _llm_items() + _kit_items()
 
 
 def get(item_id: str) -> Item:
@@ -431,6 +467,8 @@ GROUPS = [
     {"id": "tools", "title": "Tools and accounts", "description": "Programs that Asset Forge calls and optional credentials."},
     {"id": "comfy", "title": "ComfyUI", "description": "The generation servers (each with its own dependencies)."},
     {"id": "models", "title": "Models by feature", "description": "Weights downloaded to the shared ComfyUI models folder."},
+    {"id": "maps", "title": "Map models", "description": "Free 3D model packs (CC0: any use, also commercial, no credit "
+                                                         "required) to start maps with. The starter kit needs no download."},
     {"id": "llm", "title": "Local LLMs (Ollama)", "description": "Language models that run outside ComfyUI."},
 ]
 

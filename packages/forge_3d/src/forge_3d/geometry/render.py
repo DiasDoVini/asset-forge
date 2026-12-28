@@ -87,6 +87,36 @@ def render_view(mesh: trimesh.Trimesh, yaw: float, pitch: float = 0.0, size: int
     return out
 
 
+def render_top(mesh: trimesh.Trimesh, size: int = 192) -> Image.Image:
+    """The model from straight above on a transparent background, its front (+Z) down. The origin is the center of the
+    picture and the farthest vertex from it (on the ground plane) touches the border, so it can be drawn on a map as a
+    square of twice that radius."""
+    smooth = shade_smooth(mesh)
+    r = float(np.abs(smooth.vertices[:, [0, 2]]).max()) or 1.0
+    big = size * 2
+    view = View(0.0, 90.0, big / (2 * r), big / 2, big / 2, np.array([0.0, float(smooth.bounds[:, 1].mean()), 0.0]))
+    xy, d = view.project(smooth.vertices)
+    tex, _ = _rasterize(xy[smooth.faces], (big, big), depth=d[smooth.faces])
+    hit = tex.tri >= 0
+    faces = smooth.faces[tex.tri[hit]]
+    bary = tex.bary[hit][..., None]
+    n = (smooth.vertex_normals[faces] * bary).sum(1)
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    albedo = np.tile(BASE_COLOR, (len(faces), 1))
+    if has_uv_texture(smooth):
+        img = np.asarray(texture_image(smooth).convert("RGB"), dtype=np.float64)
+        uv = (np.asarray(smooth.visual.uv)[faces] * bary).sum(1)
+        h, w = img.shape[:2]
+        albedo = img[np.clip((1 - uv[:, 1] % 1.0) * (h - 1), 0, h - 1).astype(int),
+                     np.clip((uv[:, 0] % 1.0) * (w - 1), 0, w - 1).astype(int)]
+    sun = np.array([-0.45, 0.8, -0.4])               # from the top-left, like the map's hillshade
+    light = 0.45 + 0.68 * np.clip(n @ (sun / np.linalg.norm(sun)), 0, 1)
+    out = np.zeros((big, big, 4), dtype=np.uint8)
+    out[hit, :3] = np.clip(albedo * light[:, None], 0, 255).astype(np.uint8)
+    out[hit, 3] = 255
+    return Image.fromarray(out, "RGBA").convert("RGBa").resize((size, size), Image.LANCZOS).convert("RGBA")
+
+
 def contact_sheet(tiles: list[tuple[str, Image.Image]], columns: int = 3, label_height: int = 22) -> Image.Image:
     """Grid of labeled tiles (same size)."""
     w, h = tiles[0][1].size

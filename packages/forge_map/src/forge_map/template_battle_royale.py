@@ -286,11 +286,11 @@ def battle_royale(p: TemplateParams, th: Theme) -> MapDoc:
                         props={"tier": 4})
                 o.on = iid
             # jump pads around it, on even ground: the closest ring that has room
-            for reach in (1.9, 2.6, 3.4, 4.4):
+            for reach, steep in ((1.9, 14), (2.6, 14), (3.4, 14), (4.4, 14), (1.9, 28), (3.4, 28)):
                 ring = [(x + math.cos(a) * r * reach, y + math.sin(a) * r * reach)
                         for a in np.linspace(0, 2 * math.pi, 16, endpoint=False)]
                 ring = [q for q in ring if 0 < q[0] < S and 0 < q[1] < S and dry[cell(q)] and border[cell(q)] > 0
-                        and slope[cell(q)] < 14 and math.dist(q, (mx, my)) > S * 0.17
+                        and slope[cell(q)] < steep and math.dist(q, (mx, my)) > S * 0.17
                         and all(math.hypot(q[0] - o.x, q[1] - o.y) > 8 for o in objs)]
                 if ring:
                     break

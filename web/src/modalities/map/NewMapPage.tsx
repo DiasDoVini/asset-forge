@@ -34,6 +34,8 @@ function NewMapInner({ project }: { project: Project }) {
   const [seed, setSeed] = useState(1)
   const [lanes, setLanes] = useState<number | null>(null)
   const [options, setOptions] = useState<Record<string, string>>({})
+  const kits = useQuery({ queryKey: ['map-kits', project.slug], queryFn: () => mapApi.kits(project.slug) })
+  const [kit, setKit] = useState('starter')
   const [density, setDensity] = useState(1)
   const [prompt, setPrompt] = useState('')
   const [name, setName] = useState('')
@@ -47,7 +49,7 @@ function NewMapInner({ project }: { project: Project }) {
   const build = async () => {
     setBusy(true)
     try {
-      let d = (await mapApi.template(project.slug, { template, theme, size: size === '' ? null : size, seed, lanes: lanes && tpl?.lanes.includes(lanes) ? lanes : null, density, options })).doc
+      let d = (await mapApi.template(project.slug, { template, theme, size: size === '' ? null : size, seed, lanes: lanes && tpl?.lanes.includes(lanes) ? lanes : null, density, options, kit })).doc
       if (prompt.trim()) {
         const r = await mapApi.fillPlan(project.slug, d, prompt)
         d = r.doc
@@ -117,6 +119,12 @@ function NewMapInner({ project }: { project: Project }) {
           </NativeSelect>
         </Field>
       ))}
+      <Field label={tr('3D models')}>
+        <NativeSelect size="sm" value={kit} onChange={(e) => setKit(e.target.value)}>
+          <option value="">{tr('Simple shapes')}</option>
+          {(kits.data ?? []).map((k) => <option key={k.id} value={k.id} disabled={!k.installed}>{k.installed ? k.title : tr('{title} (install in Setup)', { title: k.title })}</option>)}
+        </NativeSelect>
+      </Field>
       <Field label={tr('Density')}>
         <Input className="h-7 w-16 text-xs" type="number" step={0.25} min={0} max={4} value={density} onChange={(e) => setDensity(parseFloat(e.target.value) || 0)} />
       </Field>

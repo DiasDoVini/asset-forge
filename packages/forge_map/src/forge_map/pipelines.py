@@ -42,6 +42,7 @@ from .build import build
 from .materials import average_color, hex_rgb, rgb_hex
 from .noise import fbm
 from .render import RenderOptions, render
+from .kit import KITS, apply as apply_kit
 from .templates import TEMPLATES, TemplateParams, generate
 from .themes import THEMES
 from .validate import validate
@@ -168,6 +169,8 @@ class GenerateParams(PipelineParams):
     resolution: int | None = Field(None, ge=65, le=2049, description="height samples per side (empty = by size)")
     prompt: str = Field("", description="fill from a prompt after building the layout (see map.fill)")
     use_llm: bool = Field(False, description="rewrite the prompt with the local LLM before parsing it")
+    kit: str = Field("", description="give every object and plant a ready 3D model: starter (made by the tool), or an "
+                                     "installed pack (map_catalog lists the kits); empty = placeholder shapes")
     use_palette: bool = Field(True, description="tint the materials toward the project's palette (style or Soul)")
     name: str = Field("", description="map name (used in exports)")
     render_size: int = Field(2048, ge=256, le=4096)
@@ -203,6 +206,8 @@ class GenerateMap(Pipeline):
             d = apply(d, fp)
             for note in fp.notes:
                 ctx.log(note)
+        if p.kit:
+            d, _ = apply_kit(d, p.kit, ctx.project.root.parent)
         ctx.meta.update(seed=p.seed, prompt=p.prompt or None)
         return write_outputs(ctx, d, p.render_size)
 
@@ -310,6 +315,30 @@ class LinkAssets(Pipeline):
         return write_outputs(ctx, d)
 
 
+class KitParams(PipelineParams):
+    input_asset: str = Field(..., description="map to update")
+    kit: str = Field("starter", description="model kit: " + ", ".join(KITS))
+    overwrite: bool = Field(False, description="also replace assets already set")
+
+
+class UseKit(Pipeline):
+    id = "map.kit"
+    title = "Use a model kit in map"
+    description = ("Gives every object and scatter item a ready 3D model from a kit: the starter kit made by Asset Forge "
+                   "or an installed free pack (CC0). Good as a base until the map has its own art.")
+    resources = {"cpu"}
+    kind = "map"
+    requires_input = True
+    same_asset = True
+    Params = KitParams
+
+    def run(self, ctx: Context, p: KitParams) -> list[OutputFile]:
+        d, n = apply_kit(_input_doc(ctx), p.kit, ctx.project.root.parent, p.overwrite)
+        ctx.log(tr("{n} objects and scatter items now use an asset", n=n))
+        _carry_textures(ctx)
+        return write_outputs(ctx, d)
+
+
 # ---------------------------------------------------------------- map.textures
 
 # presets without a layout of their own; the others (stones, planks) have one, and need it from the prompt
@@ -396,5 +425,5 @@ class MapTextures(Pipeline):
         return write_outputs(ctx, d)
 
 
-PIPELINES: list[Pipeline] = [GenerateMap(), BuildMap(), FillMap(), LinkAssets(), MapTextures()]
+PIPELINES: list[Pipeline] = [GenerateMap(), BuildMap(), FillMap(), LinkAssets(), UseKit(), MapTextures()]
 __all__ = ["PIPELINES", "THEMES", "write_outputs"]

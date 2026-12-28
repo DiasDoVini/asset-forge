@@ -470,5 +470,9 @@
  "fill from a prompt after the layout": "preencher a partir de um prompt depois do layout",
  "do not place the scatter instances": "não posicionar as instâncias espalhadas",
  "godot, unity, unreal, tiled, topdown or all": "godot, unity, unreal, tiled, topdown ou all",
- "map document (map.json)": "documento do mapa (map.json)"
+ "map document (map.json)": "documento do mapa (map.json)",
+ "Map models": "Modelos para mapas",
+ "Free 3D model packs (CC0: any use, also commercial, no credit required) to start maps with. The starter kit needs no download.": "Pacotes de modelos 3D livres (CC0: qualquer uso, inclusive comercial, sem crédito obrigatório) para começar mapas. O kit inicial não precisa de download.",
+ "map editor, starting models": "editor de mapas, modelos iniciais",
+ "{n} models installed in the project {project}": "{n} modelos instalados no projeto {project}"
 }
