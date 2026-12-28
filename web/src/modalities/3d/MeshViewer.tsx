@@ -1,7 +1,7 @@
 import { Grid, Html, OrbitControls } from "@react-three/drei"
 import { Canvas, useThree } from "@react-three/fiber"
 import { Box, FlipVertical2, Grid3x3, Palette, Printer, Rotate3d, Ruler } from "lucide-react"
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react"
 import * as THREE from "three"
 
 import { Button } from "@/components/ui/button"
@@ -22,6 +22,10 @@ export interface MeshViewerProps {
   className?: string
 }
 
+// Labels go into the viewer's own element: by default <Html> follows the event target of the canvas, which changes
+// while it starts, and drei then mounts a second React root over the first (removeChild error).
+const NO_POINTER = { pointerEvents: 'none' } as const
+
 export function MeshViewer({ url, file, project, asset, className }: MeshViewerProps) {
   const ext = extOf(file.path)
   // load result is tagged with its url so a stale model never shows for a new url
@@ -35,6 +39,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
   const [flipped, setFlipped] = useState(false)
   const [look, setLook] = useLook()
   const [lookOpen, setLookOpen] = useState(false)
+  const overlay = useRef<HTMLDivElement>(null!)
 
   useEffect(() => {
     let alive = true
@@ -71,7 +76,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
   const volume = units === "mm" ? cfg.printer?.build_volume_mm : undefined
 
   return (
-    <div className={cn("relative h-full min-h-[320px] w-full overflow-hidden rounded-lg bg-muted/40", className)}>
+    <div ref={overlay} className={cn("relative h-full min-h-[320px] w-full overflow-hidden rounded-lg bg-muted/40", className)}>
       {error ? (
         <div className="flex h-full items-center justify-center p-6 text-sm text-destructive">{tr('Could not open the model: {error}', { error })}</div>
       ) : (
@@ -82,12 +87,12 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
               <primitive object={obj} />
               <FitCamera stats={stats} />
               {showGrid && <FloorGrid stats={stats} />}
-              {showDims && <Dimensions stats={stats} units={units} />}
+              {showDims && <Dimensions stats={stats} units={units} overlay={overlay} />}
               {showVolume && volume && <PrintVolume size={volume} />}
             </>
           )}
           {!obj && (
-            <Html center zIndexRange={[1, 0]}>
+            <Html center portal={overlay} style={NO_POINTER} zIndexRange={[1, 0]}>
               <span className="text-xs text-muted-foreground">{tr('loading…')}</span>
             </Html>
           )}
@@ -107,7 +112,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
       {lookOpen && <LookPanel look={look} set={setLook} />}
 
       {stats && (
-        <div className="absolute bottom-2 left-2 rounded-md overlay px-2 py-1 font-mono text-[11px] leading-tight text-muted-foreground">
+        <div className="absolute bottom-2 left-2 z-10 rounded-md overlay px-2 py-1 font-mono text-[11px] leading-tight text-muted-foreground">
           <div>{tr('{triangles} tris · {vertices} verts', { triangles: stats.triangles.toLocaleString(language()), vertices: stats.vertices.toLocaleString(language()) })}</div>
           <div>
             {formatLength(stats.size.x, units)} × {formatLength(stats.size.y, units)} × {formatLength(stats.size.z, units)}
@@ -223,7 +228,7 @@ export function FloorGrid({ stats }: { stats: MeshStats }) {
   )
 }
 
-function Dimensions({ stats, units }: { stats: MeshStats; units: string }) {
+function Dimensions({ stats, units, overlay }: { stats: MeshStats; units: string; overlay: RefObject<HTMLDivElement> }) {
   const box = useMemo(() => {
     const b = new THREE.Box3(stats.min.clone(), stats.min.clone().add(stats.size))
     return new THREE.Box3Helper(b, new THREE.Color("#f59e0b"))
@@ -233,13 +238,13 @@ function Dimensions({ stats, units }: { stats: MeshStats; units: string }) {
   return (
     <>
       <primitive object={box} />
-      <Html position={[min.x + size.x / 2, min.y, min.z + size.z]} center zIndexRange={[1, 0]}>
+      <Html position={[min.x + size.x / 2, min.y, min.z + size.z]} center portal={overlay} style={NO_POINTER} zIndexRange={[1, 0]}>
         <span className={label}>X {formatLength(size.x, units)}</span>
       </Html>
-      <Html position={[min.x + size.x, min.y + size.y / 2, min.z + size.z]} center zIndexRange={[1, 0]}>
+      <Html position={[min.x + size.x, min.y + size.y / 2, min.z + size.z]} center portal={overlay} style={NO_POINTER} zIndexRange={[1, 0]}>
         <span className={label}>Y {formatLength(size.y, units)}</span>
       </Html>
-      <Html position={[min.x + size.x, min.y, min.z + size.z / 2]} center zIndexRange={[1, 0]}>
+      <Html position={[min.x + size.x, min.y, min.z + size.z / 2]} center portal={overlay} style={NO_POINTER} zIndexRange={[1, 0]}>
         <span className={label}>Z {formatLength(size.z, units)}</span>
       </Html>
     </>
