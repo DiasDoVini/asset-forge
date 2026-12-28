@@ -25,7 +25,7 @@ import { isShaped, outlineLines } from '../shape'
 import { mapApi, type Kind, type MapDoc, type Point } from '../types'
 import { blockers, Props, ShadowUpdates, yaw, type Ground, type Instance, type ModelInfo, type TeamColor } from './props'
 import {
-  buildGeometry, fetchEdge, fetchHeights, groundAt, loadLayers, loadSplat, MAX_LAYERS, paintDab, pickTerrain, refreshGeometry, sampleHeight,
+  buildGeometry, fetchEdge, fetchHeights, groundAt, hasGround, loadLayers, loadSplat, MAX_LAYERS, paintDab, pickTerrain, refreshGeometry, sampleHeight,
   sculptDab, splatMaterial, type Heights, type SculptMode, type SplatData, type Surface,
 } from './terrain'
 import { HeroControls, TravelOverlay, type HeroInfo } from './hero'
@@ -147,7 +147,12 @@ function CameraRig({ w, h, depth, mode, resetKey, targetRef }: { w: number; h: n
     camera.far = s * 10
     camera.fov = 45
     if (mode === 'top') camera.position.set(w / 2, s * 1.15, h / 2 + 0.01)
-    else camera.position.set(w * 0.5 - s * 0.55 - depth * 0.35, s * 0.75, h * 0.5 + s * 0.55 + depth * 0.35) // from the bottom-left base, MOBA-style
+    else if (depth > 0) {
+      // the whole body, walls and all: far enough for a sphere around it to fit the narrower side of the view
+      const half = Math.atan(Math.tan(Math.PI / 8) * Math.min(1, camera.aspect))
+      const d = ((Math.hypot(w, h, depth) / 2) * 0.85) / Math.sin(half)
+      camera.position.set(w / 2 - d * 0.56, -depth * 0.4 + d * 0.61, h / 2 + d * 0.56)
+    } else camera.position.set(w * 0.5 - s * 0.55, s * 0.75, h * 0.5 + s * 0.55) // from the bottom-left base, MOBA-style
     camera.updateProjectionMatrix()
     if (controls) {
       controls.target.set(w / 2, mode === 'top' ? 0 : -depth * 0.4, h / 2)
@@ -678,7 +683,9 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   const [hd, setHd] = useState(true)
   const target = useRef(new THREE.Vector3(W / 2, 0, H / 2))
   /** Height of the ground, -Infinity past the edge of a map with a shape of its own. */
-  const solid = useCallback((x: number, y: number) => (hm ? groundAt(hm, x, y) : 0), [hm])
+  const solid = useCallback((x: number, y: number) => (!hm ? 0 : shaped && (x < 0 || y < 0 || x > W || y > H) ? -Infinity : groundAt(hm, x, y)), [hm, shaped, W, H])
+  /** Where walking starts: a camera that looks at the middle of a thick body looks below the ground. */
+  const underfoot = (t: THREE.Vector3) => (hm && t.y < -depth * 0.3 && hasGround(hm, t.x, t.z) ? new THREE.Vector3(t.x, sampleHeight(hm, t.x, t.z), t.z) : t.clone())
   const depth = useMemo(() => {
     let low = 0
     for (const v of volumes.meshes) if (v.kind === 'body') for (const p of v.parts) low = Math.min(low, p.geometry.boundingBox?.min.y ?? 0)
@@ -790,7 +797,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
     <div className={cn('relative h-full min-h-[520px] w-full', className)}>
       <Canvas shadows dpr={[1, 2]} camera={{ fov: 45 }} gl={{ antialias: true }} onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05 }}>
         <color attach="background" args={[sky]} />
-        <fog attach="fog" args={[sky, mode === 'walk' ? 40 : S * 1.1, mode === 'walk' ? S * 0.9 : S * 3.2]} />
+        <fog attach="fog" args={[sky, mode === 'walk' ? 40 : depth ? Math.hypot(W, H, depth) * 2 : S * 1.1, mode === 'walk' ? S * 0.9 : depth ? Math.hypot(W, H, depth) * 5 : S * 3.2]} />
         <EnvLight intensity={daylight ? 0.5 : 0.32} />
         <hemisphereLight args={['#c9d2ee', '#4a443e', 0.55 * amb + 0.15]} />
         <ambientLight intensity={0.18} />
@@ -823,7 +830,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         <ShadowUpdates deps={[items, scatter, kinds, models, ground, geometry, volumes, volumes.shifts, tick, showObjects, showScatter, W, H, look?.sun_azimuth, look?.sun_altitude]} />
         {mode === 'walk' && hm ? (
           <WalkControls ground={solid} open={shaped} spawn={[...middle, sampleHeight(hm, ...middle)]} sea={doc.body?.around === 'water' ? hm.water : null}
-            floor={(x, y, feet) => volumes.floor(x, y, feet, solid(x, y), W / (hm.cols - 1))} launches={launches} w={W} h={H} blockers={walls} start={target.current.clone()}
+            floor={(x, y, feet) => volumes.floor(x, y, feet, solid(x, y), W / (hm.cols - 1))} launches={launches} w={W} h={H} blockers={walls} start={underfoot(target.current)}
             onExit={() => setMode('orbit')} onState={setWalk} />
         ) : mode === 'hero' && hm ? (nav && (
           <HeroControls size={doc.size} nav={nav} ground={heightAt} floor={(x, y, feet) => volumes.floor(x, y, feet, solid(x, y), W / (hm.cols - 1))}

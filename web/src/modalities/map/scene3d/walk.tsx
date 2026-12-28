@@ -160,7 +160,7 @@ export function WalkControls({ ground, open, sea, spawn, floor, launches = [], w
       const next = floor(nx, nz, feet)
       const rise = next === null ? Infinity : next - here
       const run2 = Math.hypot(nx - p.x, nz - p.z)
-      if (run2 > 1e-4 && (next === null || (rise / run2 > MAX_SLOPE && s.onGround))) {
+      if (run2 > 1e-4 && (next === null || (rise / run2 > MAX_SLOPE && s.onGround) || (here === -Infinity && next > feet + 1))) {
         mx = 0
         mz = 0
       }
