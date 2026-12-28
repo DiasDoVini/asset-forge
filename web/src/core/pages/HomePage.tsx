@@ -129,7 +129,7 @@ function ProjectCard({ project: p }: { project: Project }) {
       <div className={cn('grid aspect-16/10 overflow-hidden', shown.length === 4 && 'grid-cols-2 grid-rows-2')} style={{ background: tint }}>
         {shown.map((a) => (
           <div key={a.slug} className="min-h-0 min-w-0 overflow-hidden">
-            <img src={a.preview_url!} alt="" loading="lazy" style={{ imageRendering: a.kind === 'sprite' ? 'pixelated' : 'auto' }}
+            <img src={a.thumb_url ?? a.preview_url!} alt="" loading="lazy" style={{ imageRendering: a.kind === 'sprite' ? 'pixelated' : 'auto' }}
               className={cn('size-full transition-transform duration-200 group-hover:scale-103', a.modality === 'map' ? 'object-cover' : 'object-contain p-2')} />
           </div>
         ))}

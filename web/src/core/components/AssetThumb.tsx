@@ -11,7 +11,7 @@ export function AssetThumb({ asset, className }: { asset: AssetRow; className?: 
     <div className={cn('asset-thumb flex items-center justify-center overflow-hidden', checker, className)}>
       {img ? (
         <img
-          src={img}
+          src={asset.thumb_url ?? img}
           alt={asset.name}
           loading="lazy"
           className="max-h-full max-w-full object-contain"

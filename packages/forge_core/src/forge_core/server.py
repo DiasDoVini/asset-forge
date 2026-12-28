@@ -26,6 +26,7 @@ from .config import Settings, get_settings
 from .jobs import JobManager, JobRequest
 from .jobstore import JobStore
 from .local_guard import LocalGuard
+from .thumbs import thumb_url
 from .pipeline import get_registry
 from .project import Category, Project, ProjectRegistry, Style, normalize_folder
 from .content import ContentPolicyError
@@ -284,6 +285,7 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
             base = f"/files/{p.slug}/assets/{r['slug']}/v{r['version']:03d}"
             r["primary_url"] = f"{base}/{r['primary_file']}" if r.get("primary_file") else None
             r["preview_url"] = f"{base}/{r['preview_file']}" if r.get("preview_file") else None
+            r["thumb_url"] = thumb_url(p.slug, r["slug"], r["version"], r.get("preview_file"))
         return rows
 
     @app.post("/api/projects/{slug}/reindex")
@@ -558,6 +560,9 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
     from .souls_server import build_router as souls_router
 
     app.include_router(souls_router(projects, jobs))
+    from .thumbs import build_router as thumbs_router
+
+    app.include_router(thumbs_router(projects))
     from .pixel_server import build_router as pixel_router
 
     app.include_router(pixel_router(projects))

@@ -130,6 +130,7 @@ export type AssetRow = {
   preview_file: string | null
   primary_url: string | null
   preview_url: string | null
+  thumb_url?: string | null // small copy of the preview; null: use the original
   created: string
   version_count: number
   folder: string

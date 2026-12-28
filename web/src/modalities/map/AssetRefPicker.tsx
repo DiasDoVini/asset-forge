@@ -79,7 +79,7 @@ function PickerDialog({ project, initialProject, onClose, onPick }: { project: s
               onClick={() => onPick(refFor(project, source, r.slug))}>
               <div className="flex aspect-square items-center justify-center overflow-hidden rounded bg-muted">
                 {r.preview_url
-                  ? <img src={r.preview_url} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
+                  ? <img src={r.thumb_url ?? r.preview_url} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
                   : <Box className="size-6 text-muted-foreground" />}
               </div>
               <span className="truncate text-[11px]">{r.name || r.slug}</span>
