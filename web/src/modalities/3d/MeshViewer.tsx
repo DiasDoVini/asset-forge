@@ -107,7 +107,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
       {lookOpen && <LookPanel look={look} set={setLook} />}
 
       {stats && (
-        <div className="absolute bottom-2 left-2 rounded-md bg-background/80 px-2 py-1 font-mono text-[11px] leading-tight text-muted-foreground backdrop-blur">
+        <div className="absolute bottom-2 left-2 rounded-md overlay px-2 py-1 font-mono text-[11px] leading-tight text-muted-foreground">
           <div>{tr('{triangles} tris · {vertices} verts', { triangles: stats.triangles.toLocaleString(language()), vertices: stats.vertices.toLocaleString(language()) })}</div>
           <div>
             {formatLength(stats.size.x, units)} × {formatLength(stats.size.y, units)} × {formatLength(stats.size.z, units)}
@@ -121,7 +121,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
 function LookPanel({ look, set }: { look: Look; set: (patch: Partial<Look>) => void }) {
   const custom = look.color.startsWith("#") && !SWATCHES.some((s) => s.color === look.color)
   return (
-    <div className="absolute top-12 right-2 w-60 space-y-3 rounded-lg border bg-background/95 p-3 text-xs shadow-lg backdrop-blur">
+    <div className="absolute top-12 right-2 w-60 space-y-3 rounded-lg border overlay p-3 text-xs shadow-lg">
       <div className="space-y-1.5">
         <div className="font-medium">{tr('View color')}</div>
         <div className="flex flex-wrap items-center gap-1.5">

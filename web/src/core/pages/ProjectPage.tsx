@@ -13,6 +13,7 @@ import { NsfwBadge } from '../components/Nsfw'
 import { ChatPanel } from '../components/ChatPanel'
 import { PageBar } from '../components/PageHeader'
 import { ErrorState, LoadingState } from '../components/PageState'
+import { placeOf } from '../tools'
 import { tr } from '@/core/i18n'
 
 const OLD_TABS: Record<string, string> = { gerar: 'generate', refinar: 'refine', estilo: 'style' } // links from before the internationalization
@@ -21,7 +22,8 @@ const OLD_TABS: Record<string, string> = { gerar: 'generate', refinar: 'refine',
 export default function ProjectPage() {
   const { project = '', tab: param = 'assets' } = useParams()
   const tab = OLD_TABS[param] ?? param
-  const folder = useSearchParams()[0].get('f')
+  const [search] = useSearchParams()
+  const folder = search.get('f')
   const q = useQuery({ queryKey: ['project', project], queryFn: () => api.project(project) })
   const p = q.data
 
@@ -33,7 +35,7 @@ export default function ProjectPage() {
   const create = { to: `/p/${project}/create`, label: tr('Create') }
   const section = {
     chat: { title: tr('Assistant'), crumbs: [home], body: <ChatPanel project={p} /> },
-    generate: { title: tr('Tool'), crumbs: [home, create], body: <GeneratePanel project={p} /> },
+    generate: { title: placeOf(search.get('pipeline')), crumbs: [home, create], body: <GeneratePanel project={p} /> },
     refine: { title: tr('Guided generation'), crumbs: [home, create], body: <RefinePanel project={p} /> },
     style: { title: tr('Style'), crumbs: [home], body: <div className="h-full overflow-auto"><StyleSettings project={p} /></div> },
     jobs: { title: tr('Activity'), crumbs: [home], body: <div className="h-full overflow-auto p-4 md:p-6"><JobList project={p.slug} /></div> },

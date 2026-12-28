@@ -15,6 +15,16 @@ const LABELS: Record<string, string> = {
   language: tr('Language'), strength: tr('Strength'), template: tr('Layout'), theme: tr('Theme'), density: tr('Density'), resolution: tr('Resolution'), name: tr('Name'),
   animations: tr('Animations'), rig: tr('Skeleton'), texture: tr('Texture'), format: tr('Format'), aspect: tr('Aspect ratio'), end_image: tr('Last frame'),
   first_frame: tr('First frame'), assets: 'Assets', references: tr('References'), amount: tr('Amount'), speed: tr('Speed'), blend: tr('Blending'), strategy: tr('Strategy'),
+  // 3D and characters
+  remove: tr('What to take off'), loose_clothing: tr('Loose clothing'), extract: tr('Pieces to make separately'), notes: tr('Notes for the AI'), mannequin: tr('Use a mannequin as the pose'),
+  sets: tr('Movements'), names: tr('Other movements'), root_motion: tr('Move the character along'), naming: tr('Bone names'), fingers: tr('Finger bones'), mesh_fix: tr('Mesh fix'),
+  binding: tr('How the skin follows the bones'), facing: tr('Direction it faces'), check: tr('Check the movements'), fix_depth_tilt: tr('Straighten long objects'),
+  remove_background: tr('Remove the background'), side_views: tr('Other views'), strip_outline: tr('Remove the outline'), ratio: tr('Part to keep'), preserve_uv: tr('Keep the texture'),
+  preserve_boundary: tr('Keep the open edges'), octree_resolution: tr('Detail'), upscale: tr('Enlarge the image first'), margin: tr('Margin'), source_image: tr('Source image'),
+  views: tr('Views'), paint_views: tr('Number of views'), pbr: tr('Relief, metal and roughness maps'), roughness: tr('Roughness'), metallic: tr('Metal'), parts: tr('Parts'), pivot: tr('Base point'),
+  replace: tr('Replace the current ones'), max_colors: tr('Number of colors'), use_project_palette: tr('Use the project palette'), orientation_only: tr('Only fix inside-out faces'),
+  reconstruct_surface: tr('Rebuild the surface'), max_hole_edges: tr('Largest hole to close'), min_component_ratio: tr('Remove loose pieces smaller than'), target_height: tr('Final height'),
+  cleanup: tr('Cleanup'), smooth: tr('Smooth'), keep_colors: tr('Keep the colors'), hard_edges: tr('Hard edges'), lanes: tr('Lanes'), kit: tr('Models of the map'), use_llm: tr('Let the AI interpret the text'),
 }
 
 export function fieldLabel(name: string) {
@@ -28,6 +38,8 @@ const OPTIONS: Record<string, string> = {
   effect: tr('Effect'), free: tr('Free (no preparation)'), building: tr('Building'), vehicle: tr('Vehicle'), weapon: tr('Weapon'), standard: tr('Standard'), detailed: tr('Detailed'),
   extreme: tr('Maximum'), high: tr('High'), ultra: tr('Ultra'), impact: tr('Impact'), whoosh: tr('Swing (whoosh)'), foley: tr('Foley (steps, cloth)'), magic: tr('Magic'), explosion: tr('Explosion'),
   ambience: tr('Ambience'), voice_fx: tr('Voice'), sfx: tr('General effect'), none: tr('None'), auto: tr('Automatic'),
+  basic: tr('Basic'), combat: tr('Combat'), social: tr('Social'), all: tr('All'), fit: tr('Adjusted to the body'), keep: tr('As it is'), remove: tr('Take off'), clean: tr('Clean'), rebuild: tr('Rebuild'),
+  surface: tr('Surface'), volume: tr('Volume'), fast: tr('Fast'), sheet: tr('Sheet'), frames: tr('Frames'),
 }
 /** Readable name of a choice; technical values (sizes, formats, engines) stay as they are. */
 export const optionLabel = (value: string) => OPTIONS[value] ?? value

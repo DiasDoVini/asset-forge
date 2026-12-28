@@ -21,6 +21,7 @@ import { PageBody, PageHeader } from '../components/PageHeader'
 import { reducedTransparency, setReducedTransparency } from '../appearance'
 import { ErrorState, LoadingState } from '../components/PageState'
 import { LanguageSelect } from '@/core/components/LanguageSelect'
+import { useGenerators } from '../generators'
 import { tr } from '@/core/i18n'
 
 const TABS = [
@@ -91,7 +92,7 @@ function Appearance() {
 // ---------------------------------------------------------------- ComfyUI
 
 function stateOf(i: ComfyInstance): { label: string; tone: string } {
-  if (!i.installed) return { label: tr('Not installed'), tone: 'bg-zinc-500/20 text-zinc-300' }
+  if (!i.installed && !i.ready) return { label: tr('Not installed'), tone: 'bg-zinc-500/20 text-zinc-300' }
   if (i.ready) return { label: tr('Online'), tone: 'bg-emerald-500/20 text-emerald-300' }
   if (i.listening) return { label: tr('Loading…'), tone: 'bg-amber-500/20 text-amber-300' }
   if (i.starting) return { label: tr('Starting…'), tone: 'bg-amber-500/20 text-amber-300' }
@@ -109,7 +110,7 @@ function ComfyTab() {
   })
   const [busy, setBusy] = useState<string | null>(null)
   const list = inst.data ?? []
-  const online = list.filter((i) => i.ready).length
+  const { up, total } = useGenerators()
   const installed = list.filter((i) => i.installed)
 
   const act = async (i: ComfyInstance, action: 'start' | 'stop' | 'restart' | 'free' | 'interrupt') => {
@@ -147,7 +148,7 @@ function ComfyTab() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3 text-sm">
-        <span className="font-medium">{inst.isLoading ? '…' : tr('{online} of {count} installed online{tr}', { online, count: installed.length, tr: list.length > installed.length ? tr(' · {count} not installed', { count: list.length - installed.length }) : '' })}</span>
+        <span className="font-medium">{inst.isLoading ? '…' : tr('Generators: {up} of {total} ready', { up, total })}</span>
         <SupervisorNote sys={sys.data} />
         <div className="ml-auto flex gap-1.5">
           <Button size="sm" variant="ghost" onClick={() => qc.invalidateQueries({ queryKey: ['comfy-instances'] })} title={tr('Refresh now')}>
@@ -209,7 +210,7 @@ function InstanceCard({ i, busy, act }: {
             <code className="text-xs text-muted-foreground">:{i.port}</code>
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">{USED_BY[i.name]}</p>
-          {!i.installed && i.install_hint && (
+          {!i.installed && !i.ready && i.install_hint && (
             <p className="mt-2 text-xs">
               {tr('To install:')}{' '}
               {/^powershell /.test(i.install_hint) ? <code className="rounded bg-muted px-1">{i.install_hint}</code> : i.install_hint}

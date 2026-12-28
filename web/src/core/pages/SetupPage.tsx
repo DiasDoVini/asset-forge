@@ -112,7 +112,7 @@ export default function SetupPage() {
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <FolderOpen className="size-3.5" />{' '}{tr('Models in')}{' '}<code>{d.models_dir}</code>
+                  <FolderOpen className="size-3.5" />{' '}{tr('Models in')}{' '}<code className="wrap-anywhere">{d.models_dir}</code>
                   {!d.models_dir_exists && <span className="text-amber-300">{tr('(doesn\'t exist yet; it will be created)')}</span>}
                   {d.disk_free !== null && <span>{tr('· {fmtBytes} free', { fmtBytes: fmtBytes(d.disk_free) })}</span>}
                 </div>
@@ -178,7 +178,7 @@ function ItemRow({ it, d, onInstall, tasks }: { it: SetupItem; d: SetupOverview;
             </button>
             {it.required && <Badge variant="secondary">{tr('essential')}</Badge>}
             {it.license_use && <Badge variant="outline" className={LICENSE[it.license_use].tone} title={[it.license, it.license_note].filter(Boolean).join(': ')}>{LICENSE[it.license_use].label()}</Badge>}
-            <span className={cn('text-xs', st.tone)}>{st.label}{it.detail ? ` · ${it.detail}` : ''}</span>
+            <span className={cn('min-w-0 text-xs wrap-anywhere', st.tone)}>{st.label}{it.detail ? ` · ${it.detail}` : ''}</span>
           </div>
           <p className="text-xs text-muted-foreground">{it.description}</p>
           {it.needed_for && <p className="text-xs text-muted-foreground/80">{tr('Used in: {needed_for}', { needed_for: it.needed_for })}</p>}
@@ -191,7 +191,7 @@ function ItemRow({ it, d, onInstall, tasks }: { it: SetupItem; d: SetupOverview;
           )}
           {it.can_install && it.state !== 'ok' && !task && (
             <Button size="sm" variant={it.required ? 'default' : 'outline'} onClick={() => onInstall(it)}>
-              {it.state === 'partial' && it.files ? tr('Complete') : it.install_label}
+              {it.state === 'partial' && it.files ? tr('Complete') : INSTALL[it.install_label] ?? it.install_label}
             </Button>
           )}
           {it.can_install && it.state === 'ok' && it.group === 'comfy' && !task && it.id !== 'comfy-desktop' && (

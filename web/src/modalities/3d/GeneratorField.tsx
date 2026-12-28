@@ -10,7 +10,7 @@ import { tr } from '@/core/i18n'
 type Method = "auto" | "trellis2" | "hunyuan3d-2.1"
 
 const METHODS: { id: Method; title: string; note: string }[] = [
-  { id: "auto", title: tr('Automatic'), note: tr('TRELLIS.2 if its instance is running (port 8190); otherwise Hunyuan3D 2.1, with each one\'s default options.') },
+  { id: "auto", title: tr('Automatic'), note: tr('Uses TRELLIS.2 when it is running, otherwise Hunyuan3D 2.1.') },
   { id: "trellis2", title: tr('TRELLIS.2'), note: tr('Microsoft TRELLIS.2-4B: sharp edges, face and small parts, optional texture in the same run. ~4–8 min.') },
   { id: "hunyuan3d-2.1", title: tr('Hunyuan3D 2.1'), note: tr('Tencent Hunyuan3D 2.1: faster (~1 min), smoother shape. Also the one used with extra views (multi-view).') },
 ]

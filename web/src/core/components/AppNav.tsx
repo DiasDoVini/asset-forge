@@ -8,6 +8,7 @@ import {
 import { api, type Project } from '../api'
 import { pipelineTitle } from '../i18n/pipelines'
 import { allRoutes } from '../registry'
+import { useGenerators } from '../generators'
 import { byRecent, isKit, rememberProject } from '../recents'
 import { CreateProjectDialog } from './CreateProjectDialog'
 import { Button } from '@/components/ui/button'
@@ -146,7 +147,7 @@ function Item({ to, title, icon: Icon, match, rail, badge }: Entry & { rail: boo
     <Link to={to} aria-current={on ? 'page' : undefined} title={rail ? title : undefined} aria-label={rail ? title : undefined}
       className={cn('relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
         rail && 'justify-center px-0',
-        on ? 'bg-primary/12 font-medium text-foreground' : 'text-foreground/75 hover:bg-foreground/6 hover:text-foreground')}>
+        on ? 'bg-primary/12 font-medium text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary' : 'text-foreground/75 hover:bg-foreground/6 hover:text-foreground')}>
       <Icon className={cn('size-4.5 shrink-0', on ? 'text-primary' : 'text-muted-foreground')} />
       {!rail && <span className="truncate">{title}</span>}
       {rail && badge ? <span className="absolute top-1.5 right-2 size-2 rounded-full bg-primary" /> : badge}
@@ -170,12 +171,10 @@ function RunningJob({ compact }: { compact?: boolean }) {
 
 /** One line about the generation servers; details and controls are in Settings. */
 function Generators({ rail }: { rail: boolean }) {
-  const comfy = useQuery({ queryKey: ['comfy-instances'], queryFn: api.comfyInstances, refetchInterval: 20_000 })
-  const installed = (comfy.data ?? []).filter((i) => i.installed || i.ready)
-  const up = installed.filter((i) => i.ready).length
-  const tone = !comfy.data ? 'bg-muted-foreground' : up > 0 && up === installed.length ? 'bg-success' : up > 0 ? 'bg-warning' : 'bg-destructive'
-  const text = comfy.data ? tr('Generators: {up} of {total} ready', { up, total: installed.length }) : tr('Generators: checking…')
-  const detail = (comfy.data ?? []).map((i) => `${i.title}: ${i.ready ? tr('ready') : i.installed ? tr('stopped') : tr('not installed')}`).join('\n')
+  const { data, total, up } = useGenerators()
+  const tone = !data ? 'bg-muted-foreground' : up > 0 && up === total ? 'bg-success' : up > 0 ? 'bg-warning' : 'bg-destructive'
+  const text = data ? tr('Generators: {up} of {total} ready', { up, total }) : tr('Generators: checking…')
+  const detail = (data ?? []).map((i) => `${i.title}: ${i.ready ? tr('ready') : i.installed ? tr('stopped') : tr('not installed')}`).join('\n')
   return (
     <NavLink to="/options?tab=comfy" title={rail ? `${text}\n${detail}` : detail} aria-label={text}
       className={cn('mt-1 flex h-7 items-center gap-2.5 rounded-lg px-2.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring', rail && 'justify-center')}>

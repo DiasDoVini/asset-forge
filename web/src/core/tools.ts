@@ -7,7 +7,7 @@ import { pipelineTitle } from './i18n/pipelines'
 import { tr } from '@/core/i18n'
 
 /** One way of reaching a goal: a pipeline, a page of the project, or a dialog the Create page knows how to open. */
-export type Method = { title: string; pipeline?: string; page?: string; dialog?: 'sprite' }
+export type Method = { title: string; hub?: string /* shorter name on the Create card; '' leaves it out there */; pipeline?: string; page?: string; dialog?: 'sprite' }
 export type Goal = { id: string; mod: string; icon: ComponentType<{ className?: string }>; title: string; description: string; methods: Method[] }
 
 export const GOALS: Goal[] = [
@@ -16,7 +16,7 @@ export const GOALS: Goal[] = [
     { title: tr('In the style of a Soul'), pipeline: '2d.soul' }, { title: tr('With my checkpoint'), pipeline: '2d.checkpoint' }] },
   { id: 'model', mod: '3d', icon: Box, title: tr('3D model'), description: tr('An object ready for the game, from an image or a text'), methods: [
     { title: tr('From an image'), pipeline: '3d.image_to_3d' }, { title: tr('From a text'), pipeline: '3d.text_to_3d' },
-    { title: tr('Image with Meshy / Tripo'), pipeline: '3d.cloud_image_to_3d' }, { title: tr('Text with Meshy / Tripo'), pipeline: '3d.cloud_text_to_3d' }] },
+    { title: tr('Image with Meshy / Tripo'), hub: tr('In the cloud (Meshy / Tripo)'), pipeline: '3d.cloud_image_to_3d' }, { title: tr('Text with Meshy / Tripo'), hub: '', pipeline: '3d.cloud_text_to_3d' }] },
   { id: 'character', mod: '3d', icon: PersonStanding, title: tr('Character'), description: tr('A 3D character with skeleton and animations'), methods: [
     { title: tr('From a concept'), pipeline: '3d.character' }, { title: tr('I already have the model'), pipeline: '3d.character_rig' }] },
   { id: 'map', mod: 'map', icon: Map, title: tr('Map'), description: tr('Arena, dungeon, open world or VR map, editable'), methods: [
@@ -64,6 +64,12 @@ export function purposeOf(p: PipelineInfo): Purpose {
   for (const k of ['edit', 'animate', 'game', 'advanced'] as const) if (IDS[k].includes(p.id)) return k
   if (goalOf(p.id)) return 'make'
   return p.requires_input ? 'edit' : 'advanced'
+}
+
+/** Where a tool lives, for the page title: its goal ("3D model") or its purpose ("Edit"). */
+export function placeOf(id: string | null): string {
+  const purpose = (['edit', 'animate', 'game', 'advanced'] as const).find((k) => IDS[k].includes(id ?? ''))
+  return goalOf(id ?? '')?.title ?? PURPOSES.find((x) => x.id === purpose)?.title ?? tr('Tool')
 }
 
 /** Tools listed next to the open one: the other ways to the same goal, or those with the same purpose and modality. */

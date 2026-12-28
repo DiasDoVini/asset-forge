@@ -67,7 +67,7 @@ export function CloudField({ value, set, project, values = {}, setField, root }:
       {service && !service.available && (
         <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
           {tr("No {service} key yet.", { service: service.title })}{" "}
-          <Link to="/options?tab=cloud" className="underline underline-offset-2">{tr("Paste yours in Options")}</Link>
+          <Link to="/options?tab=cloud" className="underline underline-offset-2">{tr("Paste yours in Settings")}</Link>
         </p>
       )}
       {service?.error && <p role="alert" className="text-xs text-destructive">{service.error}</p>}

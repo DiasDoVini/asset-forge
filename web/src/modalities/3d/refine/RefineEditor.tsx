@@ -153,7 +153,7 @@ export function RefineEditor({ asset, project }: PanelProps) {
             ? { LEFT: undefined as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
             : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }} />
         </Canvas>
-        <div className="absolute top-2 left-2 flex flex-wrap gap-1 rounded-md bg-background/80 p-1 text-xs backdrop-blur">
+        <div className="absolute top-2 left-2 flex flex-wrap gap-1 rounded-md overlay p-1 text-xs">
           <ToolButton active={tool === "brush"} onClick={() => setTool("brush")} icon={<Brush />} label={tr('Brush')} />
           <ToolButton active={tool === "erase"} onClick={() => setTool("erase")} icon={<Eraser />} label={tr('Erase')} />
           <ToolButton active={tool === "volume"} onClick={() => setTool("volume")} icon={<Box />} label={tr('Volume')} />
@@ -164,7 +164,7 @@ export function RefineEditor({ asset, project }: PanelProps) {
         </div>
         {brushing && <p className="absolute bottom-2 left-2 rounded bg-background/80 px-2 py-1 text-[11px] text-muted-foreground">{tr('Left button paints · right rotates · middle pans · wheel zooms')}</p>}
         {busy && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm">
+          <div className="absolute inset-0 flex items-center justify-center bg-background/70">
             <span className="flex items-center gap-2 rounded-md bg-background px-3 py-2 text-sm shadow"><Loader2 className="size-4 animate-spin" />{busy}</span>
           </div>
         )}

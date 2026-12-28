@@ -179,7 +179,7 @@ export function CharacterPanel({ asset, project }: PanelProps) {
           {lib.isLoading && <p className="text-xs text-muted-foreground"><Loader2 className="mr-1 inline size-3 animate-spin" />{tr('Reading the library…')}</p>}
           {noLibrary && (
             <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
-              {tr('No animation library found. Set the folder in')}{' '}<Link className="underline" to="/options?tab=anim">{tr('Options › 3D animations')}</Link>.
+              {tr('No animation library found. Set the folder in')}{' '}<Link className="underline" to="/options?tab=anim">{tr('Settings › 3D animations')}</Link>.
             </p>
           )}
           <div className="grid grid-cols-2 gap-1">

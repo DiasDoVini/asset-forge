@@ -173,7 +173,7 @@ export function SkeletonEditor({ asset, project }: PanelProps) {
           <OrbitControls makeDefault />
         </Canvas>
         {busy && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm">
+          <div className="absolute inset-0 flex items-center justify-center bg-background/70">
             <span className="flex items-center gap-2 rounded-md bg-background px-3 py-2 text-sm shadow"><Loader2 className="size-4 animate-spin" />{busy}</span>
           </div>
         )}

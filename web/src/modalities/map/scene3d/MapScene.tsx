@@ -819,7 +819,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
           <Editor3D edit={edit} hm={hm} exag={exag} volumes={volumes} volumeGroup={volumeGroup} ground={ground} geometry={geometry} splat={splat} doc={doc} kinds={kinds} objects={items} onPreview={onPreview} />
         )}
       </Canvas>
-      <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1 rounded-md bg-background/80 p-1 text-xs backdrop-blur">
+      <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1 rounded-md overlay p-1 text-xs">
         <Button size="xs" variant={mode === 'orbit' ? 'secondary' : 'ghost'} onClick={() => setMode('orbit')} aria-pressed={mode === 'orbit'} title={tr('Orbit camera')}>
           <Orbit />{' '}{tr('Orbit')}
         </Button>

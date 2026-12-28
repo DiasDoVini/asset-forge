@@ -58,7 +58,7 @@ function typeOf(s: JsonSchema): string {
   return t ?? 'string'
 }
 
-const HALF = new Set(['width', 'height'])   // short fields that share a row
+const HALF = new Set(['width', 'height', 'target_faces'])   // short fields that share a row
 
 export const humanize = fieldLabel
 
@@ -78,7 +78,7 @@ export function SchemaForm({ schema, value, onChange, hidden = [], custom = {}, 
 
   const row = (name: string) => {
     const ctx: FieldCtx = { name, schema: props[name], value: value[name], set: (v) => setField(name, v), required: required.has(name) }
-    return <div key={name} className={cn('min-w-0', !(HALF.has(name) && props[name]) && 'sm:col-span-2')}>{custom[name] ? custom[name](ctx) : <Field {...ctx} root={schema} />}</div>
+    return <div key={name} className={cn('min-w-0 self-end', !(HALF.has(name) && props[name]) && 'sm:col-span-2')}>{custom[name] ? custom[name](ctx) : <Field {...ctx} root={schema} />}</div>
   }
   const up = essential ? names.filter((n) => essential.has(n)) : names
   const advanced = essential ? names.filter((n) => !essential.has(n)) : []
@@ -215,8 +215,45 @@ function Field({ name, schema: raw, value, set, required, root }: FieldCtx & { r
     )
   }
 
+  if (t === 'object' && base.properties) {
+    // a group of settings (e.g. the animations of a character): its own fields, stored together
+    const group = (value as Values | undefined) ?? {}
+    return (
+      <fieldset className="grid gap-4 rounded-xl border p-4">
+        <legend className="px-1 text-sm font-medium">{humanize(name)}</legend>
+        {Object.entries(base.properties).map(([k, schema]) => (
+          <Field key={k} name={k} schema={schema} value={group[k]} required={false} root={root} set={(v) => {
+            const next = { ...group }
+            if (v === undefined) delete next[k]
+            else next[k] = v
+            set(Object.keys(next).length ? next : undefined)
+          }} />
+        ))}
+      </fieldset>
+    )
+  }
+
   if (t === 'array') {
     const arr = Array.isArray(value) ? (value as string[]) : []
+    const choices = base.items && resolve(base.items, root).enum?.map(String)
+    if (choices) {
+      return (
+        <div role="group" aria-label={humanize(name)}>
+          <FieldLabel name={name} schema={base} required={required} />
+          <div className="flex flex-wrap gap-1.5">
+            {choices.map((c) => {
+              const on = arr.includes(c)
+              return (
+                <button key={c} type="button" aria-pressed={on} onClick={() => { const next = on ? arr.filter((x) => x !== c) : [...arr, c]; set(next.length ? next : undefined) }}
+                  className={cn('h-8 rounded-full border px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring', on ? 'border-primary/50 bg-primary/15 font-medium text-primary' : 'text-foreground/80 hover:bg-foreground/6')}>
+                  {optionLabel(c)}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )
+    }
     const isColor = /palette|colors?$/.test(name)
     return (
       <div>

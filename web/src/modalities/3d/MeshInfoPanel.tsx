@@ -63,7 +63,7 @@ export function MeshInfoPanel({ asset, project }: PanelProps) {
           )}
           {textured && (
             <Button size="sm" variant="outline" className="w-full justify-start" nativeButton={false} render={<Link to={action("3d.bake_pbr")} />}>
-              <Layers />{tr('PBR maps (color, metallic, roughness, normal)')}
+              <Layers />{tr('Relief, metal and roughness maps')}
             </Button>
           )}
         </Section>

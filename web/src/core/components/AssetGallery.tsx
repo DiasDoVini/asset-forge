@@ -337,7 +337,7 @@ function AssetCard({ a, project, selected, selecting, showFolder, onToggle, onOp
         </div>
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           <span style={modVars(a.modality)} className="mod-tint rounded-md px-1.5 py-px font-medium" title={a.kind}>{modLabel(a.modality)}</span>
-          <span className="ml-auto">v{a.version}{a.version_count > 1 && ` · ${a.version_count}`}</span>
+          <span className="ml-auto">v{a.version}</span>
         </div>
         {showFolder && a.folder && (
           <button className="flex max-w-full items-center gap-1 truncate text-xs text-muted-foreground hover:text-foreground"
@@ -345,7 +345,7 @@ function AssetCard({ a, project, selected, selecting, showFolder, onToggle, onOp
               e.stopPropagation()
               onFolder(a.folder)
             }} title={`/${a.folder}`}>
-            <Folder className="size-3 shrink-0" /> <span className="truncate">{a.folder}</span>
+            <Folder className="size-3 shrink-0" /> <span className="truncate">{a.folder.split('/').pop()}</span>
           </button>
         )}
       </div>

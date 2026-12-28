@@ -183,7 +183,7 @@ export function StyleSettings({ project }: { project: Project }) {
         {blocksErr && <p className="text-xs text-destructive">{blocksErr}</p>}
       </section>
 
-      <div className="sticky bottom-0 flex justify-end border-t bg-background/80 py-3 backdrop-blur">
+      <div className="sticky bottom-0 flex justify-end border-t glass py-3">
         <Button onClick={() => save.mutate()} disabled={save.isPending}><Save />{' '}{tr('Save')}</Button>
       </div>
     </div>

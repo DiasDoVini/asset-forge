@@ -9,6 +9,7 @@ import { fieldLabel } from '../fields'
 import { modVars } from '../modality'
 import { essentialFields, siblings } from '../tools'
 import { AssetThumb } from './AssetThumb'
+import { readableSchema, toolSummary } from '../toolText'
 import { GpuHint } from './CreateHub'
 import { allFields } from '../registry'
 import { PromptField } from './PromptField'
@@ -86,6 +87,7 @@ export function GeneratePanel({ project }: { project: Project }) {
   const needsInput = pipeline?.requires_input && !values.input_asset
   const around = useMemo(() => pipeline && siblings(pipeline, pipelines), [pipeline, pipelines])
   const essential = useMemo(() => (pipeline ? essentialFields(pipeline) : undefined), [pipeline])
+  const schema = useMemo(() => pipeline && readableSchema(pipeline, (n) => n in allFields()), [pipeline])
   const saveHint = pipeline?.same_asset && !asset
     ? (values.input_asset ? tr('new version of {asset}', { asset: String(values.input_asset).split('@')[0] }) : tr('new version of the starting asset'))
     : `${asset || tr('automatic name')} · ${folder ? `/${folder}` : tr('automatic folder')}`
@@ -142,7 +144,10 @@ export function GeneratePanel({ project }: { project: Project }) {
           >
             <div>
               <h2 className="text-[22px] leading-tight font-semibold tracking-tight">{pipelineTitle(pipeline)}</h2>
-              <p className="mt-1 text-sm text-muted-foreground">{pipeline.description}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{toolSummary(pipeline)}</p>
+              {toolSummary(pipeline) !== pipeline.description && (
+                <details key={pipeline.id} className="mt-1 text-xs text-muted-foreground"><summary className="w-fit cursor-pointer rounded hover:text-foreground">{tr('How it works')}</summary><p className="mt-1 leading-relaxed">{pipeline.description}</p></details>
+              )}
             </div>
 
             {pipeline.accepts_input && (
@@ -187,7 +192,7 @@ export function GeneratePanel({ project }: { project: Project }) {
 
             <SchemaForm
               key={formKey}
-              schema={pipeline.params_schema}
+              schema={schema!}
               essential={essential}
               value={values}
               onChange={setValues}
@@ -289,7 +294,7 @@ export function GeneratePanel({ project }: { project: Project }) {
         )}
       </section>
 
-      <aside className="border-t p-4 md:col-span-2 xl:col-span-1 xl:overflow-auto xl:border-t-0 xl:border-l">
+      <aside className="border-t p-4 has-data-empty:hidden md:col-span-2 xl:has-data-empty:block xl:col-span-1 xl:overflow-auto xl:border-t-0 xl:border-l">
         <Results project={project} />
       </aside>
     </div>
@@ -320,7 +325,7 @@ function Results({ project }: { project: Project }) {
           <span className="flex items-center gap-2 border-t px-3 py-2 text-sm"><span className="min-w-0 flex-1 truncate font-medium">{row.name || row.slug}</span><span className="text-xs text-primary">{tr('Open')}</span></span>
         </Link>
       ) : (
-        <div className="flex aspect-square max-h-72 w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+        <div data-empty className="flex aspect-square max-h-72 w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">
           <ImageIcon className="size-6 opacity-60" />{tr('The result shows up here.')}
         </div>
       )}

@@ -146,8 +146,8 @@
     --chart-3: var(--mod-audio);
     --chart-4: var(--mod-pixel);
     --chart-5: var(--mod-vfx);
-    --glow-1: oklch(0.5 0.16 282 / 20%);
-    --glow-2: oklch(0.7 0.12 215 / 9%);
+    --glow-1: oklch(0.52 0.2 285 / 34%);
+    --glow-2: oklch(0.68 0.14 215 / 20%);
     --sidebar: var(--card);
     --sidebar-foreground: var(--foreground);
     --sidebar-primary: var(--primary);
@@ -194,11 +194,11 @@ html[data-nsfw="hidden"] .asset-thumb > * {
    glass: sidebar, headers and sticky bars; glass-popover: menus and dialogs. Never over a live WebGL canvas
    (blurring it on every frame is expensive): use `overlay` there. */
 @utility glass {
-  background-color: color-mix(in oklch, var(--card) 72%, transparent);
-  backdrop-filter: blur(16px) saturate(140%);
+  background-color: color-mix(in oklch, var(--card) 62%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
 }
 @utility glass-popover {
-  background-color: color-mix(in oklch, var(--popover) 88%, transparent);
+  background-color: color-mix(in oklch, var(--popover) 82%, transparent);
   backdrop-filter: blur(16px) saturate(140%);
 }
 @utility overlay {
