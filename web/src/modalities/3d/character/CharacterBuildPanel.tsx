@@ -192,7 +192,7 @@ function Stages({ build, project, marks, busy, onMark }: {
         return (
           <section key={title} className="space-y-2">
             <h3 className="text-sm font-semibold">{title}</h3>
-            <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+            <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]">
               {steps.map((s) => <StepCard key={s.id} step={s} project={project} mark={marks[s.id]} busy={busy} onMark={(v) => onMark(s.id, v)} />)}
             </div>
           </section>
@@ -220,7 +220,7 @@ function StepCard({ step, project, mark, busy, onMark }: {
           <StatusBadge step={step} />
         </div>
         {step.error && step.status === "failed" && <p className="text-xs text-destructive">{step.error}</p>}
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {step.status === "review" && !step.todo && (
             <Button size="sm" variant={mark === "approve" ? "default" : "outline"} aria-pressed={mark === "approve"} disabled={busy} onClick={() => onMark("approve")}>
               <Check className="size-3.5" />{tr("Approve")}
@@ -252,12 +252,12 @@ function ItemForm({ row, onChange, onRemove }: { row: ItemRow; onChange: (r: Ite
     <div className="space-y-1.5 rounded-md border p-2">
       <div className="flex gap-1">
         <Input className="h-7 text-xs" placeholder={tr("e.g. sword")} value={row.name} onChange={set("name")} aria-label={tr("Item name")} />
-        <NativeSelect size="sm" value={row.slot} onChange={set("slot")} aria-label={tr("Place on the character")}>
-          {SLOTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </NativeSelect>
         <Button size="icon" variant="ghost" className="size-7 shrink-0" onClick={onRemove} aria-label={tr("Remove item")}><Trash2 className="size-3.5" /></Button>
       </div>
       <Input className="h-7 text-xs" placeholder={tr("What it looks like (in English works best)")} value={row.description} onChange={set("description")} aria-label={tr("Item description")} />
+      <NativeSelect size="sm" className="w-full" value={row.slot} onChange={set("slot")} aria-label={tr("Place on the character")}>
+        {SLOTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </NativeSelect>
       <details className="text-xs">
         <summary className="cursor-pointer text-muted-foreground">{tr("Source and placement")}</summary>
         <div className="mt-1.5 space-y-1.5">

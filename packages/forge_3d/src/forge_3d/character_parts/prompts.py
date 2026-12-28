@@ -20,8 +20,8 @@ HEAD = (
 BODY = (
     "Turn this into a clean 3D character body reference: one single figure, whole body from the top of the head to the soles, "
     "perfectly straight front view, symmetrical A-pose, arms straight and held 40 degrees away from the body, legs straight and "
-    "slightly apart, open relaxed empty hands with separated fingers.{remove} Long hair is tied up behind the head, the neck and "
-    "shoulders are visible. Keep the same face, body proportions, clothes, armor, colors and art style: {outfit}.{notes} "
+    "slightly apart, hands empty, open and relaxed, with separated fingers; the same gloves or gauntlets stay on "
+    "the hands if the character wears any.{remove} Hair is pinned up close to the head, nothing hangs on the neck or shoulders. Keep the same face, body proportions, clothes, armor, colors and art style: {outfit}.{notes} "
     + LIGHT + " " + BACKGROUND)
 
 ITEM = (
