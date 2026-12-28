@@ -90,7 +90,7 @@ KITS: dict[str, Kit] = {k.id: k for k in [
         *CC0, "Asset Forge", "", _starter_use()),
     _kaykit("medieval", "KayKit Medieval Hexagon", "Medieval buildings in four team colors, towers, castles, trees, "
             "rocks and props.", "KayKit-Medieval-Hexagon-Pack-1.0", "84fa4e91af6a88989be7c99e0891cede11f2ca38",
-            65_400_000, 6.0, {
+            8_400_000, 6.0, {
                 "tree": ("tree_single_A", "tree_single_B"), "bush": ("waterplant_A", "waterplant_B"),
                 "rock": ("rock_single_A", "rock_single_C", "rock_single_E"), "cliff": ("rock_single_B", "rock_single_D"),
                 "crate": ("crate_A_big", "crate_B_big", "barrel"), "loot": ("crate_open",),
@@ -102,20 +102,20 @@ KITS: dict[str, Kit] = {k.id: k for k in [
                 "core:0": ("building_castle_blue",), "core:1": ("building_castle_red",),
                 "shop:0": ("building_market_blue",), "shop:1": ("building_market_red",)}, ("hex_", "cloud_")),
     _kaykit("dungeon", "KayKit Dungeon", "Barrels, crates, chests, columns, banners, torches and walls.",
-            "KayKit-Dungeon-Remastered-1.0", "b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07", 44_900_000, 1.0, {
+            "KayKit-Dungeon-Remastered-1.0", "b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07", 6_400_000, 1.0, {
                 "crate": ("barrel_large", "crates_stacked", "box_large"), "loot": ("chest", "chest_gold"),
                 "ruin": ("wall_broken", "pillar_decorated"), "brazier": ("torch_lit",)}),
     _kaykit("city", "KayKit City Builder", "City buildings, cars, street lights and street props.",
-            "KayKit-City-Builder-Bits-1.0", "63976910ca04d16f0fc531b9c614244be8128713", 10_000_000, 5.0, {
+            "KayKit-City-Builder-Bits-1.0", "63976910ca04d16f0fc531b9c614244be8128713", 1_000_000, 5.0, {
                 "building": tuple(f"building_{c}_withoutBase" for c in "ABCDEFGH"), "lamp": ("streetlight",),
                 "vehicle": ("car_sedan", "car_hatchback", "car_taxi", "car_police"),
                 "crate": ("box_A", "box_B", "dumpster"), "bush": ("bush",)}, ("road_", "base")),
     _kaykit("halloween", "KayKit Halloween", "Graves, crypts, dead trees, autumn pines, fences and lanterns.",
-            "KayKit-Halloween-Bits-1.0", "6dc69bf6b2fa766a985754f35ec6a0324090e6c6", 10_300_000, 1.0, {
+            "KayKit-Halloween-Bits-1.0", "6dc69bf6b2fa766a985754f35ec6a0324090e6c6", 1_200_000, 1.0, {
                 "grave": ("grave_A", "grave_B", "gravestone"), "lamp": ("lantern_standing",), "fence": ("fence",),
                 "ruin": ("crypt", "arch"), "statue": ("shrine",)}),
     _kaykit("prototype", "KayKit Prototype", "Grey-box pieces: dummies, targets, crates, barrels, walls, ramps and "
-            "primitives.", "KayKit-Prototype-Bits-1.0", "bb159596f4f5106b663741d002c8eb45c80c0f41", 9_300_000, 1.0, {
+            "primitives.", "KayKit-Prototype-Bits-1.0", "bb159596f4f5106b663741d002c8eb45c80c0f41", 800_000, 1.0, {
                 "crate": ("Box_A", "Box_B", "Barrel_A", "Barrel_B"), "dummy": ("Dummy_Base",),
                 "prop": ("Primitive_Cube",), "artifact": ("Coin_A",)}),
 ]}
