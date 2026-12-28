@@ -828,7 +828,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
           {report && (
             <button type="button" className={cn('absolute rounded px-2 py-1 text-xs font-medium', view3d ? 'bottom-10 left-2 z-20' : 'top-2 right-2', report.ok ? 'bg-emerald-600/90 text-white' : 'bg-destructive/90 text-white')}
               onClick={() => { setSide('report'); setPanel(true) }}>
-              {report.ok ? tr('Validators pass') : tr('{count} validator errors', { count: errors })}
+              {report.ok ? tr('Validators pass') : errors === 1 ? tr('1 validator error') : tr('{count} validator errors', { count: errors })}
             </button>
           )}
         </div>

@@ -564,6 +564,13 @@ function EnvLight({ intensity }: { intensity: number }) {
   return null
 }
 
+/** Tells when the terrain has been on screen: the first frame compiles the shaders and can take seconds. */
+function FirstFrame({ onDrawn }: { onDrawn: () => void }) {
+  const frames = useRef(0)
+  useFrame(() => { if (++frames.current === 2) onDrawn() })
+  return null
+}
+
 export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   project: string
   doc: MapDoc
@@ -761,6 +768,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   const sun: [number, number, number] = [W / 2 + Math.sin(az) * Math.cos(alt) * S, Math.sin(alt) * S, H / 2 - Math.cos(az) * Math.cos(alt) * S]
   const amb = daylight ? 1.1 : look?.ambient ?? 1
   const brushTool = !!edit && (edit.tool === 'sculpt' || edit.tool === 'paint' || edit.tool === 'object' || SPAN_TOOLS.includes(edit.tool))
+  const [drawn, setDrawn] = useState(false)
   const loadingTex = !!hm && (!surface || !splat)
 
   return (
@@ -813,6 +821,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
           <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI * 0.49} minDistance={2} maxDistance={S * 3}
             mouseButtons={{ LEFT: brushTool ? (null as unknown as THREE.MOUSE) : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: brushTool ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN }} />
         )}
+        {hm && !drawn && <FirstFrame onDrawn={() => setDrawn(true)} />}
         {showTimes && nav && times && geometry && <TravelOverlay nav={nav} times={times} colors={teamColors} geometry={geometry} w={W} h={H} heightAt={heightAt} />}
         <CameraRig w={W} h={H} mode={mode} resetKey={resetKey} targetRef={target} />
         {edit && hm && !inside && (
@@ -887,9 +896,9 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
           </div>
         </div>
       )}
-      {(loadingTex || !hm) && !error && (
-        <p role="status" className={hm ? 'absolute right-2 bottom-10 flex items-center gap-1 rounded overlay px-2 py-1 text-xs text-muted-foreground' : 'pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/80'}>
-          <Loader2 className="size-3 animate-spin" />{!hm ? tr('Loading terrain…') : tr('Loading textures…')}
+      {(loadingTex || !drawn) && !error && (
+        <p role="status" className={drawn ? 'absolute right-2 bottom-10 flex items-center gap-1 rounded overlay px-2 py-1 text-xs text-muted-foreground' : 'pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/80'}>
+          <Loader2 className="size-3 animate-spin" />{!drawn ? tr('Loading terrain…') : tr('Loading textures…')}
         </p>
       )}
       {error && <p className="absolute right-2 bottom-10 rounded bg-destructive/90 px-2 py-1 text-[11px] text-white">{error}</p>}
