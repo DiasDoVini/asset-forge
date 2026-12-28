@@ -7,6 +7,7 @@ from forge_core import Modality
 
 from .anim_pipelines import ANIM_PIPELINES
 from .character import CHARACTER_PIPELINES
+from .character_parts.pipelines import PIPELINES as CHARACTER_PARTS_PIPELINES
 from .cloud_pipelines import CLOUD_PIPELINES
 from .edit_pipelines import EDIT_PIPELINES
 from .exporters import EXPORTERS
@@ -21,7 +22,7 @@ modality = Modality(
     name="3d",
     title="3D",
     description="3D meshes for games and 3D printing: text/image to 3D, manual and AI editing, region refinement, texturing/painting, part animation, character rigging with library animations, simplify, low poly, repair, print prep, part splitting.",
-    pipelines=GEN_PIPELINES + EDIT_PIPELINES + REFINE_PIPELINES + TEX_PIPELINES + ANIM_PIPELINES + CHARACTER_PIPELINES + CLOUD_PIPELINES + PIPELINES,
+    pipelines=GEN_PIPELINES + EDIT_PIPELINES + REFINE_PIPELINES + TEX_PIPELINES + ANIM_PIPELINES + CHARACTER_PIPELINES + CHARACTER_PARTS_PIPELINES + CLOUD_PIPELINES + PIPELINES,
     exporters=EXPORTERS,
     importers=IMPORTERS,
     refiners=REFINERS,

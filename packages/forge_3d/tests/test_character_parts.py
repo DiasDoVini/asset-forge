@@ -1,0 +1,297 @@
+"""Characters by parts: the geometry of joining, the rig's extra bones, and the bookkeeping of a build."""
+import json
+import struct
+
+import numpy as np
+import pytest
+import trimesh
+from PIL import Image
+
+from forge_3d.character_parts import cape, fit, flow, prompts, refs, rig
+from forge_3d.geometry import skeleton as sk
+from forge_3d.geometry.anim import SKIN_KEY, Clip, Key, Part, Rig, Skin, Track, export_glb, join_pieces, load_skin, save_skin, skin_pieces
+from forge_3d.geometry.pbr import PBRMaps, with_maps
+
+
+def painted(mesh: trimesh.Trimesh, color) -> trimesh.Trimesh:
+    uv = np.random.default_rng(0).random((len(mesh.vertices), 2))
+    mesh = trimesh.Trimesh(mesh.vertices, mesh.faces, process=False)
+    mesh.visual = trimesh.visual.TextureVisuals(uv=uv, material=trimesh.visual.material.PBRMaterial())
+    return with_maps(mesh, PBRMaps(Image.new("RGB", (16, 16), color), None, None, None))
+
+
+def test_clip_cuts_triangles_at_the_line():
+    box = painted(trimesh.creation.box((1, 1, 1)).subdivide(), (200, 10, 10))
+    cut = fit.clip(box, 0.13 - np.asarray(box.vertices)[:, 1])
+    assert cut.bounds[1][1] == pytest.approx(0.13)
+    assert cut.bounds[0][1] == pytest.approx(-0.5)
+    assert len(cut.visual.uv) == len(cut.vertices)
+    only = np.zeros(len(box.faces), bool)
+    assert len(fit.clip(box, 0.13 - np.asarray(box.vertices)[:, 1], only=only).faces) == len(box.faces)
+
+
+def test_tones_tell_skin_from_hair_in_the_shade():
+    t = fit.Tones(np.array([0.85, 0.6, 0.5]), np.array([0.3, 0.15, 0.08]))
+    assert t.distinct
+    assert t.is_skin(np.array([[0.55, 0.39, 0.33]])).all()          # shaded skin
+    assert t.is_hair(np.array([[0.2, 0.1, 0.05]])).all()
+    assert not t.is_skin(np.array([[0.1, 0.2, 0.8]])).any()         # blue cloth
+    assert not t.is_hair(np.array([[0.1, 0.2, 0.8]])).any()
+
+
+def test_profile_helpers_are_periodic():
+    p = np.full(fit.BINS, np.nan)
+    p[3], p[40] = 1.0, 2.0
+    full = fit._fill(p, 0.01)
+    assert np.isfinite(full).all() and full.min() >= 0.99 and full.max() <= 2.01
+    assert fit._at(full, np.array([-np.pi]))[0] == pytest.approx(fit._at(full, np.array([np.pi - 1e-9]))[0], abs=1e-6)
+
+
+JOINTS = {"root": (None, (0, 0, 0)), "pelvis": ("root", (0, 1.0, 0)), "spine_01": ("pelvis", (0, 1.1, 0)), "spine_02": ("spine_01", (0, 1.2, 0)),
+          "spine_03": ("spine_02", (0, 1.35, 0)), "neck_01": ("spine_03", (0, 1.5, 0)), "Head": ("neck_01", (0, 1.58, 0.01)),
+          "Head_leaf": ("Head", (0, 1.78, 0.01))}
+for s, d in (("l", 1), ("r", -1)):
+    JOINTS |= {f"clavicle_{s}": ("spine_03", (0.03 * d, 1.45, 0)), f"upperarm_{s}": (f"clavicle_{s}", (0.18 * d, 1.45, 0)),
+               f"lowerarm_{s}": (f"upperarm_{s}", (0.3 * d, 1.22, 0)), f"hand_{s}": (f"lowerarm_{s}", (0.4 * d, 1.0, 0)),
+               f"index_01_{s}": (f"hand_{s}", (0.44 * d, 0.92, 0.03)), f"middle_01_{s}": (f"hand_{s}", (0.44 * d, 0.92, 0.0)),
+               f"pinky_01_{s}": (f"hand_{s}", (0.44 * d, 0.92, -0.03)),
+               f"thigh_{s}": ("pelvis", (0.09 * d, 0.95, 0)), f"calf_{s}": (f"thigh_{s}", (0.1 * d, 0.5, 0)),
+               f"foot_{s}": (f"calf_{s}", (0.1 * d, 0.08, 0)), f"ball_{s}": (f"foot_{s}", (0.1 * d, 0.02, 0.12))}
+
+
+@pytest.fixture(scope="module")
+def person():
+    pos = {k: np.array(p, float) for k, (_, p) in JOINTS.items()}
+    def limb(a, b, r):
+        return trimesh.creation.cylinder(radius=r, segment=[pos[a], pos[b]], sections=16).subdivide()
+    body = trimesh.util.concatenate([trimesh.creation.box((0.32, 0.55, 0.2), trimesh.transformations.translation_matrix((0, 1.2, 0))).subdivide().subdivide()]
+                                    + [limb(f"{a}_{s}", f"{b}_{s}", r) for s in "lr" for a, b, r in
+                                       (("upperarm", "lowerarm", 0.04), ("lowerarm", "hand", 0.035), ("thigh", "calf", 0.07), ("calf", "foot", 0.05))])
+    body.apply_translation([0, -body.bounds[0][1], 0])
+    head = trimesh.creation.icosphere(3, 0.12)
+    head.apply_translation([0, 1.68, 0.01])
+    skel = sk.Skeleton([sk.Joint(n, p, np.array(q, float), n not in ("root", "Head_leaf")) for n, (p, q) in JOINTS.items()], template="humanoid-unreal")
+    return painted(body, (30, 60, 200)), painted(head, (220, 160, 130)), skel
+
+
+@pytest.fixture
+def no_blender(monkeypatch):
+    monkeypatch.setattr("forge_3d.blender.find", lambda: None)
+
+
+@pytest.fixture
+def rigged(person, no_blender):
+    body, head, skel = person
+    joints = {j.name: j.position for j in skel.joints}
+    cloak = cape.make(body, joints)
+    lm = fit.landmarks(body, head, joints)
+    sword = fit.place_item(painted(trimesh.creation.box((0.05, 1.0, 0.02)), (90, 90, 90)), "hand_r", lm)
+    orb = fit.place_item(painted(trimesh.creation.icosphere(1, 0.1), (90, 200, 90)), "floating", lm)
+    return rig.build(body, head, skel, [rig.Item("sword", "hand_r", sword), rig.Item("magic orb", "floating", orb)], cloak)
+
+
+def test_cape_without_blender_hangs_behind(person, no_blender):
+    body, _, skel = person
+    notes = []
+    m = cape.make(body, {j.name: j.position for j in skel.joints}, length=0.8, on_log=notes.append)
+    assert any("Blender" in n for n in notes)
+    assert m.bounds[1][1] == pytest.approx(1.5, abs=0.12) and 0.1 < m.bounds[0][1] < 0.5
+    low = np.asarray(m.vertices)[np.asarray(m.vertices)[:, 1] < 0.9]
+    assert low[:, 2].max() < -0.05
+
+
+def test_held_item_leaves_the_hand_on_the_thumb_side(person):
+    _, _, skel = person
+    joints = {j.name: j.position for j in skel.joints}
+    for side in "lr":
+        grip, along, across, palm = fit.hand_frame(joints, side)
+        assert across[2] > 0.9                                  # thumbs forward
+        assert palm[0] * (1 if side == "r" else -1) > 0.5       # palms towards the body
+    body, head, _ = person
+    lm = fit.landmarks(body, head, joints)
+    s = fit.place_item(trimesh.creation.box((0.05, 1.0, 0.02)), "hand_r", lm, grip=0.1, size=1.0)
+    axis = s.extents
+    assert np.argmax(axis) == 2 and s.bounds[1][2] > 0.8 and s.bounds[0][2] < 0
+
+
+def test_rig_has_cloth_weapon_and_prop_bones(rigged):
+    names = [b.name for b in rigged.rig.bones]
+    assert {"weapon_r", "prop_magic_orb", "cape_01_01", "cape_05_05"} <= set(names)
+    assert rigged.rig.part("weapon_r").parent == "hand_r" and rigged.rig.part("cape_03_01").parent == "spine_03"
+    assert np.allclose(rigged.weights.sum(1), 1, atol=1e-5)
+    pieces = skin_pieces(rigged.mesh)
+    assert list(pieces) == ["body", "head", "cape", "sword", "magic_orb"]
+    start = sum(len(pieces[p].vertices) for p in ("body", "head", "cape"))
+    assert (rigged.joints[start:start + len(pieces["sword"].vertices), 0] == names.index("weapon_r")).all()
+
+
+def test_cloth_motion_closes_the_loop_and_keeps_out_of_the_legs(rigged):
+    walk = Clip(name="Sway_Loop", duration=1.0, loop=True, tracks=[Track(part="spine_03", keys=[
+        Key(t=t, rotation_deg=(0, 25 * np.sin(2 * np.pi * t), 0)) for t in np.linspace(0, 1, 9)])])
+    out = rig.add_motion(rigged, [walk])[0]
+    tracks = {t.part: t for t in out.tracks}
+    chain = tracks["cape_03_03"].keys
+    assert chain[0].rotation_deg == pytest.approx(chain[-1].rotation_deg, abs=1.0)
+    assert max(abs(a) for t in tracks.values() if t.part.startswith("cape") for k in t.keys for a in k.rotation_deg) < 120
+    bob = tracks["prop_magic_orb"].keys
+    assert bob[0].position == pytest.approx(bob[-1].position, abs=1e-6) and max(k.position[1] for k in bob) > 0.005
+
+
+def test_pieces_survive_file_and_export(tmp_path, rigged):
+    skin = Skin()
+    save_skin(rigged.mesh, tmp_path / "mesh.glb", skin)
+    assert [p.name for p in skin.pieces] == list(skin_pieces(rigged.mesh))
+    back = load_skin(tmp_path / "mesh.glb", skin)
+    assert np.allclose(back.vertices, rigged.mesh.vertices, atol=1e-5)
+    path = export_glb(rigged.rig, {SKIN_KEY: back}, [], tmp_path / "out.glb", skin=(rigged.joints, rigged.weights))
+    raw = path.read_bytes()
+    doc = json.loads(raw[20:20 + struct.unpack("<I", raw[12:16])[0]])
+    skinned = [n for n in doc["nodes"] if "skin" in n]
+    assert len(skinned) == 5 and len(doc["skins"]) == 1
+
+
+def test_edited_mesh_forgets_its_pieces():
+    a, b = trimesh.creation.box(), trimesh.creation.icosphere(1)
+    joined = join_pieces({"a": a, "b": b})
+    assert list(skin_pieces(joined.copy())) == ["a", "b"]
+    joined.update_faces(np.arange(len(joined.faces)) > 0)
+    assert skin_pieces(joined) == {}
+
+
+def test_glb_textures_become_jpeg(tmp_path):
+    from forge_3d.character_parts.finish import compact_glb
+
+    m = painted(trimesh.creation.icosphere(2), (200, 10, 10))
+    noise = Image.fromarray(np.random.default_rng(0).integers(0, 255, (256, 256, 3), dtype=np.uint8))
+    m = with_maps(m, PBRMaps(noise, None, None, None))
+    path = tmp_path / "a.glb"
+    m.export(path)
+    before = path.stat().st_size
+    compact_glb(path)
+    assert path.stat().st_size < before
+    assert len(trimesh.load(path, force="mesh").faces) == len(m.faces)
+
+
+# ---- references ----
+
+def test_head_crop_of_a_full_body_picture():
+    im = Image.new("RGB", (400, 800), (200, 200, 205))
+    im.paste((40, 60, 160), (140, 160, 260, 760))
+    im.paste((210, 160, 130), (170, 60, 230, 160))
+    x0, y0, x1, y1 = refs.head_crop(im)
+    assert x0 < 170 and x1 > 230 and y0 <= 60 and 160 < y1 < 400
+    assert refs.head_crop(im.crop((100, 40, 300, 240))) is None      # already a close-up
+
+
+def test_prompts_name_what_to_remove_and_keep():
+    text = prompts.body(["cape", "sword"], "blue tunic and brown boots")
+    assert "Remove the cape and sword." in text and "blue tunic and brown boots" in text and "separated fingers" in text
+    assert "{" not in text + prompts.head() + prompts.item("round shield", "held")
+    assert "same character face, unchanged" in prompts.head(["crown"]) and "the crown" in prompts.head(["crown"])
+
+
+# ---- the build ----
+
+def _build(**spec) -> flow.Build:
+    return flow.Build(name="royal-knight", concept="knight@v001", spec={"seed": 1, **spec})
+
+
+def _finish(b: flow.Build, status="approved") -> None:
+    """Pretend every step was made."""
+    p = b.params()
+    for step, needs, _ in flow.order(p):
+        b.steps[step] = flow.Step(id=step, status=status, asset=f"{step.replace(':', '-')}@v001", inputs={n: b.steps[n].asset for n in needs},
+                                  config=flow._digest(flow.config_of(step, p, b.concept)))
+
+
+def todo(b):
+    return [s["id"] for s in flow.plan(b) if s["todo"]]
+
+
+ITEMS = [{"name": "sword", "slot": "hand_r"}, {"name": "Pointed Hat", "slot": "head_top"}]
+
+
+def test_new_build_starts_with_the_references():
+    b = _build(items=ITEMS)
+    assert flow.view(b)["runnable"] == ["head_ref", "body_ref", "item_ref:sword", "item_ref:pointed-hat"]
+    assert flow.taken_off(_build(items=ITEMS, cape={}).params()) == ["cape", "sword", "Pointed Hat"]
+
+
+def test_redoing_the_head_leaves_the_body_alone():
+    b = _build(items=ITEMS)
+    _finish(b)
+    assert todo(b) == [] and flow.view(b)["finished"]
+    flow.review(b, redo=["head_3d"])
+    assert todo(b) == ["head_3d", "assembly", "finish"]
+    assert b.steps["head_3d"].history == ["head_3d@v001"] and b.steps["head_3d"].seed_offset == 1
+
+
+def test_moving_an_item_only_assembles_again():
+    b = _build(items=ITEMS)
+    _finish(b)
+    b.spec["items"] = [{**ITEMS[0], "placement": {"offset": [0, 0.1, 0]}}, ITEMS[1]]
+    assert todo(b) == ["assembly", "finish"]
+    b.spec["animations"] = {"sets": ["all"]}
+    b.spec["items"] = ITEMS
+    assert todo(b) == ["finish"]
+
+
+def test_review_gates_the_next_stage():
+    b = _build()
+    p = b.params()
+    for s in ("head_ref", "body_ref"):
+        b.steps[s] = flow.Step(id=s, status="review", asset=f"{s}@v001", config=flow._digest(flow.config_of(s, p, b.concept)))
+    assert flow.view(b)["waiting"] == ["head_ref", "body_ref"] and flow.view(b)["runnable"] == []
+    flow.review(b, approve=["head_ref"])
+    assert flow.view(b)["runnable"] == ["head_3d"]
+    flow.review(b, approve=["all"])
+    assert flow.view(b)["runnable"] == ["head_3d", "body_3d"]
+    with pytest.raises(ValueError):
+        flow.review(b, approve=["tail_ref"])
+
+
+def test_state_is_saved_and_names_are_safe(tmp_path):
+    class P:
+        root = tmp_path
+    flow.save(P, _build())
+    assert flow.load(P, "royal-knight").concept == "knight@v001"
+    assert [b.name for b in flow.listed(P)] == ["royal-knight"]
+    with pytest.raises(KeyError):
+        flow.load(P, "../royal-knight")
+
+
+def test_pipeline_runs_stage_by_stage(tmp_path, monkeypatch):
+    """The orchestrator with the heavy steps replaced: stops for review, goes on, resumes after a failure, redoes one part."""
+    from forge_core.project import Project
+    from forge_core.runner import run_pipeline
+
+    project = Project.create(tmp_path / "p")
+    concept = tmp_path / "concept.png"
+    Image.new("RGB", (64, 96), (120, 90, 60)).save(concept)
+    made, broken = [], {"body_3d"}
+
+    def produce(self, ctx, b, p, name, seed, span):
+        if name in broken:
+            raise RuntimeError("no memory")
+        made.append(name)
+        return f"{name}@v{sum(m == name for m in made):03d}"
+    monkeypatch.setattr(flow.CharacterParts, "_produce", produce)
+    monkeypatch.setattr(flow.CharacterParts, "_preview", lambda *a: None)
+
+    def go(**params):
+        return run_pipeline(project, "3d.character_parts", params, asset="royal-knight")
+
+    go(input_asset=str(concept), seed=5)
+    assert made == ["head_ref", "body_ref"]
+    with pytest.raises(RuntimeError):
+        go(approve=["all"])
+    assert flow.load(project, "royal-knight").steps["body_3d"].status == "failed"
+    broken.clear()
+    go()                                                         # resumes: the head is not made twice
+    assert made == ["head_ref", "body_ref", "head_3d", "body_3d"]
+    made.clear()
+    av = go(mode="one_shot", approve=["all"])
+    assert made == ["assembly", "finish"] and av.extra["character_build"]["finished"]
+    made.clear()
+    go(redo=["head_3d"], mode="one_shot")
+    assert made == ["head_3d", "assembly", "finish"]

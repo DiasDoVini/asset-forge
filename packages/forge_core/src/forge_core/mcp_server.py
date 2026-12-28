@@ -429,6 +429,37 @@ def refine_cancel(project: str, session_id: str) -> dict[str, Any]:
     return {"id": s.id, "status": s.status, "final": s.final}
 
 
+@mcp.tool(structured_output=False)
+def character_build(project: str, name: str | None = None, include_images: bool = True) -> list[Any]:
+    """State of a character being built by parts (pipeline 3d.character_parts): every step with its status, asset and
+    preview image, what waits for your review and what runs next. Without a name: the project's builds.
+
+    To start: run_pipeline("3d.character_parts", {"input_asset": "<concept>", "items": [...], "cape": {...}}, asset="<name>").
+    Then look at the previews here and go on with run_pipeline("3d.character_parts", {"approve": ["head_ref"], "redo":
+    ["body_ref"]}, asset="<name>") until finished. Check: the face is the concept's face; empty hands with separate fingers; no
+    neck gap; items at the right size and place (adjust items[].placement, head_fit); the poses do not tear."""
+    from forge_3d.character_parts import flow
+
+    from .content import is_nsfw
+
+    p = _projects().resolve(project)
+    if not name:
+        return [json.dumps([{k: v[k] for k in ("name", "concept", "waiting", "finished")} for v in map(flow.view, flow.listed(p))],
+                           ensure_ascii=False)]
+    try:
+        v = flow.view(flow.load(p, name))
+    except KeyError:
+        raise ValueError(tr("character build not found: {name}", name=name))
+    out: list[Any] = [json.dumps(v, ensure_ascii=False, default=str)]
+    if include_images and not is_nsfw(p):
+        wanted = v["waiting"] or [s["id"] for s in v["steps"] if s["preview"]][-1:]
+        for s in v["steps"]:
+            img = _thumb(flow.folder(p) / s["preview"], 1024) if s["id"] in wanted and s["preview"] else None
+            if img:
+                out += [s["id"], img]
+    return out
+
+
 # ---------------------------------------------------------------- creator souls
 
 @mcp.tool()

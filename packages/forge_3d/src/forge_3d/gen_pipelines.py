@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import io
 import random
+import re
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
 import trimesh
 from forge_core import Context, OutputFile, Pipeline, PipelineParams
+from forge_core.comfy import ComfyError
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import geometry as g
 from .geometry.texture import outline_mask
-from .generation import (DEFAULT_MODELS, comfy_for, has_alpha, hunyuan_image_to_mesh, hunyuan_multiview_to_mesh,
+from .generation import (DEFAULT_MODELS, comfy_for, free_memory, has_alpha, hunyuan_image_to_mesh, hunyuan_multiview_to_mesh,
                          prepare_subject, prepare_views, trellis_for, trellis_image_to_mesh)
 from .pipelines import derived_slug, mark_base, record, settings, write_mesh
 
@@ -42,6 +44,9 @@ class TrellisOptions(BaseModel):
     texture_size: Literal[1024, 2048, 4096] = Field(2048, description="texture resolution when texture is on")
     steps: int = Field(12, ge=4, le=50, description="sampling steps per stage")
     guidance: float = Field(7.5, ge=1.0, le=15.0, description="how strictly it follows the image")
+    cascade: bool = Field(False, description=(
+        "resolution 1024: refine from 512 instead of sampling 1024 directly. Needs far less video memory for compact subjects that "
+        "fill the picture (a head close-up); switched on by itself when the memory runs out"))
 
 
 class HunyuanOptions(BaseModel):
@@ -155,9 +160,16 @@ def _image_to_mesh(ctx: Context, client, image: Image.Image, mask: Image.Image |
         budget = cfg.poly_budget if params.target_faces is None else params.target_faces
         opts = params.trellis
         max_faces = budget if opts.texture and budget else 500_000
-        graph, saves = trellis_image_to_mesh(client.upload_image(rgba_path), seed, resolution=opts.resolution,
-                                             texture=opts.texture, texture_size=opts.texture_size, max_faces=max_faces,
-                                             steps=opts.steps, guidance=opts.guidance)
+        uploaded = client.upload_image(rgba_path)
+
+        def trellis_graph(resolution: int, cascade: bool):
+            return trellis_image_to_mesh(uploaded, seed, resolution=resolution, texture=opts.texture,
+                                         texture_size=opts.texture_size, max_faces=max_faces, steps=opts.steps,
+                                         guidance=opts.guidance, cascade=cascade)
+
+        graph, saves = trellis_graph(opts.resolution, opts.cascade)
+        lighter = [(1024, True)] if opts.resolution == 1536 or (opts.resolution == 1024 and not opts.cascade) else []
+        lighter += [(512, False)] if opts.resolution > 512 else []
         save_id = saves["mesh"]
         model_name, workflow = "TRELLIS.2-4B", f"trellis2-{opts.resolution}"
         extra_files.append(OutputFile(rgba_path, "source", "image/png"))
@@ -187,9 +199,23 @@ def _image_to_mesh(ctx: Context, client, image: Image.Image, mask: Image.Image |
     a, b = span
     ctx.check_cancelled()
     ctx.progress(a, f"generating mesh ({workflow})")
-    out_nodes = list(saves.values()) if generator == "trellis2" else [save_id]
-    outs = client.run_workflow(graph.to_dict(), output_nodes=out_nodes,
-                               on_progress=lambda v, m: ctx.progress(a + (b - a) * v, "generating mesh"))
+    def generate():
+        out_nodes = list(saves.values()) if generator == "trellis2" else [save_id]
+        return client.run_workflow(graph.to_dict(), output_nodes=out_nodes,
+                                   on_progress=lambda v, m: ctx.progress(a + (b - a) * v, "generating mesh"))
+
+    while True:
+        try:
+            outs = generate()
+            break
+        except ComfyError as e:
+            if generator != "trellis2" or not lighter or not re.search(r"out of memory|exceed allowed memory", str(e), re.I):
+                raise
+            resolution, cascade = lighter.pop(0)
+            ctx.log(f"the video memory was not enough for this subject: trying again at {resolution}" + (" refined from 512" if cascade else ""))
+            free_memory(client.url)
+            graph, saves = trellis_graph(resolution, cascade)
+            save_id = saves["mesh"]
     by_node = {o.node_id: o for o in outs}
     if save_id not in by_node:
         raise RuntimeError("ComfyUI returned no mesh")

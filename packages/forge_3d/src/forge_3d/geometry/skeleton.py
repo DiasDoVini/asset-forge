@@ -480,6 +480,12 @@ def inject_skin(glb: bytes, mesh_node: str, skeleton_nodes: list[tuple[str, str 
     """Add bone nodes, a skin and JOINTS_0/WEIGHTS_0 to the (single-primitive) mesh node ``mesh_node`` of a
     GLB written by trimesh. ``skeleton_nodes``: (name, parent, world position) in hierarchy order; their
     order is the skin's joint order (``joints`` indexes it). The mesh must be in bind (world) space."""
+    return inject_skins(glb, {mesh_node: (joints, weights)}, skeleton_nodes)
+
+
+def inject_skins(glb: bytes, meshes: dict[str, tuple[np.ndarray, np.ndarray]],
+                 skeleton_nodes: list[tuple[str, str | None, np.ndarray]]) -> bytes:
+    """``inject_skin`` for several mesh nodes that share one skeleton: node name -> (joints, weights)."""
     import json
     import struct
 
@@ -503,7 +509,7 @@ def inject_skin(glb: bytes, mesh_node: str, skeleton_nodes: list[tuple[str, str 
         return len(doc["accessors"]) - 1
 
     nodes = doc.setdefault("nodes", [])
-    mesh_idx = next(i for i, nd in enumerate(nodes) if nd.get("name") == mesh_node and "mesh" in nd)
+    mesh_idx = {n: next(i for i, nd in enumerate(nodes) if nd.get("name") == n and "mesh" in nd) for n in meshes}
     index: dict[str, int] = {}
     world = {name: np.asarray(p, dtype=np.float64) for name, _, p in skeleton_nodes}
     roots = []
@@ -526,10 +532,12 @@ def inject_skin(glb: bytes, mesh_node: str, skeleton_nodes: list[tuple[str, str 
     ibm_acc = add(ibm, 5126, "MAT4")
     doc.setdefault("skins", []).append({"joints": [index[name] for name, _, _ in skeleton_nodes],
                                         "inverseBindMatrices": ibm_acc, "skeleton": roots[0], "name": "Armature"})
-    nodes[mesh_idx]["skin"] = len(doc["skins"]) - 1
-    prim = doc["meshes"][nodes[mesh_idx]["mesh"]]["primitives"][0]
-    prim["attributes"]["JOINTS_0"] = add(np.ascontiguousarray(joints, dtype=np.uint16), 5123, "VEC4", 34962)
-    prim["attributes"]["WEIGHTS_0"] = add(np.ascontiguousarray(weights, dtype=np.float32), 5126, "VEC4", 34962)
+    for name, (joints, weights) in meshes.items():
+        node = nodes[mesh_idx[name]]
+        node["skin"] = len(doc["skins"]) - 1
+        prim = doc["meshes"][node["mesh"]]["primitives"][0]
+        prim["attributes"]["JOINTS_0"] = add(np.ascontiguousarray(joints, dtype=np.uint16), 5123, "VEC4", 34962)
+        prim["attributes"]["WEIGHTS_0"] = add(np.ascontiguousarray(weights, dtype=np.float32), 5126, "VEC4", 34962)
 
     doc["buffers"][0]["byteLength"] = len(blob)
     chunk = json.dumps(doc, separators=(",", ":")).encode()
