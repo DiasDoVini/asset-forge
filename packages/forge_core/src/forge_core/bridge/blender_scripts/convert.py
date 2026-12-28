@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import bpy
+import numpy as np
 
 
 def read_job():
@@ -115,6 +116,48 @@ def start_at_zero():
     scene.frame_end = max([int(a.frame_range[1] + 0.999) for a in bpy.data.actions] or [1])
 
 
+def used_alpha(mat, image):
+    """Lowest alpha of the texture where the meshes use it: the empty area between UV islands is often transparent."""
+    w, h = image.size
+    pixels = np.empty(w * h * image.channels, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    alpha = pixels.reshape(h, w, image.channels)[..., 3]
+    found = []
+    for ob in bpy.data.objects:
+        if ob.type != "MESH" or not ob.data.uv_layers.active:
+            continue
+        slots = [i for i, s in enumerate(ob.material_slots) if s.material == mat]
+        me = ob.data
+        if not slots or not me.polygons:
+            continue
+        uv = np.empty(len(me.loops) * 2, dtype=np.float32)
+        me.uv_layers.active.data.foreach_get("uv", uv)
+        uv = uv.reshape(-1, 2)
+        me.calc_loop_triangles()
+        tri = np.empty(len(me.loop_triangles) * 3, dtype=np.int32)
+        me.loop_triangles.foreach_get("loops", tri)
+        which = np.empty(len(me.loop_triangles), dtype=np.int32)
+        me.loop_triangles.foreach_get("material_index", which)
+        corners = uv[tri.reshape(-1, 3)[np.isin(which, slots)]]
+        for weights in ((1 / 3, 1 / 3, 1 / 3), (0.6, 0.2, 0.2), (0.2, 0.6, 0.2), (0.2, 0.2, 0.6)):
+            at = np.einsum("tcu,c->tu", corners, np.array(weights, dtype=np.float32)) % 1.0
+            found.append(alpha[(at[:, 1] * h).astype(int) % h, (at[:, 0] * w).astype(int) % w])
+    return np.concatenate(found) if found else alpha.ravel()
+
+
+def solid_materials():
+    """FBX import links the alpha of every texture that has the channel, even when nothing visible is transparent."""
+    for mat in bpy.data.materials:
+        for node in (mat.node_tree.nodes if mat.node_tree else []):
+            socket = node.inputs.get("Alpha") if node.type == "BSDF_PRINCIPLED" else None
+            image = getattr(socket.links[0].from_node, "image", None) if socket and socket.is_linked else None
+            if image is None or not image.size[0]:
+                continue
+            if image.channels < 4 or np.mean(used_alpha(mat, image) < 0.95) < 0.005:
+                mat.node_tree.links.remove(socket.links[0])
+                socket.default_value = 1.0
+
+
 def stand_in(arm):
     """A skeleton without a mesh is exported without a skin: a tiny triangle tied to every bone keeps the bind pose."""
     m = bpy.data.meshes.new("forge_skeleton")
@@ -175,6 +218,7 @@ def main():
     load(job["src"])
     loosen()
     start_at_zero()
+    solid_materials()
     info = report()
     if job.get("mesh_only"):
         drop_skeletons(job.get("apply_pose", False))

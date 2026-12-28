@@ -61,12 +61,15 @@ function SettingsLink() {
   return <Link to="/options?tab=tools" className="underline underline-offset-2">{tr('Options › Connected tools')}</Link>
 }
 
+/** A send goes on when the window is closed: opening it again shows how it went. */
+const lastSend = new Map<string, string>()
+
 const working = (t?: SendTask) => !t || t.status === 'queued' || t.status === 'running'
 
 function UnrealPanel({ asset, project, status }: { asset: AssetVersion; project: Project; status: BridgeStatus }) {
   const [path, setPath] = useState('')
   const [values, setValues] = useState<Values>({})
-  const [taskId, setTaskId] = useState<string | null>(null)
+  const [taskId, setTaskId] = useState<string | null>(lastSend.get(`${project.slug}/${asset.ref}`) ?? null)
   const [busy, setBusy] = useState(false)
   const full = useQuery({ queryKey: ['bridge-unreal-options'], queryFn: bridge.unrealOptions })
   const schema = useMemo<JsonSchema | undefined>(() => {
@@ -86,7 +89,9 @@ function UnrealPanel({ asset, project, status }: { asset: AssetVersion; project:
   const send = async () => {
     setBusy(true)
     try {
-      setTaskId((await bridge.send(project.slug, [asset.ref], path, values)).id)
+      const { id } = await bridge.send(project.slug, [asset.ref], path, values)
+      lastSend.set(`${project.slug}/${asset.ref}`, id)
+      setTaskId(id)
     } catch (e) {
       toast.error(message(e))
     } finally {

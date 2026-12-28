@@ -113,6 +113,18 @@ def _orm(glb: Glb, mr: dict | None, occ: dict | None) -> Image.Image | None:
     return Image.merge("RGB", (r, white, white))
 
 
+def _transparency(im: Image.Image | None) -> str:
+    """What a material marked as see-through really needs. Many tools mark every textured material that way, and in an engine
+    that costs speed and draws the surfaces in the wrong order."""
+    if im is None or "A" not in im.convert("RGBA" if "transparency" in im.info else im.mode).getbands():
+        return ""
+    counts = im.convert("RGBA").getchannel("A").histogram()
+    total = max(sum(counts), 1)
+    if sum(counts[:250]) / total < 0.001:
+        return ""
+    return "mask" if sum(counts[16:240]) / total < 0.05 else "blend"
+
+
 def extract_materials(glb: Glb, out: Path, base: str) -> tuple[list[dict[str, Any]], list[str]]:
     """Writes the textures of each used material as PNG and describes it for the shared master material.
     Returns (materials, warnings)."""
@@ -139,6 +151,8 @@ def extract_materials(glb: Glb, out: Path, base: str) -> tuple[list[dict[str, An
 
         base_im = glb.image(pbr.get("baseColorTexture"))
         mode = {"MASK": "mask", "BLEND": "blend"}.get(m.get("alphaMode", "OPAQUE"), "")
+        if mode == "blend" and (pbr.get("baseColorFactor") or [1, 1, 1, 1])[3] > 0.99:
+            mode = _transparency(base_im)
         if base_im is not None and not mode:
             base_im = base_im.convert("RGB")      # an ignored alpha would only cost memory
         put("BaseColorMap", "BaseColor", "color", base_im)

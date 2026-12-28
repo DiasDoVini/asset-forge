@@ -38,8 +38,8 @@ comes with Unreal 5.9 and is still experimental; on versions without it the char
   `asset-forge.json` in that folder lists what the forge created.
 - It does not edit the `.uproject` or the project's settings.
 - It does not use another engine version than the project's, because that would convert the project.
-- Edits made in Unreal to an asset the forge created are replaced on the next send. To change one, duplicate it outside `AssetForge` (or make a
-  material instance from ours).
+- Values you change in our material instances survive a new send, unless the same value changed in the forge. Other edits made in Unreal to an
+  asset the forge created are replaced: duplicate the asset outside `AssetForge` to change it.
 
 **Sending into the open editor** is off by default. To use it, turn it on for that project in Connected tools and, in Unreal, *Project Settings ›
 Plugins › Python › Enable Remote Execution*. That lets programs on your computer run Python in the editor while it is open, so leave it off if you do

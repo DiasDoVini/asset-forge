@@ -322,9 +322,12 @@ def flipbook_master(s):
 BLEND = {"mask": "BLEND_MASKED", "blend": "BLEND_TRANSLUCENT", "additive": "BLEND_ADDITIVE"}
 
 
+SENT = "AssetForgeSent"
+
+
 def material_instance(s, spec, folder, name, parent):
-    """Material instance of our master. Textures are refreshed on every send; the other values only the first time,
-    so tweaks made in Unreal survive."""
+    """Material instance of our master. Textures are refreshed on every send. The other values are written only when they
+    changed in the forge since the last send, so tweaks made in Unreal survive."""
     path = s.claim(folder + "/" + name)
     fresh = not eal.does_asset_exist(path)
     if fresh:
@@ -332,29 +335,32 @@ def material_instance(s, spec, folder, name, parent):
         mel.set_material_instance_parent(mi, parent)
     else:
         mi = eal.load_asset(path)
+    sent = {} if fresh else json.loads(eal.get_metadata_tag(mi, SENT) or "{}")
+    scalars = {k: float(v) for k, v in (spec.get("scalars") or {}).items()}
+    vectors = {k: [float(x) for x in v] for k, v in (spec.get("vectors") or {}).items()}
+    surface = [spec.get("blend") or "", bool(spec.get("two_sided")), float(spec.get("cutoff", 0.5))]
     for param, t in (spec.get("textures") or {}).items():
         tex = texture(s, t, folder + "/Textures", t["name"])
         if fresh or mel.get_material_instance_texture_parameter_value(mi, param) is None:
             mel.set_material_instance_texture_parameter_value(mi, param, tex)
-    if fresh:
-        for param, v in (spec.get("scalars") or {}).items():
-            mel.set_material_instance_scalar_parameter_value(mi, param, float(v))
-        for param, v in (spec.get("vectors") or {}).items():
-            mel.set_material_instance_vector_parameter_value(mi, param, unreal.LinearColor(*[float(x) for x in v]))
-        blend = BLEND.get(spec.get("blend") or "")
-        if blend or spec.get("two_sided"):
-            o = mi.get_editor_property("base_property_overrides")
-            if blend:
-                o.set_editor_property("override_blend_mode", True)
-                o.set_editor_property("blend_mode", getattr(unreal.BlendMode, blend))
-            if spec.get("blend") == "mask":
-                o.set_editor_property("override_opacity_mask_clip_value", True)
-                o.set_editor_property("opacity_mask_clip_value", float(spec.get("cutoff", 0.5)))
-            if spec.get("two_sided"):
-                o.set_editor_property("override_two_sided", True)
-                o.set_editor_property("two_sided", True)
-            mi.set_editor_property("base_property_overrides", o)
+    for param, v in scalars.items():
+        if (sent.get("scalars") or {}).get(param) != v:
+            mel.set_material_instance_scalar_parameter_value(mi, param, v)
+    for param, v in vectors.items():
+        if (sent.get("vectors") or {}).get(param) != v:
+            mel.set_material_instance_vector_parameter_value(mi, param, unreal.LinearColor(*v))
+    if sent.get("surface") != surface:
+        kind, two_sided, cutoff = surface
+        o = mi.get_editor_property("base_property_overrides")
+        o.set_editor_property("override_blend_mode", bool(BLEND.get(kind)))
+        o.set_editor_property("blend_mode", getattr(unreal.BlendMode, BLEND.get(kind) or "BLEND_OPAQUE"))
+        o.set_editor_property("override_opacity_mask_clip_value", kind == "mask")
+        o.set_editor_property("opacity_mask_clip_value", cutoff)
+        o.set_editor_property("override_two_sided", two_sided)
+        o.set_editor_property("two_sided", two_sided)
+        mi.set_editor_property("base_property_overrides", o)
     mel.update_material_instance(mi)
+    eal.set_metadata_tag(mi, SENT, json.dumps({"scalars": scalars, "vectors": vectors, "surface": surface}))
     return s.own(mi, "material")
 
 

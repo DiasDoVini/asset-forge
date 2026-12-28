@@ -205,3 +205,13 @@ def test_routes(forge, home, monkeypatch):
         assert t["result"]["ok"] and "1" in t["message"]
         assert c.post("/api/projects/demo/bridge/blender/open", json={"ref": "potion"}).status_code == 400
         assert c.get("/api/projects/demo/bridge/inbox").json() == {"open": [], "files": []}
+
+
+@pytest.mark.parametrize("alphas, expect", [((255, 255), ""), ((0, 255), "mask"), ((128, 255), "blend")])
+def test_transparency_is_measured(alphas, expect):
+    from forge_core.bridge.glb import _transparency
+
+    im = Image.new("RGBA", (8, 8), (9, 9, 9, alphas[0]))
+    im.paste((9, 9, 9, alphas[1]), (0, 0, 4, 8))
+    assert _transparency(im) == expect
+    assert _transparency(im.convert("RGB")) == "" and _transparency(None) == ""
