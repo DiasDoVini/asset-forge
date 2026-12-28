@@ -26,11 +26,12 @@ class Pack:
     count: int
     tags: tuple[str, ...]
     description: str
+    picture: bool = True                # the repository has a picture of the whole pack
 
 
 PACKS: dict[str, Pack] = {p.id: p for p in [
     Pack("medieval", "KayKit Medieval Hexagon", "KayKit-Medieval-Hexagon-Pack-1.0", "84fa4e91af6a88989be7c99e0891cede11f2ca38", 221,
-         ("medieval", "fantasy", "village", "building", "nature", "strategy"), "Medieval buildings in four team colors, trees, rocks, props and hexagon tiles."),
+         ("medieval", "fantasy", "village", "building", "nature", "strategy"), "Medieval buildings in four team colors, trees, rocks, props and hexagon tiles.", False),
     Pack("dungeon", "KayKit Dungeon Remastered", "KayKit-Dungeon-Remastered-1.0", "b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07", 203,
          ("dungeon", "fantasy", "medieval", "interior"), "Walls, floors, stairs, chests, barrels, banners, torches and furniture of a dungeon."),
     Pack("adventurers", "KayKit Adventurers", "KayKit-Character-Pack-Adventures-1.0", "672074b73ba276876a19e8816ecdc5241817ab47", 32,
@@ -87,13 +88,13 @@ class KayKit(Provider):
 
     def _pack_item(self, p: Pack) -> Item:
         return Item(f"{self.id}:{p.id}", "pack", p.title, "Kay Lousberg", "cc0", f"https://github.com/{ORG}/{p.repo}",
-                    "lowpoly", list(p.tags), p.description, p.id, pack_picture=True, count=p.count)
+                    "lowpoly", list(p.tags), p.description, p.id, has_thumb=p.picture, pack_picture=True, count=p.count)
 
     def _model_item(self, p: Pack, name: str) -> Item:
         words = re.sub(r"[_\-]+", " ", name).strip()
         return Item(f"{self.id}:{p.id}/{name}", "model", words[:1].upper() + words[1:], "Kay Lousberg", "cc0",
                     f"https://github.com/{ORG}/{p.repo}", "lowpoly", [*words.lower().split(), *p.tags], "", p.id,
-                    pack_picture=True, previewable=True)
+                    has_thumb=p.picture, pack_picture=True, previewable=True)
 
     def search(self, q: Query) -> tuple[list[Item], int]:
         if q.group and q.group not in PACKS:

@@ -145,7 +145,7 @@ export function AssetGallery({ project }: { project: Project }) {
           </div>
           <Tabs value={modality} onValueChange={(v) => setModality(String(v))}>
             <TabsList className="max-w-full overflow-x-auto">
-              {[{ name: '', title: tr('All') }, ...(modalities.data ?? [])].map((m) => (
+              {[{ name: '', title: tr('All') }, ...(modalities.data ?? []).filter((m) => m.name !== 'library')].map((m) => (
                 <TabsTrigger key={m.name || 'all'} value={m.name}>{m.title}</TabsTrigger>
               ))}
             </TabsList>

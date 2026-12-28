@@ -22,7 +22,7 @@ import { tr } from '@/core/i18n'
 export function GeneratePanel({ project }: { project: Project }) {
   const [search, setSearch] = useSearchParams()
   const modalities = useQuery({ queryKey: ['modalities'], queryFn: api.modalities })
-  const pipelines = useMemo(() => (modalities.data ?? []).flatMap((m) => m.pipelines), [modalities.data])
+  const pipelines = useMemo(() => (modalities.data ?? []).flatMap((m) => m.pipelines).filter((p) => !['library.add', 'library.import_pack'].includes(p.id)), [modalities.data])
   const [pid, setPid] = useState<string>(search.get('pipeline') ?? '')
   const [values, setValues] = useState<Values>(() => (search.get('input') ? { input_asset: search.get('input')! } : {}))
   const [asset, setAsset] = useState('')

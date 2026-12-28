@@ -57,14 +57,13 @@ def ai_of(av: "AssetVersion") -> dict[str, Any] | None:
     iid = next((i for word, i in _MODELS if word in said), None)
     if iid is None:
         return None
-    from ..i18n import localize
     from ..setup_catalog import items
 
     item = next((i for i in items() if i.id == iid), None)
     if item is None:
         return None
     return {"model": item.title, "license": item.license, "use": item.license_use or "unknown",
-            "note": localize({"description": item.license_note})["description"], "url": item.link or ""}
+            "note": item.license_note, "url": item.link or ""}
 
 
 # ---------------------------------------------------------------- following the lineage

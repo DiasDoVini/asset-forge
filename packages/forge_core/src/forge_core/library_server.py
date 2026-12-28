@@ -10,9 +10,14 @@ from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from .i18n import tr
+from .i18n import localize, tr
 from .library import licenses, net, packs, register, service
 from .project import Project, ProjectRegistry
+
+
+# only our own texts: the title of an asset is a name, not something to translate
+NOTES = frozenset({"note"})
+CATALOG = frozenset({"title", "description", "why", "note", "name"})
 
 
 class InspectBody(BaseModel):
@@ -53,16 +58,16 @@ def build_router(projects: ProjectRegistry) -> APIRouter:
     @r.get("/api/library/sources")
     async def sources() -> dict[str, Any]:
         """Sources, collections and licenses. Contacts nobody."""
-        return service.sources()
+        return localize(service.sources(), CATALOG)
 
     @r.get("/api/library/search")
     async def search(q: str = "", type: str = "", style: str = "", source: str = "", use: str = "", collection: str = "",
                      group: str = "", offset: int = 0, limit: int = 30) -> dict[str, Any]:
-        return await _ask(service.search, q, type, style, source, use, collection, group, max(0, offset), limit)
+        return localize(await _ask(service.search, q, type, style, source, use, collection, group, max(0, offset), limit), NOTES)
 
     @r.get("/api/library/items/{item_id:path}")
     async def details(item_id: str) -> dict[str, Any]:
-        return await _ask(service.details, item_id)
+        return localize(await _ask(service.details, item_id), NOTES)
 
     @r.get("/api/library/thumb/{item_id:path}")
     async def thumb(item_id: str) -> FileResponse:
@@ -95,7 +100,7 @@ def build_router(projects: ProjectRegistry) -> APIRouter:
 
     @r.get("/api/projects/{slug}/licenses")
     async def report(slug: str) -> dict[str, Any]:
-        return await _ask(register.report, project_or_404(slug))
+        return localize(await _ask(register.report, project_or_404(slug)), NOTES)
 
     @r.get("/api/projects/{slug}/licenses/credits")
     async def credits(slug: str, format: str = "md") -> Response:

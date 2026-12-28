@@ -373,7 +373,7 @@ def test_apply_material(project):
     import trimesh
 
     box, mat = add(project, "polyhaven:Barrel_01"), add(project, "ambientcg:Grass005")
-    av = run_pipeline(project, "library.apply_material", {"input_asset": box.ref, "material": mat.slug, "tile": 0.5})
+    av = run_pipeline(project, "library.apply_material", {"input_asset": box.ref, "material_asset": mat.slug, "tile": 0.5})
     assert (av.slug, av.version, av.modality, av.kind) == (box.slug, 2, "3d", "mesh")
     m = trimesh.load(project.store.file_path(av, av.primary()), force="mesh")
     assert m.visual.material.normalTexture is not None and np.ptp(m.visual.uv[:, 0]) >= 1.9

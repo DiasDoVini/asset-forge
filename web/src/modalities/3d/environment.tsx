@@ -3,6 +3,8 @@
 import { useThree } from "@react-three/fiber"
 import { useEffect } from "react"
 import * as THREE from "three"
+import { EXRLoader } from "three/examples/jsm/loaders/EXRLoader.js"
+import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js"
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js"
 
 const cache = new WeakMap<THREE.WebGLRenderer, THREE.Texture>()
@@ -17,6 +19,53 @@ export function studioEnvironment(gl: THREE.WebGLRenderer): THREE.Texture {
     cache.set(gl, tex)
   }
   return tex
+}
+
+const skies = new Map<string, Promise<THREE.DataTexture>>()
+
+/** The equirectangular texture of a .hdr/.exr file. The last few stay loaded. */
+export function loadSky(url: string): Promise<THREE.DataTexture> {
+  let p = skies.get(url)
+  if (!p) {
+    const loader = /\.exr($|\?)/i.test(url) ? new EXRLoader() : new HDRLoader()
+    p = loader.loadAsync(url).then((t) => {
+      t.mapping = THREE.EquirectangularReflectionMapping
+      return t
+    })
+    skies.set(url, p)
+    p.catch(() => skies.delete(url))
+    const oldest = skies.keys().next().value
+    if (skies.size > 3 && oldest) {
+      void skies.get(oldest)?.then((t) => t.dispose(), () => undefined)
+      skies.delete(oldest)
+    }
+  }
+  return p
+}
+
+/** Drop inside a <Canvas>: lights the scene with an HDRI and, if asked, shows it as the background. */
+export function SkyEnvironment({ url, background = false, intensity = 1, onError }: {
+  url: string; background?: boolean; intensity?: number; onError?: (e: unknown) => void
+}) {
+  const scene = useThree((s) => s.scene)
+  const invalidate = useThree((s) => s.invalidate)
+  useEffect(() => {
+    let alive = true
+    loadSky(url).then((t) => {
+      if (!alive) return
+      scene.environment = t
+      scene.environmentIntensity = intensity
+      scene.background = background ? t : null
+      invalidate()
+    }, (e) => alive && onError?.(e))
+    return () => {
+      alive = false
+      scene.environment = null
+      scene.background = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, background, intensity, scene, invalidate])
+  return null
 }
 
 /** Drop inside a <Canvas>: lights the scene's PBR materials with the studio environment (not shown as background). */

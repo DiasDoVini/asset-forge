@@ -214,7 +214,7 @@ def _sheet(project: Any, made: list[Any], cell: int = 160) -> Any:
 # ---------------------------------------------------------------- a material on a model
 
 class ApplyParams(PipelineParams):
-    material: str = Field(description="asset with the material: one from the library, or made by 2d.material")
+    material_asset: str = Field(description="asset with the material: one from the library, or made by 2d.material")
     tile: float = Field(1.0, gt=0, le=1000, description="size of one repetition of the texture, in the units of the model (meters)")
     resolution: Literal[512, 1024, 2048, 4096] = Field(1024, description="largest side of the textures put in the model")
 
@@ -241,7 +241,7 @@ class ApplyMaterial(Pipeline):
         src = ctx.input_files("primary")[0]
         if src.suffix.lower() == ".glb" and b'"skins"' in src.read_bytes()[:4_000_000]:
             raise ValueError(tr("this model has a skeleton; a repeating material would remove it"))
-        av = ctx.project.store.get(params.material)
+        av = ctx.project.store.get(params.material_asset)
         maps = {f.path.rsplit(".", 1)[0]: ctx.project.store.file_path(av, f) for f in av.files}
         if "albedo" not in maps:
             raise ValueError(tr("{ref} is not a material (it has no albedo.png)", ref=av.ref))

@@ -55,7 +55,7 @@ export default function AssetPage() {
   const inspectorPanels = panelsFor(current, 'inspector')
   const actions = (modalities.data ?? [])
     .flatMap((m) => m.pipelines)
-    .filter((p) => p.accepts_input && (p.modality === current.modality || (p.modality === '3d' && current.modality === '2d')))
+    .filter((p) => p.accepts_input && current.kind !== 'hdri' && (p.modality === current.modality || (p.modality === 'library' && current.modality === '3d' && current.kind === 'mesh') || (p.modality === '3d' && current.modality === '2d')))
 
   return (
     <div className="flex h-full flex-col">

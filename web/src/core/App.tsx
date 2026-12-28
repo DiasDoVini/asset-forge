@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, NavLink, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { CircleDot, Download, Loader2, FolderOpen, Hammer, ListChecks, Plus, RefreshCw, Settings, Sparkles, Workflow } from 'lucide-react'
+import { CircleDot, Download, Loader2, FolderOpen, Hammer, Library, ListChecks, Plus, RefreshCw, Settings, Sparkles, Workflow } from 'lucide-react'
 import { SoulDetailPage, SoulsPage } from './pages/SoulsPage'
 import { toast } from 'sonner'
 import { api } from './api'
@@ -101,6 +101,7 @@ function MobileBar() {
         <option value="">{tr('Projects…')}</option>
         {(projects.data ?? []).map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
       </NativeSelect>
+      <Link to="/library" title={tr('Asset library')}><Library className="size-5" /></Link>
       <Link to="/souls" title={tr('Creator Souls')}><Sparkles className="size-5" /></Link>
       <Link to="/jobs" title={tr('Job queue')}><ListChecks className="size-5" /></Link>
       <Link to="/workflows" title={tr('Workflows')}><Workflow className="size-5" /></Link>
@@ -151,6 +152,9 @@ function Sidebar() {
         {projects.data?.length === 0 && <p className="px-2 py-1 text-sm text-muted-foreground">{tr('No projects yet.')}</p>}
       </ScrollArea>
       <div className="space-y-1 border-t p-2 text-sm">
+        <NavLink to="/library" className={({ isActive }) => cn('flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-sidebar-accent', isActive && 'bg-sidebar-accent')}>
+          <Library className="size-4" />{' '}{tr('Asset library')}
+        </NavLink>
         <NavLink to="/souls" className={({ isActive }) => cn('flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-sidebar-accent', isActive && 'bg-sidebar-accent')}>
           <Sparkles className="size-4" />{' '}{tr('Creator Souls')}
         </NavLink>

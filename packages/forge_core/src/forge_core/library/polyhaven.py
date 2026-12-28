@@ -64,18 +64,18 @@ class PolyHaven(Provider):
 
     def _ranked(self, text: str, kind: str, items: dict[str, dict[str, Any]]) -> list[tuple[float, str, dict[str, Any], str]]:
         """Its own search understands other languages and synonyms; when it does not answer, the words decide."""
+        words = text.lower().split()
+
+        def literal(d: dict[str, Any]) -> float:
+            return score(words, str(d.get("name")).replace("_", " "), d.get("tags") or [], str(d.get("description")))
+
         try:
             found = net.get_json(f"{API}/search", {"q": text.lower()[:100], "t": KINDS[kind], "min": "0.45"}, 7 * 86400)
-            hits = [r["slug"] for r in found["results"] if r.get("slug") in items]
-            return [(1.0 / (n + 1), k, items[k], kind) for n, k in enumerate(hits[:120])]
+            # the scores compare across the three lists; what has the words comes before what only means something close
+            return [(float(r["score"]) + min(4.0, literal(items[r["slug"]])) / 8, r["slug"], items[r["slug"]], kind)
+                    for r in found["results"] if r.get("slug") in items]
         except (net.LibraryError, KeyError, TypeError):
-            words = text.lower().split()
-            out = []
-            for k, v in items.items():
-                s = score(words, str(v.get("name")), v.get("tags") or [], str(v.get("description")))
-                if s:
-                    out.append((s / 10, k, v, kind))
-            return out
+            return [(s, k, v, kind) for k, v in items.items() if (s := literal(v))]
 
     def _find(self, key: str) -> tuple[dict[str, Any], str]:
         if not _ID.match(key):
