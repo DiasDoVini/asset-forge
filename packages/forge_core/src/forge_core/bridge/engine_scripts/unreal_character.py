@@ -159,7 +159,7 @@ def _anim_text(bs, air, hands):
         for side, bone, elbow in hands:
             out.append(("  (bind Arm{0} (`TwoBoneIK` :`ComponentPose` {1} :`IKBone` (struct :`BoneName` \"{2}\") :`EffectorLocationSpace` "
                         "\"BCS_WorldSpace\" :`EffectorLocation` (`self.{0}Hand`) :`JointTargetLocationSpace` \"BCS_ComponentSpace\" "
-                        ":`JointTargetLocation` ({3} {4} {5}) :`Alpha` (`self.HandAlpha`)))").format(side, pose, bone, *elbow))
+                        ":`JointTargetLocation` ({3} {4} {5}) :`bAllowStretching` true :`StartStretchRatio` 1.0 :`MaxStretchScale` 1.8 :`Alpha` (`self.HandAlpha`)))").format(side, pose, bone, *elbow))
             pose = "Arm" + side
         out.append("  (bind ToLocal (`ComponentToLocalSpace` :`ComponentPose` {}))".format(pose))
         pose = "ToLocal"
@@ -203,6 +203,8 @@ def anim_blueprint(s, folder, base, mesh, skeleton, bs, air, hands=None):
             for side in ("Left", "Right"):
                 lib.add_member_variable(abp, side + "Hand", lib.get_struct_type(unreal.Vector.static_struct()))
             lib.add_member_variable(abp, "HandAlpha", lib.get_basic_type_by_name("real"))
+            for var in ("LeftHand", "RightHand", "HandAlpha"):
+                lib.set_blueprint_variable_instance_editable(abp, var, True)
         lib.compile_blueprint(abp)
         write_graph(s, "bp", abp, ANIM_EVENTS)
         write_graph(s, "anim", abp, _anim_text(bs, air, hands))
@@ -431,6 +433,7 @@ def vr(s, folder, base, mesh, skeleton, bs, air, idle, height, min_z, yaw, speed
         origin.set_editor_property("relative_location", unreal.Vector(0, 0, -half))
         _, cam = parts.add(unreal.CameraComponent, "Camera", origin_h)
         cam.set_editor_property("lock_to_hmd", True)
+        cam.set_editor_property("relative_location", unreal.Vector(0, 0, round(0.93 * height, 1)))     # only seen without a headset
         for side in ("Left", "Right"):
             _, c = parts.add(unreal.MotionControllerComponent, side + "Controller", origin_h)
             c.set_editor_property("motion_source", side + "Grip")
