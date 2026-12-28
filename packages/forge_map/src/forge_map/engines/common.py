@@ -16,10 +16,12 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from .. import body, outline
 from ..build import Built
 from ..geometry import resample
 from ..kinds import kind
 from ..materials import hex_rgb, rgb_hex
+from ..volumes import Volume
 
 
 NAV_AGENT_RADIUS = 0.5   # meters
@@ -149,11 +151,25 @@ def write_textures(pkg: Package, normal: str = "opengl", size: int = 2048) -> di
     return out
 
 
-def water_height(b: Built) -> float | None:
-    """Height of the sea (meters), or None without one. Rivers and lakes have surfaces of their own (water.glb)."""
+def sea_level(b: Built) -> float | None:
+    """Height of the sea (meters), or None without one."""
     if b.doc.terrain.water_level is None or float(b.water.max()) < 0.5:
         return None
     return b.doc.terrain.water_level * b.doc.terrain.height_scale
+
+
+def water_height(b: Built) -> float | None:
+    """Height of the plane the engine makes for the sea, or None without one. Rivers and lakes have surfaces of their own
+    (water.glb), and so does the sea of a map with an outline or a body, which ends where the map does."""
+    return None if outline.shaped(b.doc) else sea_level(b)
+
+
+def volumes_for(b: Built, n: int) -> list[Volume]:
+    """`Built.volume_meshes` for an engine whose terrain has n×n samples and the holes of `holes_at(b, n - 1)`: the walls
+    of the map meet that terrain, and a strip of ground (material `body.GROUND`) closes the steps along the outline."""
+    if not outline.shaped(b.doc):
+        return b.volume_meshes()
+    return [*(v for v in b.volume_meshes() if v.id != body.BODY_ID), *body.engine_meshes(b, n, n)]
 
 
 # ---------------------------------------------------------------- placements
@@ -247,11 +263,11 @@ def write_common(pkg: Package, topdown: Image.Image | None = None, suffix: str =
 
 
 def holes_at(b: Built, n: int) -> np.ndarray | None:
-    """The terrain cells left out at the tunnel mouths, on a grid of n×n cells (row 0 = map top): a cell is out when
-    it touches one of them. None without tunnels."""
-    h = b.grid.holes
+    """The terrain cells left out at the tunnel mouths and outside the outline of the map, on a grid of n×n cells (row 0 =
+    map top): a cell is out when it touches one of them. None when there are none."""
+    h, edge = b.grid.holes, body.cells_outside(b.doc, n, n)
     if h is None or not h.any():
-        return None
+        return edge
     # exact shares: an edge that falls on a cell border does not reach into the next cell
     r0, c0 = (np.floor(np.arange(n) * k / n + 1e-6).astype(int) for k in h.shape)
     r1, c1 = (np.clip(np.ceil((np.arange(n) + 1) * k / n - 1e-6).astype(int) - 1, 0, k - 1) for k in h.shape)
@@ -259,7 +275,7 @@ def holes_at(b: Built, n: int) -> np.ndarray | None:
     for r in (r0, r1):
         for c in (c0, c1):
             out |= h[r][:, c]
-    return out
+    return out if edge is None else out | edge
 
 
 def write_nav(pkg: Package, size: tuple[int, int] | None = None) -> dict[str, Any]:
@@ -283,6 +299,7 @@ def summary(pkg: Package) -> dict[str, Any]:
             "rivers": len(pkg.built.grid.water.rivers), "waterfalls": len(pkg.built.grid.water.falls),
             "lakes": len(pkg.built.grid.water.lakes), "islands": len(pkg.built.volumes.islands), "bridges": len(pkg.built.volumes.bridges),
             "tunnels": len(pkg.built.volumes.tunnels),
+            "shape": outline.stats(pkg.doc) if outline.shaped(pkg.doc) else None,
             "zones": [z.model_dump() for z in pkg.doc.zones],
             "objects": len(pkg.doc.objects), "scatter": len(pkg.built.instances),
             "assets": sorted(set(pkg.asset_files.values())),
@@ -295,5 +312,5 @@ def dump(obj: Any) -> str:
 
 
 __all__ = ["Package", "Placement", "collect_placements", "color_rgb01", "dump", "height16", "heights_at", "holes_at",
-           "new_package", "png16", "rgb_hex", "safe_name", "summary", "water_height", "weights_at",
+           "new_package", "png16", "rgb_hex", "safe_name", "sea_level", "summary", "volumes_for", "water_height", "weights_at",
            "write_common", "write_lods", "write_nav", "write_textures", "NAV_AGENT_RADIUS", "NAV_MAX_SLOPE"]

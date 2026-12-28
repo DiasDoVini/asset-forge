@@ -27,6 +27,7 @@ export type DrawState = {
   stale: boolean // the render does not show the document yet
   zones: boolean // circles of the shrinking safe area
   hidden: Set<string>
+  shape: { lines: Point[][]; points: Point[][] | null; chosen: number | null } | null // outline of a map that is not a rectangle, and the points of a drawing being edited
   tileColors: Map<string, string> | null // terrain id -> color; draws the tile cells as an overlay (null = do not)
 }
 
@@ -54,6 +55,18 @@ function poly(ctx: CanvasRenderingContext2D, v: View, pts: Point[], closed: bool
     else ctx.lineTo(x, y)
   })
   if (closed) ctx.closePath()
+}
+
+function trace(ctx: CanvasRenderingContext2D, v: View, lines: Point[][]) {
+  ctx.beginPath()
+  for (const l of lines) {
+    l.forEach((p, i) => {
+      const [x, y] = toScreen(v, p[0], p[1])
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    })
+    ctx.closePath()
+  }
 }
 
 function vertices(ctx: CanvasRenderingContext2D, v: View, pts: Point[], color: string) {
@@ -170,11 +183,18 @@ export function drawMap(ctx: CanvasRenderingContext2D, s: DrawState, w: number, 
   const [x0, y0] = toScreen(v, 0, 0)
   const [x1, y1] = toScreen(v, W, H)
   ctx.fillStyle = '#1b1d22'
-  ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+  if (s.shape) {
+    // only the ground: the last render may still show the shape from before
+    ctx.save()
+    trace(ctx, v, s.shape.lines)
+    ctx.fill('evenodd')
+    ctx.clip('evenodd')
+  } else ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
   if (s.base) {
     ctx.imageSmoothingEnabled = true
     ctx.drawImage(s.base, x0, y0, x1 - x0, y1 - y0)
   }
+  if (s.shape) ctx.restore()
   // stale base: scatter as dots
   if (s.scatter && !s.hidden.has('scatter')) {
     ctx.fillStyle = 'rgba(40,80,40,0.8)'
@@ -395,8 +415,19 @@ export function drawMap(ctx: CanvasRenderingContext2D, s: DrawState, w: number, 
     ctx.lineWidth = 1.5
     ctx.stroke()
   }
-  // frame
-  ctx.strokeStyle = 'rgba(255,255,255,0.25)'
+  // frame, and the edge of a map that is not a rectangle
+  ctx.strokeStyle = s.shape ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.25)'
   ctx.lineWidth = 1
   ctx.strokeRect(x0, y0, x1 - x0, y1 - y0)
+  if (s.shape) {
+    trace(ctx, v, s.shape.lines)
+    ctx.strokeStyle = s.shape.points ? '#ffd43b' : 'rgba(255,255,255,0.55)'
+    ctx.lineWidth = s.shape.points ? 2 : 1.25
+    ctx.stroke()
+    s.shape.points?.forEach((pts, i) => {
+      // many points hide the line they are on: those of the chosen line, or of short ones
+      if (i === s.shape!.chosen) vertices(ctx, v, pts, '#e8590c')
+      else if (pts.length <= 60) vertices(ctx, v, pts, '#ffd43b')
+    })
+  }
 }

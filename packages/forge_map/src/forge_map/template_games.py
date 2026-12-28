@@ -9,8 +9,11 @@ import math
 
 import numpy as np
 
+from forge_core.i18n import tr
+
 from .doc import Layer, MapDoc, MapObject, MapPath, Material, MaterialRule, Region, Team, TerrainOp
 from .geometry import catmull_rom, point_along, tightest_bend
+from .outline import edge_distance
 from .template_base import Option, TemplateParams, _base_doc, _ellipse, _rule
 from .themes import Theme
 
@@ -333,6 +336,30 @@ def capture(p: TemplateParams, th: Theme) -> MapDoc:
 DUNGEON = (Option("rooms", "Rooms", {"10": "10", "6": "6", "15": "15"}),)
 
 
+def _cells(d: MapDoc, want: int) -> tuple[int, float, set[tuple[int, int]], tuple[int, int]]:
+    """(cells per side, their size, those that lie on the ground and hang together, the one to start from) of a dungeon on
+    a map with an outline: the largest cells of which there are enough."""
+    from scipy import ndimage
+
+    S = d.size[0]
+    for side in range(2, 13):
+        cell = 0.92 / side
+        if cell * S < 14:
+            break
+        at = (0.04 + (np.arange(side)[:, None] + np.linspace(0.04, 0.96, 9)) * cell) * S       # 9×9 points of each cell
+        xx, yy = np.meshgrid(at.ravel(), at.ravel())
+        ok = (edge_distance(d, xx.ravel(), yy.ravel()).reshape(side, 9, side, 9) > 0.8).all((1, 3))
+        labels, n = ndimage.label(ok)
+        if not n:
+            continue
+        big = int(np.argmax(np.bincount(labels.ravel())[1:])) + 1
+        cells = [(int(x), int(y)) for y, x in np.argwhere(labels == big)]
+        if len(cells) >= want:
+            return side, cell, set(cells), cells[0]
+    raise ValueError(tr("a dungeon of {n} rooms does not fit this shape at {size} m: make it bigger, or ask for fewer rooms",
+                        n=want, size=round(S)))
+
+
 def dungeon(p: TemplateParams, th: Theme) -> MapDoc:
     """Rooms and corridors cut into solid rock: entrance, monsters, treasure at the dead ends, the boss farthest away."""
     S = p.size
@@ -346,13 +373,16 @@ def dungeon(p: TemplateParams, th: Theme) -> MapDoc:
     rng = np.random.default_rng(p.seed * 29 + 1)
     side = 3 if want <= 6 else 4
     cell = 0.92 / side
-    order = [(int(rng.integers(side)), 0)]                  # grows from a cell of the top row, always next to a room
+    taken = {(x, y) for x in range(side) for y in range(side)}
+    if p.outline is not None:
+        side, cell, taken, first = _cells(d, want)
+    order = [first if p.outline is not None else (int(rng.integers(side)), 0)]                  # grows from a cell of the top row, always next to a room
     links: list[tuple[int, int]] = []
     while len(order) < want:
         i = int(rng.integers(len(order)))
         dx, dy = ((1, 0), (-1, 0), (0, 1), (0, -1))[int(rng.integers(4))]
         q = (order[i][0] + dx, order[i][1] + dy)
-        if 0 <= q[0] < side and 0 <= q[1] < side and q not in order:
+        if q in taken and q not in order:
             links.append((i, len(order)))
             order.append(q)
     extra = [(i, j) for i in range(want) for j in range(i + 1, want)

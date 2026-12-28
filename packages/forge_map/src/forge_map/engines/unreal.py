@@ -68,7 +68,10 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
             "nav": None if not include_nav else {"height_cm": round(top * 100, 2), "agent_radius_cm": NAV_AGENT_RADIUS * 100,
                                                  "agent_max_slope": NAV_MAX_SLOPE}}
     pkg.add(f"{pkg.name}.mapdata.json", dump(data))
-    pkg.add("import_map.py", SCRIPT.replace("__NAME__", pkg.name))
+    script = SCRIPT.replace("__NAME__", pkg.name)
+    if b.grid.outside is not None:              # a Landscape is always square: the terrain mesh ends at the outline
+        script = script.replace("SPAWN_TERRAIN_MESH = False", "SPAWN_TERRAIN_MESH = True")
+    pkg.add("import_map.py", script)
     pkg.add("map_info.json", dump({**summary(pkg), "engine": "unreal", "landscape": ls, "navigation": nav}))
     pkg.add("README.md", README.format(name=pkg.name, **ls, w=W, h=H)
             + (README_NAV.format(radius=NAV_AGENT_RADIUS, slope=NAV_MAX_SLOPE) if include_nav else ""))
@@ -93,6 +96,10 @@ layer textures (albedo + DirectX normal) are in `textures/`.
 When the map has tunnels, `weightmaps/holes.png` marks their mouths: paint it into the Landscape's visibility layer
 (Sculpt > Visibility; the landscape material needs a Landscape Visibility Mask node), or skip the Landscape and set
 `SPAWN_TERRAIN_MESH = True` in the script, which places a terrain mesh that already has the openings.
+
+A map with a shape of its own (a circle, an island, a country...) does not need the Landscape: the script places the
+terrain mesh, which ends at the outline, with the walls and the bottom of the map. If you import the Landscape anyway,
+`holes.png` also marks what is outside, in whole squares.
 
 ## 2. Objects
 

@@ -11,9 +11,11 @@ import math
 
 import numpy as np
 
+from forge_core.i18n import tr
+
 from .doc import Island, Layer, MapDoc, MapObject, MapPath, MaterialRule, Region, TerrainOp, Tunnel, Zone
 from .geometry import catmull_rom
-from .template_base import Option, TemplateParams, _base_doc, _ellipse, _rule
+from .template_base import Option, TemplateParams, _base_doc, _ellipse, _rule, inland
 from .themes import Theme
 
 OPTIONS = (
@@ -100,15 +102,19 @@ def battle_royale(p: TemplateParams, th: Theme) -> MapDoc:
         d.materials[2].rule = MaterialRule(height_max=0.17, coverage=1.0, noise=0.2)
     d.materials[4].rule = MaterialRule(height_min=0.74, coverage=1.0, noise=0.3)
     d.layers.insert(0, Layer(id="gameplay", name="Gameplay"))
-    if not sea:
+    if not sea and p.outline is None:
         for r in (0.52, 0.6, 0.68, 0.76):               # high ground from the edge of the play area to the corners
             rim = _ellipse(S / 2, S / 2, S * r, S * r, 0, 32)
             d.terrain.ops.append(TerrainOp(type="flatten", points=[*rim, rim[0]], radius=S * 0.1, height=0.72))
 
     # ---- a mountain on one side of the center: the landmark, with the tunnel under it
+    border, room = inland(d, 128)
     ang = rng.uniform(0, 2 * math.pi)
     mx, my = S / 2 + math.cos(ang) * S * 0.14, S / 2 + math.sin(ang) * S * 0.14
-    d.terrain.ops += _ops_mountain(mx, my, S)
+    if p.outline is not None:                       # where there is the most ground around, more or less
+        mx, my = _spots(border > border.max() * 0.7, border / border.max(), 1, 0, S, rng)[0]
+    R_ = S * room                                   # narrow shapes get smaller places, closer to each other
+    d.terrain.ops += _ops_mountain(mx, my, R_)
 
     # ---- places on dry, even ground
     hm, g = evaluate(d)
@@ -121,11 +127,13 @@ def battle_royale(p: TemplateParams, th: Theme) -> MapDoc:
     dry = h > level + 1.2
     shore = ndimage.distance_transform_edt(dry) * S / m
     yy, xx = np.mgrid[0:m, 0:m]
-    border = np.minimum.reduce([xx, yy, m - 1 - xx, m - 1 - yy]) * S / m
-    if not sea:                                     # the cliffs are out of bounds
+    border = np.minimum.reduce([xx, yy, m - 1 - xx, m - 1 - yy]) * S / m if p.outline is None else inland(d, m)[0]
+    if not sea and p.outline is None:                                     # the cliffs are out of bounds
         border = np.minimum(border, S * 0.45 - np.hypot(xx + 0.5 - m / 2, yy + 0.5 - m / 2) * S / m)
-    ok = (shore > S * 0.045) & (border > S * (0.1 if sea else 0.06)) & (np.hypot((xx + 0.5) * S / m - mx, (yy + 0.5) * S / m - my) > S * 0.11)
-    spots = _spots(ok, np.clip(1 - slope / 30, 0, 1), int(count), S * 0.13, S, rng)
+    ok = (shore > R_ * 0.045) & (border > R_ * (0.1 if sea and p.outline is None else 0.06)) & (np.hypot((xx + 0.5) * S / m - mx, (yy + 0.5) * S / m - my) > R_ * 0.11)
+    spots = _spots(ok, np.clip(1 - slope / 30, 0, 1), int(count), R_ * 0.13, S, rng)
+    if p.outline is not None and len(spots) < 3:
+        raise ValueError(tr("this shape has no room for a battle royale at {size} m: make it bigger or wider", size=round(S)))
     # the harbor is the place closest to the sea, the fortress the highest one
     def cell(q: tuple[float, float]) -> tuple[int, int]:
         return min(m - 1, int(q[1] / S * m)), min(m - 1, int(q[0] / S * m))
@@ -150,14 +158,14 @@ def battle_royale(p: TemplateParams, th: Theme) -> MapDoc:
         return o
 
     for i, (key, name, r, houses, (x, y)) in enumerate(pois):
-        R = r * S
+        R = r * R_
         title = th.name(f"poi_{key}", name)
         d.regions.append(Region(id=f"region-poi-{key}", name=title, kind="town", material="plaza", feather=R * 0.45,
                                 polygon=_ellipse(x, y, R, R * 0.85, float(rng.uniform(0, 180)), 14, 0.1, p.seed + i),
                                 height=round(float(np.clip(h[cell((x, y))] / hs, (d.terrain.water_level or 0) + 0.05, 0.9)), 3)))
         add(f"landing-{key}", f"{title}: landing", "landing", x, y, props={"poi": key})
     # ---- roads: the shortest tree over all places, and a few more so there are loops
-    cost = 1 + (slope / 9) ** 2 + np.where(dry, 0, 60) + np.where(border < S * 0.05, 40, 0)
+    cost = 1 + (slope / 9) ** 2 + np.where(dry, 0, 60) + np.where(border < R_ * 0.05, 40, 0) + np.where(border < 8, 1000, 0) * (p.outline is not None)
     pts = [q for *_, q in pois]
     pairs = sorted((math.dist(pts[i], pts[j]), i, j) for i in range(len(pts)) for j in range(i + 1, len(pts)))
     group = list(range(len(pts)))
@@ -191,9 +199,9 @@ def battle_royale(p: TemplateParams, th: Theme) -> MapDoc:
     if tunnels == "yes":
         best = None
         for a in np.linspace(0, math.pi, 12, endpoint=False):
-            e = [(mx + math.cos(a) * S * 0.12 * sg, my + math.sin(a) * S * 0.12 * sg) for sg in (-1, 1)]
+            e = [(mx + math.cos(a) * R_ * 0.12 * sg, my + math.sin(a) * R_ * 0.12 * sg) for sg in (-1, 1)]
             hh = [h[cell(q)] for q in e]
-            if min(hh) > level + 2.5:
+            if min(hh) > level + 2.5 and min(border[cell(q)] for q in e) > 0:
                 score = max(hh) + 0.5 * abs(hh[0] - hh[1])
                 if best is None or score < best[0]:
                     best = (score, e)
@@ -214,7 +222,7 @@ def battle_royale(p: TemplateParams, th: Theme) -> MapDoc:
         return all(float(np.hypot(r[:, 0] - px, r[:, 1] - py).min()) > rad * 1.2 + road_w / 2 + 3.5 for r in roads)
 
     for key, name, r, houses, (x, y) in pois:
-        R = r * S
+        R = r * R_
         title = th.name(f"poi_{key}", name)
         busy = [(x, y, 6.0)] + [(o.x, o.y, 3.0) for o in objs]
 
@@ -258,12 +266,12 @@ def battle_royale(p: TemplateParams, th: Theme) -> MapDoc:
                 add(f"{key}-loot-x{extra}", "Loot", "loot", bx, by, props={"poi": key, "tier": int(rng.integers(1, 4))})
 
     # ---- forests in big patches, loot in the wild and supply drops
-    centers = _spots(dry & (border > S * 0.06), np.ones_like(h), 9, S * 0.12, S, rng)
+    centers = _spots(dry & (border > R_ * 0.06), np.ones_like(h), 9, S * 0.12, S, rng)
     for i, (x, y) in enumerate(centers):
         d.regions.insert(0, Region(id=f"region-forest-{i}", name="Forest", kind="forest", material="jungle", feather=S * 0.02,
                                 polygon=_ellipse(x, y, S * rng.uniform(0.05, 0.085), S * rng.uniform(0.045, 0.07),
                                                  float(rng.uniform(0, 180)), 12, 0.18, p.seed + 40 + i)))
-    wild = _spots(dry & (slope < 16) & (shore > S * 0.02) & (border > S * 0.05), np.ones_like(h), 24, S * 0.07, S, rng)
+    wild = _spots(dry & (slope < 16) & (shore > R_ * 0.02) & (border > R_ * 0.05), np.ones_like(h), 24, S * 0.07, S, rng)
     away = [q for q in wild if all(math.dist(q, v) > S * 0.075 for v in pts)]
     for i, (x, y) in enumerate(away):
         if i < 3:
@@ -273,11 +281,11 @@ def battle_royale(p: TemplateParams, th: Theme) -> MapDoc:
 
     # ---- floating islands: a good view and good loot, reached with jump pads
     if islands == "yes":
-        clear = np.min([np.hypot((xx + 0.5) * S / m - x, (yy + 0.5) * S / m - y) for x, y in pts], axis=0) > S * 0.11
-        sky = _spots(dry & clear & (border > S * 0.08), np.ones_like(h), 3, S * 0.25, S, rng)
+        clear = np.min([np.hypot((xx + 0.5) * S / m - x, (yy + 0.5) * S / m - y) for x, y in pts], axis=0) > R_ * 0.11
+        sky = _spots(dry & clear & (border > R_ * 0.08), np.ones_like(h), 3, S * 0.25, S, rng)
         for i, (x, y) in enumerate(sky):
             iid = f"island-{i}"
-            r = S * (0.045 - 0.008 * i)
+            r = R_ * (0.045 - 0.008 * i)
             d.islands.append(Island(id=iid, name=f"Sky island {i + 1}", polygon=_ellipse(x, y, r, r * 0.8, 40 * i, 12, 0.15,
                                     p.seed + i), thickness=round(r * 0.9, 1), relief=1.2, seed=p.seed + i))
             for j in range(3):
@@ -286,11 +294,12 @@ def battle_royale(p: TemplateParams, th: Theme) -> MapDoc:
                         props={"tier": 4})
                 o.on = iid
             # jump pads around it, on even ground: the closest ring that has room
+            ring: list[tuple[float, float]] = []
             for reach, steep in ((1.9, 14), (2.6, 14), (3.4, 14), (4.4, 14), (1.9, 28), (3.4, 28)):
                 ring = [(x + math.cos(a) * r * reach, y + math.sin(a) * r * reach)
                         for a in np.linspace(0, 2 * math.pi, 16, endpoint=False)]
                 ring = [q for q in ring if 0 < q[0] < S and 0 < q[1] < S and dry[cell(q)] and border[cell(q)] > 0
-                        and slope[cell(q)] < steep and math.dist(q, (mx, my)) > S * 0.17
+                        and slope[cell(q)] < steep and math.dist(q, (mx, my)) > R_ * 0.17
                         and all(math.hypot(q[0] - o.x, q[1] - o.y) > 8 for o in objs)]
                 if ring:
                     break

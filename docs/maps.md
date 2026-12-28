@@ -50,12 +50,44 @@ validators (every site reachable, enough room to dodge, checkpoints in order...)
 
 A layout lists its own options (center, floating islands, tunnels, places...) in `map_catalog` and in the New map page.
 
+## Shape and body
+
+A map is a square unless it has an `outline` (its shape seen from above) or a `body` (what is under the ground).
+
+- **Shapes:** rectangle (width and length apart), circle (an ellipse when they differ), triangle, regular polygon, ring,
+  or a drawing (`custom`): closed lines whose points are shares (0..1) of the map's width and length, straight or
+  `smooth`. A line inside another is a hole, one outside is another piece.
+- **Bodies:** `none`, `plate` (a thin sheet that follows the ground), `block` (flat bottom: as thick as it is wide, a
+  square map is a cube and a round one a cylinder) and `floating` (the root of a floating island). The walls take any
+  material. `around: water` is a sea to the horizon; `spill` lets rivers fall off the edge. The top is what is played;
+  gravity points down.
+- **Where a drawing comes from** (**Draw or trace...**): freehand or point by point; a picture (its transparency, its
+  background color, its dark or its light parts, with a tolerance); an SVG file; a 2D asset of the project; or
+  a country or state, when the optional outlines (Natural Earth, public domain, about 5 MB) are downloaded in **Setup**.
+- **Editor:** Properties > Shape changes the outline, the size (what is on the map stays in place or stretches along)
+  and the body. What ends up outside is listed, with a button that removes it; undo goes back. The **Shape** tool (M)
+  edits the drawing on the map.
+- **Layouts:** the empty map, the island, battle royale, dungeon and open world follow the shape. The others, with a
+  fixed plan (MOBA, arenas, VR...), stand in the largest square inside it and say which size they need when it is too small.
+- **What ends at the outline:** ground, paint, scatter, water, navigation, validators, renders, the 3D view, walking (one
+  falls and comes back) and the engine packages. Godot gets the cut mesh. Unity gets a Terrain with holes plus a mesh of
+  the strip at the edge, Unreal the ground as a mesh, Tiled an object layer with the outline.
+
+```bash
+forge map new battle_royale --project my-project --size 600 --shape circle --body block --thickness 600
+forge map new open_world --project my-project --size 800 --outline my-silhouette --body floating
+```
+
+Agents set the same through `map.generate` (`shape`, `size`, `length`, `sides`, `rings`, `outline_asset`,
+`ready_outline`, `body`, `thickness`), and change a map that exists with `map.shape`.
+
 ## Pipelines
 
 | id | what it does |
 | --- | --- |
 | `map.generate` | Template + theme + parameters (+ optional fill prompt) → new map. Uses the project palette to tint the theme. |
 | `map.build` | Builds a map from a document (`doc`), or rebuilds the input map. The editor saves through this. |
+| `map.shape` | Changes the outline, the body or the size of a map (see [Shape and body](#shape-and-body)); lists or removes what falls outside. |
 | `map.fill` | Adds scatter rules and lighting from a prompt (English or Portuguese; optional rewrite with the local LLM). |
 | `map.link` | Sets assets per kind (`tower`, or `tower:team_a` for one team). |
 | `map.textures` | Generates a seamless texture per material (GPU), so engine exports use real textures. The prompt is the material's `prompt` plus the project style; the theme is left out, because its trees and buildings end up painted on the ground. Describe the surface, not the place: "soil covered in dry brown needles" instead of "pine forest floor", which draws plants. Loose ground (presets grass, dirt, mud, gravel, sand, moss, leaves, snow) is generated from noise in the material's `color`, so keep color and prompt in agreement; the other presets are laid out from the prompt. |
@@ -88,6 +120,7 @@ The editor is a canvas, a tool bar and side panels. It has these tools:
 | Sculpt | S | Raises, lowers, flattens or smooths the terrain, or drags a ramp from one end to the other. |
 | Paint | B | Paints a material. |
 | Tiles | T | Paints terrain cells on a grid (2 m by default); edges between cells are auto-tiled with a 16-tile corner set. The first stroke creates the tile layer, edited under Properties > Tiles. |
+| Shape | M | Moves the points of the map's outline; draws pieces and holes freehand or point by point (2D). |
 | Pan | H | Moves the view. The middle button and Space also pan. |
 
 Editing:
@@ -192,7 +225,8 @@ The asset page (**3D terrain**) and the 3D editor share one scene:
 - **Cameras:** Orbit, Top view and **Walk / fly**. Walk/fly is first person with the pointer locked: the mouse looks,
   WASD or the arrows move, Shift runs, Space jumps (walk) or rises (fly), C descends, F switches walk and fly, the wheel
   changes the speed and Esc leaves. Walking follows the ground with gravity, stops at slopes over about 42° and slides
-  around blocking objects; flying never goes under the ground.
+  around blocking objects; flying never goes under the ground, except past the edge of a map with a
+  shape or a body.
 
 - **Hero:** a high camera over a hero that walks where you click, by the shortest way over ramps, bridges, tunnels and
   jump pads. The bar shows how long each team takes to get there at the chosen speed; **vision** lights up what the

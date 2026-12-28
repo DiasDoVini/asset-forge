@@ -5,15 +5,15 @@
 // sculpt and paint strokes (the server result replaces them when it arrives).
 import * as THREE from 'three'
 
-export type Heights = { rows: number; cols: number; w: number; h: number; data: Float32Array; water: number | null }
+export type Heights = { rows: number; cols: number; w: number; h: number; data: Float32Array; water: number | null; edge?: Float32Array | null }
 export type SurfaceMaterial = { id: string; name: string; tiling: number; roughness: number; splat: [number, number]; albedo_url: string; normal_url: string }
 export type Surface = { splat: string[]; splat_width: number; splat_height: number; materials: SurfaceMaterial[] }
 
 export const MAX_LAYERS = 12
 const MESH_MAX_SIDE = 513
 
-export function sampleHeight(hm: Heights, x: number, y: number): number {
-  const { rows, cols, w, h, data } = hm
+function sampleGrid(hm: Heights, data: Float32Array, x: number, y: number): number {
+  const { rows, cols, w, h } = hm
   const fx = Math.min(cols - 1, Math.max(0, (x / w) * (cols - 1)))
   const fy = Math.min(rows - 1, Math.max(0, (y / h) * (rows - 1)))
   const c0 = Math.floor(fx), r0 = Math.floor(fy)
@@ -24,10 +24,58 @@ export function sampleHeight(hm: Heights, x: number, y: number): number {
   return a * (1 - ty) + b * ty
 }
 
+export const sampleHeight = (hm: Heights, x: number, y: number): number => sampleGrid(hm, hm.data, x, y)
+
+/** Whether there is ground at a point: a map with a shape of its own ends at its outline (`edge`: meters to it). */
+export const hasGround = (hm: Heights, x: number, y: number): boolean => !hm.edge || (x >= 0 && y >= 0 && x <= hm.w && y <= hm.h && sampleGrid(hm, hm.edge, x, y) >= 0)
+
+/** Height of the ground, -Infinity where the map has none. */
+export const groundAt = (hm: Heights, x: number, y: number): number => (hasGround(hm, x, y) ? sampleHeight(hm, x, y) : -Infinity)
+
+/** Triangles of a grid cut where `d` (one value per vertex, positive inside) is 0. The new vertices come after the grid's:
+ * the i-th lies `t[i]` of the way from vertex a[i] to b[i]. Same as outline.cut on the server, so the walls it makes fit. */
+export function cutTriangles(faces: number[], d: Float32Array): { faces: number[]; a: number[]; b: number[]; t: number[] } {
+  const out: number[] = []
+  const a: number[] = [], b: number[] = [], t: number[] = []
+  const made = new Map<number, number>()
+  const n = d.length
+  const cross = (p: number, q: number) => {
+    const lo = Math.min(p, q), hi = Math.max(p, q)
+    const key = lo * n + hi
+    let v = made.get(key)
+    if (v === undefined) {
+      v = n + a.length
+      made.set(key, v)
+      a.push(lo)
+      b.push(hi)
+      t.push(Math.min(1, Math.max(0, d[lo] / (d[lo] - d[hi] || 1))))
+    }
+    return v
+  }
+  for (let i = 0; i < faces.length; i += 3) {
+    let [p, q, r] = [faces[i], faces[i + 1], faces[i + 2]]
+    const inside = Number(d[p] >= 0) + Number(d[q] >= 0) + Number(d[r] >= 0)
+    if (inside === 0) continue
+    if (inside === 3) {
+      out.push(p, q, r)
+      continue
+    }
+    // turned so that the corner that differs from the other two comes first
+    const odd = inside === 1
+    while (d[p] >= 0 !== odd) [p, q, r] = [q, r, p]
+    const u = cross(p, q), v = cross(p, r)
+    if (odd) out.push(p, u, v)
+    else out.push(u, q, r, u, r, v)
+  }
+  return { faces: out, a, b, t }
+}
+
 /** Mesh grid over the height samples (decimated to at most MESH_MAX_SIDE per side). Vertex (x, h·exag, y).
- * `holes`: terrain cells (row, column) left out at the tunnel mouths; the mesh is finer when there are any. */
+ * `holes`: terrain cells (row, column) left out at the tunnel mouths; the mesh is finer when there are any. With an
+ * outline the triangles are cut along it. */
 export function buildGeometry(hm: Heights, exag: number, holes: [number, number][] = []): THREE.BufferGeometry {
-  const step = Math.max(1, Math.ceil(Math.max(hm.rows, hm.cols) / (holes.length ? 1025 : MESH_MAX_SIDE)))
+  // the same grid as mesh.mesh_grid on the server, whose walls join this mesh
+  const step = Math.max(1, Math.ceil((Math.max(hm.rows, hm.cols) - 1) / ((holes.length ? 1025 : MESH_MAX_SIDE) - 1)))
   const cols = Math.floor((hm.cols - 1) / step) + 1
   const rows = Math.floor((hm.rows - 1) / step) + 1
   const pos = new Float32Array(rows * cols * 3)
@@ -42,6 +90,7 @@ export function buildGeometry(hm: Heights, exag: number, holes: [number, number]
     }
   }
   const skip = new Set(holes.map(([r, c]) => Math.min(rows - 2, Math.floor(r / step)) * cols + Math.min(cols - 2, Math.floor(c / step))))
+  if (hm.edge) return cutGeometry(hm, exag, rows, cols, pos, skip)
   const idx = new Uint32Array(((rows - 1) * (cols - 1) - skip.size) * 6)
   let k = 0
   for (let r = 0; r < rows - 1; r++) {
@@ -61,11 +110,58 @@ export function buildGeometry(hm: Heights, exag: number, holes: [number, number]
   return g
 }
 
+function cutGeometry(hm: Heights, exag: number, rows: number, cols: number, pos: Float32Array, skip: Set<number>): THREE.BufferGeometry {
+  const d = new Float32Array(rows * cols)
+  for (let i = 0; i < d.length; i++) d[i] = sampleGrid(hm, hm.edge!, pos[i * 3], pos[i * 3 + 2])
+  const whole: number[] = [], partly: number[] = []
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const a = r * cols + c, b = a + 1, e = a + cols, f = e + 1
+      const n = Number(d[a] >= 0) + Number(d[b] >= 0) + Number(d[e] >= 0) + Number(d[f] >= 0)
+      if (n && !skip.has(a)) (n === 4 ? whole : partly).push(a, e, b, b, e, f)
+    }
+  }
+  const cut = cutTriangles(partly, d)
+  const all = new Float32Array(pos.length + cut.a.length * 3)
+  all.set(pos)
+  cut.a.forEach((a, i) => {
+    for (let k = 0; k < 3; k++) all[pos.length + i * 3 + k] = pos[a * 3 + k] + (pos[cut.b[i] * 3 + k] - pos[a * 3 + k]) * cut.t[i]
+  })
+  // only the vertices in use: the rest would count for the bounds and the normals
+  const id = new Int32Array(all.length / 3).fill(-1)
+  const from: number[] = []
+  const idx = new Uint32Array(whole.length + cut.faces.length)
+  let k = 0
+  for (const list of [whole, cut.faces]) for (const v of list) {
+    if (id[v] < 0) { id[v] = from.length; from.push(v) }
+    idx[k++] = id[v]
+  }
+  const used = new Float32Array(from.length * 3)
+  from.forEach((v, i) => used.set(all.subarray(v * 3, v * 3 + 3), i * 3))
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(used, 3))
+  g.setIndex(new THREE.BufferAttribute(idx, 1))
+  g.computeVertexNormals()
+  g.computeBoundingSphere()
+  g.userData = { rows, cols, loose: true, exag }
+  return g
+}
+
 /** Rewrites the vertex heights of the geometry inside a map-space box (after a local edit of `hm`). */
 export function refreshGeometry(g: THREE.BufferGeometry, hm: Heights, exag: number, box?: [number, number, number, number]) {
-  const { rows, cols } = g.userData as { rows: number; cols: number }
+  const { rows, cols, loose } = g.userData as { rows: number; cols: number; loose?: boolean }
   const pos = g.getAttribute('position') as THREE.BufferAttribute
   const arr = pos.array as Float32Array
+  if (loose) { // cut along an outline: the vertices are not a grid any more
+    const pad = (2 * Math.max(hm.w, hm.h)) / (Math.max(rows, cols) - 1)
+    for (let i = 0; i < arr.length; i += 3) {
+      if (!box || (arr[i] >= box[0] - pad && arr[i] <= box[2] + pad && arr[i + 2] >= box[1] - pad && arr[i + 2] <= box[3] + pad)) arr[i + 1] = sampleHeight(hm, arr[i], arr[i + 2]) * exag
+    }
+    pos.needsUpdate = true
+    g.computeVertexNormals()
+    g.computeBoundingSphere()
+    return
+  }
   const c0 = box ? Math.max(0, Math.floor((box[0] / hm.w) * (cols - 1)) - 1) : 0
   const c1 = box ? Math.min(cols - 1, Math.ceil((box[2] / hm.w) * (cols - 1)) + 1) : cols - 1
   const r0 = box ? Math.max(0, Math.floor((box[1] / hm.h) * (rows - 1)) - 1) : 0
@@ -92,7 +188,7 @@ export function pickTerrain(hm: Heights, exag: number, ray: THREE.Ray): THREE.Ve
   const p = new THREE.Vector3()
   for (let n = 0; n < 20000 && t < span; n++) {
     p.copy(o).addScaledVector(d, t)
-    const inside = p.x >= 0 && p.z >= 0 && p.x <= hm.w && p.z <= hm.h
+    const inside = p.x >= 0 && p.z >= 0 && p.x <= hm.w && p.z <= hm.h && hasGround(hm, p.x, p.z)
     const ground = inside ? sampleHeight(hm, p.x, p.z) * exag : -Infinity
     const above = p.y > ground
     if (inside && !above && prevAbove && n > 0) {
@@ -100,7 +196,7 @@ export function pickTerrain(hm: Heights, exag: number, ray: THREE.Ray): THREE.Ve
       for (let i = 0; i < 20; i++) {
         const m = (a + b) / 2
         p.copy(o).addScaledVector(d, m)
-        if (p.y > sampleHeight(hm, p.x, p.z) * exag) a = m
+        if (p.y > sampleHeight(hm, p.x, p.z) * exag || !hasGround(hm, p.x, p.z)) a = m
         else b = m
       }
       p.copy(o).addScaledVector(d, b)
@@ -188,6 +284,13 @@ export async function fetchHeights(url: string, doc: unknown, w: number, h: numb
   const water = r.headers.get('X-Water')
   const data = new Float32Array(await r.arrayBuffer())
   return { rows, cols, w, h, data, water: water ? Number(water) : null }
+}
+
+/** Meters from every height sample to the outline of the map (see /map/edge.bin), null when it fills its rectangle. */
+export async function fetchEdge(url: string, doc: unknown, signal?: AbortSignal): Promise<Float32Array | null> {
+  const r = await fetch(url, { method: 'POST', body: JSON.stringify({ doc }), headers: { 'Content-Type': 'application/json' }, signal })
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`)
+  return r.status === 204 ? null : new Float32Array(await r.arrayBuffer())
 }
 
 async function imageData(url: string, size?: number): Promise<ImageData> {

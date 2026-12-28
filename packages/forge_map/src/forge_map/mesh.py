@@ -9,13 +9,24 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from . import outline
 from .build import Built
 from .geometry import resample
 from .materials import hex_rgb
 
 
+def mesh_grid(b: Built, max_side: int = 257) -> tuple[int, int]:
+    """(rows, columns) of samples of the terrain mesh."""
+    if b.grid.holes is not None:                # a coarser mesh would lose the narrow ways down to the tunnels
+        max_side = max(max_side, 1025)
+    rows, cols = b.grid.shape
+    k = max(1, int(np.ceil((max(rows, cols) - 1) / (max_side - 1))))
+    return (rows - 1) // k + 1, (cols - 1) // k + 1
+
+
 def terrain_arrays(b: Built, max_side: int = 257) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(vertices N×3, faces M×3, uv N×2) of the height grid, decimated to at most max_side samples per side."""
+    """(vertices N×3, faces M×3, uv N×2) of the height grid, decimated to at most max_side samples per side, cut along
+    the outline of the map."""
     rows, cols = b.grid.shape
     k = max(1, int(np.ceil((max(rows, cols) - 1) / (max_side - 1))))
     r2, c2 = (rows - 1) // k + 1, (cols - 1) // k + 1
@@ -34,6 +45,9 @@ def terrain_arrays(b: Built, max_side: int = 257) -> tuple[np.ndarray, np.ndarra
             keep[min(r // k, r2 - 2), min(c_ // k, c2 - 2)] = False
     # counter-clockwise seen from +Y (up)
     faces = np.concatenate([np.stack([a, c, bb], -1)[keep], np.stack([bb, c, d], -1)[keep]])
+    if b.grid.outside is not None:
+        cut = outline.cut(faces, outline.distance(b.doc, r2, c2))
+        faces, verts, uv = outline.compact(cut.faces, cut.extend(verts), cut.extend(uv))
     return verts, faces, uv
 
 
@@ -105,15 +119,15 @@ def write_water_glb(b: Built, path: Path, texture_size: int = 1024) -> Path | No
     return path
 
 
-def write_volumes_glb(b: Built, path: Path, texture_size: int = 1024, suffix: str = "") -> Path | None:
-    """Islands, bridges and tunnels as one glTF scene, a node per part, textures shared. `suffix` goes at the end of
+def write_volumes_glb(b: Built, path: Path, texture_size: int = 1024, suffix: str = "", max_side: int = 257) -> Path | None:
+    """Islands, bridges, tunnels and the walls of the map as one glTF scene, a node per part, textures shared. `suffix` goes at the end of
     every node name (Godot makes a collision shape for "-col"). None when the map has none."""
     import trimesh
     from trimesh.visual.material import PBRMaterial
 
     from .surface import material_maps
 
-    vols = b.volume_meshes()
+    vols = b.volume_meshes(mesh_grid(b, max_side))
     if not vols:
         return None
     mats: dict[str, PBRMaterial] = {}

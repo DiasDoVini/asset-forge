@@ -17,10 +17,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from ..body import GROUND
 from ..build import Built
 from ..lods import LOD_CULL, SCREEN_HEIGHTS
+from ..mesh import albedo
 from .common import (NAV_AGENT_RADIUS, NAV_MAX_SLOPE, collect_placements, dump, height16, holes_at, new_package, summary,
-                     weights_at, write_common, write_lods, write_nav, write_textures)
+                     volumes_for, weights_at, write_common, write_lods, write_nav, write_textures)
 
 
 def resolution_for(n: int) -> int:
@@ -31,19 +33,21 @@ def resolution_for(n: int) -> int:
     return r
 
 
-def _volumes(b: Built) -> list[dict]:
-    """Islands, bridges and tunnels as plain mesh data: Unity reads them without a glTF importer. Mirroring the map's y
+def _volumes(b: Built, res: int) -> list[dict]:
+    """The edge and the body of a shaped map, islands, bridges and tunnels as plain mesh data: Unity reads them without a glTF importer. Mirroring the map's y
     into Unity's z turns the triangles around."""
     H = b.doc.size[1]
     flat = lambda a, n: [round(float(v), n) for v in a.ravel()]  # noqa: E731
     out = []
-    for v in b.volume_meshes():
+    for v in volumes_for(b, res):
         for i, p in enumerate(v.parts):
-            pos, nor = p.vertices.copy(), p.normals.copy()
+            pos, nor, uv = p.vertices.copy(), p.normals.copy(), p.uv
+            if p.material == GROUND:                # Unity reads a picture from its bottom row
+                uv = np.stack([uv[:, 0], 1 - uv[:, 1]], 1)
             pos[:, 2], nor[:, 2] = H - pos[:, 2], -nor[:, 2]
             out.append({"id": f"{v.id}_{p.role}{i}", "name": v.name, "kind": v.kind, "layer": v.layer,
                         "material": p.material or "", "color": p.color, "positions": flat(pos, 3),
-                        "normals": flat(nor, 3), "uvs": flat(p.uv, 4),
+                        "normals": flat(nor, 3), "uvs": flat(uv, 5 if p.material == GROUND else 4),
                         "indices": [int(k) for k in p.faces[:, ::-1].ravel()]})
     return out
 
@@ -133,7 +137,10 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
         write_lods(pkg)
     _write_plain_models(pkg)
     textures = write_textures(pkg, "opengl", texture_size)
-    volumes = _volumes(b)
+    res = resolution_for(max(b.grid.shape))
+    volumes = _volumes(b, res)
+    if any(v["material"] == GROUND for v in volumes):
+        pkg.add_image("textures/ground.png", albedo(b, texture_size))
     waters = _waters(pkg)
     if waters:
         pkg.add(f"{pkg.name}.water.json", json.dumps({"volumes": waters}))
@@ -141,7 +148,6 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
     if volumes:
         pkg.add(f"{pkg.name}.volumes.json", json.dumps({"volumes": volumes}))
     W, H = b.doc.size
-    res = resolution_for(max(b.grid.shape))
     h16, top = height16(b, res, res)
     # Unity rows go from z = 0 (the map's bottom edge) upward: flip the map's rows
     pkg.add("heightmap.raw", np.flipud(h16).astype("<u2").tobytes())
@@ -193,7 +199,9 @@ README = """# {name} — Unity
 Models with `_lod1` and `_lod2` files get a **LODGroup** that swaps to them when the object is small on screen.
 
 Floating islands, bridges and tunnels come from `{name}.volumes.json` as meshes with a MeshCollider (saved in
-`Terrain/`), and the tunnel mouths are cut in the terrain with its holes. `volumes.glb` has the same meshes for other
+`Terrain/`), and the tunnel mouths are cut in the terrain with its holes. A map that is not square keeps a square
+Unity Terrain with holes outside its outline; the same file has the strip of ground that follows the outline, the walls
+and the bottom of the map. `volumes.glb` has the same meshes for other
 tools.
 
 Manual import: `heightmap.raw` is {res}×{res}, 16-bit, little-endian (Byte Order: Windows), no vertical flip,
@@ -550,6 +558,8 @@ public static class __CLASS__
     {
         Layer layer = null;
         foreach (var l in map.layers) if (l.id == v.material) layer = l;
+        // the strip of ground along the edge of a map that is not square has a picture of the whole ground
+        if (v.material == "_ground") layer = new Layer { id = "_ground", albedo = "textures/ground.png", normal = "", roughness = 0.9f };
         if (layer == null) return MaterialFor(outDir, v.color, 1f);
         string key = "layer:" + layer.id;
         if (materials.TryGetValue(key, out var m) && m != null) return m;
@@ -557,7 +567,7 @@ public static class __CLASS__
         var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/" + layer.albedo);
         m.mainTexture = albedo;
         if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", albedo);
-        if (m.HasProperty("_BumpMap"))
+        if (m.HasProperty("_BumpMap") && layer.normal != "")
         {
             m.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/" + layer.normal));
             m.EnableKeyword("_NORMALMAP");

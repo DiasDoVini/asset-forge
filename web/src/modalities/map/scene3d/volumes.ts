@@ -12,7 +12,7 @@ function bytes(b64: string): ArrayBuffer {
   return out.buffer
 }
 
-export type VolumeMesh = { id: string; kind: 'island' | 'bridge' | 'tunnel'; layer: string; parts: { material: string | null; color: string; geometry: THREE.BufferGeometry }[] }
+export type VolumeMesh = { id: string; kind: 'island' | 'bridge' | 'tunnel' | 'body'; layer: string; parts: { material: string | null; color: string; geometry: THREE.BufferGeometry }[] }
 type Grid = { id: string; x0: number; y0: number; cell: number; rows: number; cols: number; altitude: number; bottom: number; top: Float32Array; ring: Point[]; origin: Point }
 type Line = { id: string; width: number; line: [number, number, number][] }
 type Tube = Line & { height: number; roof: [number, number] | null; s: number[] }
@@ -53,6 +53,7 @@ export class Volumes {
         g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(bytes(p.uv)), 2))
         g.setIndex(new THREE.BufferAttribute(new Uint32Array(bytes(p.index)), 1))
         g.computeBoundingSphere()
+        g.computeBoundingBox()
         return { material: p.material, color: p.color, geometry: g }
       }),
     }))

@@ -21,10 +21,11 @@ import { tr } from '@/core/i18n'
 import { cn } from '@/lib/utils'
 import type { Selection } from '../draw'
 import { objectTarget, rotationToward } from '../geometry'
+import { isShaped, outlineLines } from '../shape'
 import { mapApi, type Kind, type MapDoc, type Point } from '../types'
 import { blockers, Props, ShadowUpdates, yaw, type Ground, type Instance, type ModelInfo, type TeamColor } from './props'
 import {
-  buildGeometry, fetchHeights, loadLayers, loadSplat, MAX_LAYERS, paintDab, pickTerrain, refreshGeometry, sampleHeight,
+  buildGeometry, fetchEdge, fetchHeights, groundAt, hasGround, loadLayers, loadSplat, MAX_LAYERS, paintDab, pickTerrain, refreshGeometry, sampleHeight,
   sculptDab, splatMaterial, type Heights, type SculptMode, type SplatData, type Surface,
 } from './terrain'
 import { HeroControls, TravelOverlay, type HeroInfo } from './hero'
@@ -136,24 +137,29 @@ function TerrainMesh({ hm, exag, holes, surface, splat, textureSize, onGeometry 
 
 // ---------------------------------------------------------------- cameras
 
-function CameraRig({ w, h, mode, resetKey, targetRef }: { w: number; h: number; mode: CamMode; resetKey: number; targetRef: React.MutableRefObject<THREE.Vector3> }) {
+function CameraRig({ w, h, depth, mode, resetKey, targetRef }: { w: number; h: number; depth: number; mode: CamMode; resetKey: number; targetRef: React.MutableRefObject<THREE.Vector3> }) {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null
   useEffect(() => {
     if (mode === 'walk' || mode === 'hero') return
-    const s = Math.max(w, h)
+    const s = Math.max(w, h, depth)
     camera.near = 0.3
     camera.far = s * 10
     camera.fov = 45
     if (mode === 'top') camera.position.set(w / 2, s * 1.15, h / 2 + 0.01)
-    else camera.position.set(w * 0.5 - s * 0.55, s * 0.75, h * 0.5 + s * 0.55) // from the bottom-left base, MOBA-style
+    else if (depth > 0) {
+      // the whole body, walls and all: far enough for a sphere around it to fit the narrower side of the view
+      const half = Math.atan(Math.tan(Math.PI / 8) * Math.min(1, camera.aspect))
+      const d = ((Math.hypot(w, h, depth) / 2) * 0.85) / Math.sin(half)
+      camera.position.set(w / 2 - d * 0.56, -depth * 0.4 + d * 0.61, h / 2 + d * 0.56)
+    } else camera.position.set(w * 0.5 - s * 0.55, s * 0.75, h * 0.5 + s * 0.55) // from the bottom-left base, MOBA-style
     camera.updateProjectionMatrix()
     if (controls) {
-      controls.target.set(w / 2, 0, h / 2)
+      controls.target.set(w / 2, mode === 'top' ? 0 : -depth * 0.4, h / 2)
       controls.update()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [camera, controls, w, h, mode, resetKey])
+  }, [camera, controls, w, h, depth, mode, resetKey])
   useFrame(() => {
     if (controls && mode !== 'walk' && mode !== 'hero') targetRef.current.copy(controls.target)
   })
@@ -267,7 +273,8 @@ function Editor3D({ edit, hm, exag, volumes, volumeGroup, ground, geometry, spla
   const pickVolume = useCallback((rc: THREE.Raycaster, ground: THREE.Vector3 | null) => {
     const hit = volumeGroup.current ? rc.intersectObject(volumeGroup.current, true)[0] : undefined
     if (!hit || (ground && ground.distanceTo(rc.ray.origin) < hit.distance - 0.05)) return null
-    const { volume, kind } = hit.object.userData as { volume: string; kind: 'island' | 'bridge' | 'tunnel' }
+    const { volume, kind } = hit.object.userData as { volume: string; kind: 'island' | 'bridge' | 'tunnel' | 'body' }
+    if (kind === 'body') return null // the sides of the map are not a thing to select
     // the sides and the underside of an island count as the island, but nothing can stand there
     const up = !!hit.face && hit.face.normal.y > 0.3
     return { id: volume, kind, point: hit.point, distance: hit.distance, up }
@@ -585,26 +592,28 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   const S = Math.max(W, H)
 
   // heights: only what changes the terrain
-  const hKey = useDebounced(JSON.stringify([doc.size, doc.seed, doc.terrain, doc.regions.map((r) => [r.kind, r.polygon, r.height, r.feather, r.depth, r.bank]), doc.paths, doc.tunnels]), 250)
+  const shaped = isShaped(doc)
+  const hKey = useDebounced(JSON.stringify([doc.size, doc.outline, doc.seed, doc.terrain, doc.regions.map((r) => [r.kind, r.polygon, r.height, r.feather, r.depth, r.bank]), doc.paths, doc.tunnels]), 250)
   const [hm, setHm] = useState<Heights | null>(null)
   const [error, setError] = useState<string | null>(null)
   const docRef = useRef(doc)
   docRef.current = doc
   useEffect(() => {
     const ctl = new AbortController()
-    fetchHeights(`/api/projects/${enc(project)}/map/heights.bin`, docRef.current, W, H, ctl.signal)
-      .then((h) => { setHm(h); setError(null) })
+    const cut = outlineLines(docRef.current) ? fetchEdge(`/api/projects/${enc(project)}/map/edge.bin`, docRef.current, ctl.signal) : null
+    Promise.all([fetchHeights(`/api/projects/${enc(project)}/map/heights.bin`, docRef.current, W, H, ctl.signal), cut])
+      .then(([h, edge]) => { setHm({ ...h, edge }); setError(null) })
       .catch((e: unknown) => { if (!ctl.signal.aborted) setError(String(e instanceof Error ? e.message : e)) })
     return () => ctl.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hKey, project])
 
   // rivers, waterfalls and lakes
-  const wKey = useDebounced(JSON.stringify([hKey, doc.look?.water_color, doc.regions.map((r) => [r.water_material, r.water_opacity]), doc.materials]), 250)
+  const wKey = useDebounced(JSON.stringify([hKey, doc.body, doc.look?.water_color, doc.regions.map((r) => [r.water_material, r.water_opacity]), doc.materials]), 250)
   const [waters, setWaters] = useState(() => new Waters())
   useEffect(() => {
     const d = docRef.current
-    if (!d.paths.some((p) => p.kind === 'river' || p.kind === 'stream') && !d.regions.some((r) => r.kind === 'water')) {
+    if (!(isShaped(d) && d.terrain.water_level != null) && !d.paths.some((p) => p.kind === 'river' || p.kind === 'stream') && !d.regions.some((r) => r.kind === 'water')) {
       setWaters((w) => (w.bodies.length ? new Waters() : w))
       return
     }
@@ -617,11 +626,11 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   useEffect(() => () => waters.dispose(), [waters])
 
   // islands, bridges and tunnels: what changes their meshes (and the ground they float over)
-  const vKey = useDebounced(JSON.stringify([hKey, doc.islands, doc.bridges, doc.materials.map((m) => [m.id, m.preset, m.tiling])]), 250)
+  const vKey = useDebounced(JSON.stringify([hKey, doc.body, doc.islands, doc.bridges, doc.materials.map((m) => [m.id, m.preset, m.tiling])]), 250)
   const [volumes, setVolumes] = useState(() => new Volumes())
   useEffect(() => {
     const d = docRef.current
-    if (!d.islands?.length && !d.bridges?.length && !d.tunnels?.length) {
+    if (!d.islands?.length && !d.bridges?.length && !d.tunnels?.length && (d.body?.kind ?? 'none') === 'none') {
       setVolumes((v) => (v.meshes.length ? new Volumes() : v))
       return
     }
@@ -680,13 +689,23 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   const [walk, setWalk] = useState<WalkState>({ fly: false, speed: 6 })
   const [hd, setHd] = useState(true)
   const target = useRef(new THREE.Vector3(W / 2, 0, H / 2))
+  /** Height of the ground, -Infinity past the edge of a map with a shape of its own. */
+  const solid = useCallback((x: number, y: number) => (!hm ? 0 : shaped && (x < 0 || y < 0 || x > W || y > H) ? -Infinity : groundAt(hm, x, y)), [hm, shaped, W, H])
+  /** Where walking starts: a camera that looks at the middle of a thick body looks below the ground. */
+  const underfoot = (t: THREE.Vector3) => (hm && t.y < -depth * 0.3 && hasGround(hm, t.x, t.z) ? new THREE.Vector3(t.x, sampleHeight(hm, t.x, t.z), t.z) : t.clone())
+  const depth = useMemo(() => {
+    let low = 0
+    for (const v of volumes.meshes) if (v.kind === 'body') for (const p of v.parts) low = Math.min(low, p.geometry.boundingBox?.min.y ?? 0)
+    return -low
+  }, [volumes])
   const maxH = hm ? hm.data.reduce((a, b) => (b > a ? b : a), 0) : 4
   // flat maps read as a slab from far away: exaggerate the relief a little by default (view only, not in walk mode)
   const [exagSet, setExag] = useState<number | null>(null)
   // decided once, on the first terrain: sculpting must not make the whole view jump
   const [autoExag, setAutoExag] = useState<number | null>(null)
   useEffect(() => {
-    if (hm && autoExag == null) setAutoExag(Math.min(3, Math.max(1, Math.round(((S * 0.04) / Math.max(0.5, maxH)) * 2) / 2)))
+    // sides and thickness are seen next to the relief: they keep their real proportions
+    if (hm && autoExag == null) setAutoExag((docRef.current.body?.kind ?? 'none') !== 'none' ? 1 : Math.min(3, Math.max(1, Math.round(((S * 0.04) / Math.max(0.5, maxH)) * 2) / 2)))
   }, [hm, autoExag, S, maxH])
   const inside = mode === 'walk' || mode === 'hero' // seen from inside: real heights, no editing
   const [showTimes, setShowTimes] = useState(false)
@@ -726,11 +745,22 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
     const wade = 0.9 // deeper water stops the hero
     return new Nav({
       w: W, h: H, blockers: [...blockers([...items, ...scatter], kinds, (x, y, on) => volumes.height(on, x, y) ?? sampleHeight(hm, x, y)), ...walls],
-      floors: (x, y) => volumes.floorsAt(x, y, sampleHeight(hm, x, y), cell).filter((f) => f > Math.max(hm.water ?? -Infinity, waters.at(x, y, cell, cy) ?? -Infinity) - wade),
+      floors: (x, y) => volumes.floorsAt(x, y, solid(x, y), cell).filter((f) => f > Math.max(hm.water ?? -Infinity, waters.at(x, y, cell, cy) ?? -Infinity) - wade),
       jumps: launches.map((l) => ({ x: l.x, y: l.y, h: l.h, to: l.to, portal: l.portal })),
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantNav, hm, waters, volumes, volumes.shifts, items, scatter, kinds, doc.paths, launches, W, H])
+  }, [wantNav, hm, solid, waters, volumes, volumes.shifts, items, scatter, kinds, doc.paths, launches, W, H])
+  // a point with ground under it: the middle of the map, unless the shape has a hole there
+  const middle = useMemo<Point>(() => {
+    if (!hm || Number.isFinite(solid(W / 2, H / 2))) return [W / 2, H / 2]
+    let best: Point = [W / 2, H / 2], d = Infinity
+    for (let i = 0; i <= 40; i++) for (let j = 0; j <= 40; j++) {
+      const p: Point = [(W * i) / 40, (H * j) / 40]
+      const e = Math.hypot(p[0] - W / 2, p[1] - H / 2)
+      if (e < d && Number.isFinite(solid(...p))) { best = p; d = e }
+    }
+    return best
+  }, [hm, solid, W, H])
   // where each team starts: its spawn, else its core; without teams, the middle of the map
   const bases = useMemo(() => {
     const real = (x: number, y: number, on?: string | null) => (hm ? volumes.height(on, x, y) ?? sampleHeight(hm, x, y) : 0)
@@ -740,7 +770,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
     })
     if (out.length) return out
     const o = doc.objects.find((x) => x.kind === 'spawn' || x.kind === 'landing')
-    const [x, y] = o ? [o.x, o.y] : [W / 2, H / 2]
+    const [x, y] = o ? [o.x, o.y] : middle
     return [{ team: { id: '', name: tr('Start'), color: '#38bdf8' }, at: [x, y, real(x, y, o?.on)] as [number, number, number] }]
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.teams, doc.objects, hm, volumes, volumes.shifts, W, H])
@@ -775,7 +805,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
     <div className={cn('relative h-full min-h-[520px] w-full', className)}>
       <Canvas shadows dpr={[1, 2]} camera={{ fov: 45 }} gl={{ antialias: true }} onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05 }}>
         <color attach="background" args={[sky]} />
-        <fog attach="fog" args={[sky, mode === 'walk' ? 40 : S * 1.1, mode === 'walk' ? S * 0.9 : S * 3.2]} />
+        <fog attach="fog" args={[sky, mode === 'walk' ? 40 : depth ? Math.hypot(W, H, depth) * 2 : S * 1.1, mode === 'walk' ? S * 0.9 : depth ? Math.hypot(W, H, depth) * 5 : S * 3.2]} />
         <EnvLight intensity={daylight ? 0.5 : 0.32} />
         <hemisphereLight args={['#c9d2ee', '#4a443e', 0.55 * amb + 0.15]} />
         <ambientLight intensity={0.18} />
@@ -791,12 +821,12 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
           </Suspense>
         )}
         <VolumeMeshes volumes={volumes} exag={exag} surface={hd ? surface : null} selected={edit?.selection?.id ?? null} groupRef={volumeGroup} />
-        {/* ground beyond the map edges so the map does not float in a void */}
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, -0.05, H / 2]} receiveShadow>
+        {/* ground beyond the map edges so the map does not float in a void; a map with a shape or a body does */}
+        {!shaped && <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, -0.05, H / 2]} receiveShadow>
           <planeGeometry args={[S * 8, S * 8]} />
           <meshStandardMaterial color="#14161c" roughness={1} />
-        </mesh>
-        {hm?.water != null && (
+        </mesh>}
+        {hm?.water != null && !shaped && (
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, hm.water * exag, H / 2]}>
             <planeGeometry args={[W, H]} />
             <meshStandardMaterial color={look?.water_color ?? '#1d3346'} transparent opacity={0.78} roughness={0.08} metalness={0.35} />
@@ -807,10 +837,11 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         {hm && kinds.size > 0 && showScatter && <Props items={scatter} kinds={kinds} models={models} teamColor={teamColor} ground={ground} colors={look?.colors} />}
         <ShadowUpdates deps={[items, scatter, kinds, models, ground, geometry, volumes, volumes.shifts, tick, showObjects, showScatter, W, H, look?.sun_azimuth, look?.sun_altitude]} />
         {mode === 'walk' && hm ? (
-          <WalkControls ground={(x, y) => sampleHeight(hm, x, y)} floor={(x, y, feet) => volumes.floor(x, y, feet, sampleHeight(hm, x, y), W / (hm.cols - 1))} launches={launches} w={W} h={H} blockers={walls} start={target.current.clone()}
+          <WalkControls ground={solid} open={shaped} spawn={[...middle, sampleHeight(hm, ...middle)]} sea={doc.body?.around === 'water' ? hm.water : null}
+            floor={(x, y, feet) => volumes.floor(x, y, feet, solid(x, y), W / (hm.cols - 1))} launches={launches} w={W} h={H} blockers={walls} start={underfoot(target.current)}
             onExit={() => setMode('orbit')} onState={setWalk} />
         ) : mode === 'hero' && hm ? (nav && (
-          <HeroControls size={doc.size} nav={nav} ground={heightAt} floor={(x, y, feet) => volumes.floor(x, y, feet, sampleHeight(hm, x, y), W / (hm.cols - 1))}
+          <HeroControls size={doc.size} nav={nav} ground={heightAt} floor={(x, y, feet) => volumes.floor(x, y, feet, solid(x, y), W / (hm.cols - 1))}
             pick={(rc) => {
               const hit = pickTerrain(hm, 1, rc.ray)
               const vol = volumeGroup.current ? rc.intersectObject(volumeGroup.current, true)[0] : undefined
@@ -818,12 +849,12 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
             }}
             tall={tall} starts={bases.map((b) => b.at)} color={bases[0].team.color} speed={heroSpeed} sight={24} showSight={sight} onInfo={(i) => { setInfo(i); target.current.set(i.x, i.h, i.y) }} onExit={() => setMode('orbit')} />
         )) : (
-          <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI * 0.49} minDistance={2} maxDistance={S * 3}
+          <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI * (shaped ? 0.88 : 0.49)} minDistance={2} maxDistance={S * 3}
             mouseButtons={{ LEFT: brushTool ? (null as unknown as THREE.MOUSE) : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: brushTool ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN }} />
         )}
         {hm && !drawn && <FirstFrame onDrawn={() => setDrawn(true)} />}
         {showTimes && nav && times && geometry && <TravelOverlay nav={nav} times={times} colors={teamColors} geometry={geometry} w={W} h={H} heightAt={heightAt} />}
-        <CameraRig w={W} h={H} mode={mode} resetKey={resetKey} targetRef={target} />
+        <CameraRig w={W} h={H} depth={depth} mode={mode} resetKey={resetKey} targetRef={target} />
         {edit && hm && !inside && (
           <Editor3D edit={edit} hm={hm} exag={exag} volumes={volumes} volumeGroup={volumeGroup} ground={ground} geometry={geometry} splat={splat} doc={doc} kinds={kinds} objects={items} onPreview={onPreview} />
         )}

@@ -223,9 +223,20 @@ export function hitTest(doc: MapDoc, x: number, y: number, o: HitOptions): Hit |
 
 export type Symmetry = 'none' | 'point' | 'mirror_x' | 'mirror_y' | 'diagonal'
 
-/** The symmetric counterpart of a point for symmetric editing (MOBA maps are point-symmetric through the center). */
-export function mirrorPoint(p: Point, size: [number, number], sym: Symmetry): Point | null {
-  const [W, H] = size
+type Frame = [number, number] | [number, number, number, number]
+
+/** The rectangle whose middle is the center of symmetry: where the layout stands on a map with a shape of its own. */
+export const mirrorFrame = (doc: MapDoc): Frame => doc.terrain.canvas ?? doc.size
+
+/** The symmetric counterpart of a point for symmetric editing (MOBA maps are point-symmetric through the center).
+ * `frame`: the size of the map, or x, y, width and length of a part of it. */
+export function mirrorPoint(p: Point, frame: Frame, sym: Symmetry): Point | null {
+  if (frame.length === 4) {
+    const [x, y, w, h] = frame
+    const m = mirrorPoint([p[0] - x, p[1] - y], [w, h], sym)
+    return m && [m[0] + x, m[1] + y]
+  }
+  const [W, H] = frame
   switch (sym) {
     case 'point': return [W - p[0], H - p[1]]
     case 'mirror_x': return [W - p[0], p[1]]

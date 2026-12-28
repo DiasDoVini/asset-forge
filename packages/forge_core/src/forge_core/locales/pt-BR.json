@@ -763,5 +763,10 @@
  "{ref} has no triangles": "{ref} não tem triângulos",
  "{ref} is not a 3D model": "{ref} não é um modelo 3D",
  "{ref}: '{kind}' cannot be sent to Unreal. Maps have their own exporter; videos go in as files": "{ref}: '{kind}' não pode ser enviado para a Unreal. Mapas têm exportador próprio; vídeos entram como arquivos",
- "{ref}: ffmpeg is needed to convert {ext} to WAV": "{ref}: é preciso o ffmpeg para converter {ext} em WAV"
+ "{ref}: ffmpeg is needed to convert {ext} to WAV": "{ref}: é preciso o ffmpeg para converter {ext} em WAV",
+ "Country and state outlines": "Contornos de países e estados",
+ "Shapes of every country and of the states of the largest ones, to use as the shape of a map (Natural Earth, 1:50 million).": "Formatos de todos os países e dos estados dos maiores, para usar como formato de um mapa (Natural Earth, 1:50 milhões).",
+ "map editor, shape of a map": "editor de mapas, formato do mapa",
+ "Public domain (Natural Earth)": "Domínio público (Natural Earth)",
+ "{name} is not the expected file: nothing was installed": "{name} não é o arquivo esperado: nada foi instalado"
 }
