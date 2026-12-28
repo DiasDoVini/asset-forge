@@ -271,8 +271,8 @@ Every export is a folder with a README describing the import steps.
     `target_cm=`)
   - sun, sky and exposure; a NavMeshBoundsVolume, blocked water and the navmesh, already built
 - Importing again replaces what the script made (tag `AssetForge`) and keeps your own actors.
-- Unreal 5.9 or newer. Older versions cannot make a Landscape from a script: they get the terrain as a mesh, and the
-  README has the values to import `heightmap.png` and `weightmaps/` by hand.
+- Unreal 5.9 or newer. Older versions cannot make a Landscape from a script: they get the terrain as a mesh (`terrain.glb`,
+  coarser: up to about 1 m off on steep river banks), and the README has the values to import `heightmap.png` and `weightmaps/` by hand.
 - `target`: `vr` (automatic for the VR templates) has a coarser terrain, 1024 px textures, one texture sample per layer,
   a painted sky (the mobile renderer leaves the Sky Atmosphere black), 8 lamp lights at most, shorter draw distances and
   PlayerStarts on the floor. The README lists the project settings for a headset.
