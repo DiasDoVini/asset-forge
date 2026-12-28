@@ -310,5 +310,10 @@
   "{n} ways out": "{n} saídas",
   "12 m": "12 m",
   "24 m": "24 m",
-  "36 m": "36 m"
+  "36 m": "36 m",
+  "{folder} is not an Unreal map package (no import_map.py)": "{folder} não é um pacote de mapa do Unreal (sem import_map.py)",
+  "no .uproject file in {path}": "nenhum arquivo .uproject em {path}",
+  "Unreal Engine 5 was not found: set {env} to its folder": "Unreal Engine 5 não encontrado: defina {env} com a pasta dele",
+  "building the map with {engine}": "montando o mapa com {engine}",
+  "Unreal closed before the map was ready: {error}": "o Unreal fechou antes de o mapa ficar pronto: {error}"
 }
