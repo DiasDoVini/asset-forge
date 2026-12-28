@@ -44,5 +44,8 @@ describe('vision', () => {
     const tree = (top: number) => vision({ x: 20, y: 20, feet: 0, radius: 15, rays: 4, ground: () => 0, tall: [[20, 28, 1, 0, top]] })
     expect(tree(6)[1]).toBeCloseTo(8)
     expect(tree(1)[1]).toBe(15)
+    const edge = vision({ x: 5, y: 20, feet: 0, radius: 15, rays: 4, size: [40, 40], ground: () => 0 })
+    expect(edge[2]).toBeCloseTo(5)
+    expect(edge[0]).toBe(15)
   })
 })

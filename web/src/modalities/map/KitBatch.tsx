@@ -30,6 +30,13 @@ export function linkModel(doc: MapDoc, kind: string, team: string | null, ref: s
   }
 }
 
+/** Whether everything of a kind already points at a model. */
+export function usesModel(doc: MapDoc, kind: string, team: string | null, ref: string): boolean {
+  const same = (a: string | null | undefined) => a?.split('@')[0] === ref.split('@')[0]
+  return doc.objects.every((o) => o.kind !== kind || (team !== null && o.team !== team) || same(o.asset))
+    && (team !== null || doc.scatter.every((r) => r.items.every((i) => i.kind !== kind || same(i.asset))))
+}
+
 export function KitBatch({ project, doc, commit, getDoc }: { project: Project; doc: MapDoc; commit: Commit; getDoc: () => MapDoc }) {
   const qc = useQueryClient()
   const key = useMemo(() => JSON.stringify([doc.objects.map((o) => [o.kind, o.asset, o.team]), doc.scatter.map((r) => r.items.map((i) => [i.kind, i.asset])), doc.teams, doc.theme_preset, doc.name]), [doc])
@@ -93,7 +100,7 @@ export function KitBatch({ project, doc, commit, getDoc }: { project: Project; d
   const free = items.filter((i) => !running[i.id] && !skipped.has(i.id))
   const toDraw = free.filter((i) => !i.concept_ref && !i.model_ref)
   const toBuild = free.filter((i) => i.concept_ref && !i.model_ref)
-  const ready = free.filter((i) => i.model_ref)
+  const ready = free.filter((i) => i.model_ref && !usesModel(doc, i.kind, i.team, i.model_ref))
   const useReady = () => commit(ready.reduce((d, i) => linkModel(d, i.kind, i.team, i.model_ref!), getDoc()))
   if (plan.isLoading) return <p className="text-xs text-muted-foreground">{tr('loading…')}</p>
   if (plan.isError) return <p className="text-xs text-destructive">{String(plan.error)}</p>

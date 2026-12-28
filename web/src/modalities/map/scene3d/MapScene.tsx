@@ -782,13 +782,13 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
           <WalkControls ground={(x, y) => sampleHeight(hm, x, y)} floor={(x, y, feet) => volumes.floor(x, y, feet, sampleHeight(hm, x, y), W / (hm.cols - 1))} launches={launches} w={W} h={H} blockers={walls} start={target.current.clone()}
             onExit={() => setMode('orbit')} onState={setWalk} />
         ) : mode === 'hero' && hm ? (nav && (
-          <HeroControls nav={nav} ground={heightAt} floor={(x, y, feet) => volumes.floor(x, y, feet, sampleHeight(hm, x, y), W / (hm.cols - 1))}
+          <HeroControls size={doc.size} nav={nav} ground={heightAt} floor={(x, y, feet) => volumes.floor(x, y, feet, sampleHeight(hm, x, y), W / (hm.cols - 1))}
             pick={(rc) => {
               const hit = pickTerrain(hm, 1, rc.ray)
               const vol = volumeGroup.current ? rc.intersectObject(volumeGroup.current, true)[0] : undefined
               return vol && (!hit || hit.distanceTo(rc.ray.origin) > vol.distance - 0.05) ? vol.point : hit
             }}
-            tall={tall} starts={bases.map((b) => b.at)} color={bases[0].team.color} speed={heroSpeed} sight={24} showSight={sight} onInfo={setInfo} onExit={() => setMode('orbit')} />
+            tall={tall} starts={bases.map((b) => b.at)} color={bases[0].team.color} speed={heroSpeed} sight={24} showSight={sight} onInfo={(i) => { setInfo(i); target.current.set(i.x, i.h, i.y) }} onExit={() => setMode('orbit')} />
         )) : (
           <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI * 0.49} minDistance={2} maxDistance={S * 3}
             mouseButtons={{ LEFT: brushTool ? (null as unknown as THREE.MOUSE) : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: brushTool ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN }} />

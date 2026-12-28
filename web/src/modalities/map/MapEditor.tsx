@@ -849,7 +849,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
             {side === 'report' && <ReportPanel report={report} stale={stale} />}
             {side === 'layers' && <LayersPanel doc={doc} commit={hist.commit} hidden={hidden} setHidden={setHidden} />}
           </div>
-          <div className="flex items-center gap-1 border-t px-3 py-1.5 text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-1 border-t px-3 py-1.5 text-[11px] text-muted-foreground">
             <Layers className="size-3" />
             {doc.layers.map((l) => (
               <button key={l.id} type="button" className="flex items-center gap-0.5 rounded px-1 hover:bg-muted" title={tr('Show/hide {layer}', { layer: l.name || l.id })}

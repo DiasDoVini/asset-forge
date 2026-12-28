@@ -170,8 +170,8 @@ The asset page (**3D terrain**) and the 3D editor share one scene:
   around blocking objects; flying never goes under the ground.
 
 - **Hero:** a high camera over a hero that walks where you click, by the shortest way over ramps, bridges, tunnels and
-  jump pads. The bar shows how long each team takes to get there at the chosen speed; **vision** darkens what the hero
-  cannot see. Q/E turn the camera, 1/2 go to the bases, S stops.
+  jump pads. The bar shows how long each team takes to get there at the chosen speed; **vision** lights up what the
+  hero can see past trees, walls and ridges. Q/E turn the camera, 1/2 go to the bases, S stops.
 - **Arrival times** paints the ground with the team that gets there first; white is where both arrive together.
 
 ## Assets in a map

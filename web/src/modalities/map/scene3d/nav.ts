@@ -275,8 +275,8 @@ export class Nav {
 }
 
 /** How far one sees from (x, y, feet) in `rays` directions: the first place hidden by the relief or by something tall. */
-export function vision(opts: { x: number; y: number; feet: number; radius: number; rays?: number; ground: (x: number, y: number) => number; tall?: [number, number, number, number, number][] }): Float32Array {
-  const { x, y, feet, radius, rays = 120, ground, tall = [] } = opts // tall: x, y, radius, base, height
+export function vision(opts: { x: number; y: number; feet: number; radius: number; rays?: number; size?: [number, number]; ground: (x: number, y: number) => number; tall?: [number, number, number, number, number][] }): Float32Array {
+  const { x, y, feet, radius, rays = 120, size, ground, tall = [] } = opts // tall: x, y, radius, base, height
   const eye = feet + EYE
   const out = new Float32Array(rays)
   const near = tall.filter(([tx, ty, r, base, top]) => {
@@ -286,6 +286,10 @@ export function vision(opts: { x: number; y: number; feet: number; radius: numbe
   for (let i = 0; i < rays; i++) {
     const a = (i / rays) * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a)
     let reach = radius
+    if (size) { // nothing to see past the edge of the map
+      if (dx) reach = Math.min(reach, Math.max(0, ((dx > 0 ? size[0] : 0) - x) / dx))
+      if (dy) reach = Math.min(reach, Math.max(0, ((dy > 0 ? size[1] : 0) - y) / dy))
+    }
     for (const [tx, ty, r] of near) {
       const along = (tx - x) * dx + (ty - y) * dy
       if (along <= 0) continue

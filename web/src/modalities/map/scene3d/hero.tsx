@@ -10,7 +10,7 @@ import { jumpTime, vision, type Nav, type Step } from './nav'
 const TILT = (56 * Math.PI) / 180
 export type HeroInfo = { x: number; y: number; h: number; moving: boolean }
 
-export function HeroControls({ nav, ground, floor, pick, tall, starts, color, speed, sight, showSight, onInfo, onExit }: {
+export function HeroControls({ nav, ground, floor, pick, tall, starts, color, speed, sight, showSight, size, onInfo, onExit }: {
   nav: Nav
   ground: (x: number, y: number) => number
   floor: (x: number, y: number, feet: number) => number | null
@@ -22,6 +22,7 @@ export function HeroControls({ nav, ground, floor, pick, tall, starts, color, sp
   speed: number
   sight: number
   showSight: boolean
+  size: [number, number] // of the map
   onInfo: (i: HeroInfo) => void
   onExit: () => void
 }) {
@@ -155,7 +156,7 @@ export function HeroControls({ nav, ground, floor, pick, tall, starts, color, sp
         // below an island the hero stands on lies the ground
         return f ?? ground(x, y)
       }
-      const reach = vision({ x: p.x, y: p.z, feet: p.y, radius: sight, rays, ground: level, tall })
+      const reach = vision({ x: p.x, y: p.z, feet: p.y, radius: sight, rays, size, ground: level, tall })
       const pos = new Float32Array(rays * (rings + 1) * 3)
       const idx: number[] = []
       for (let i = 0; i < rays; i++) {

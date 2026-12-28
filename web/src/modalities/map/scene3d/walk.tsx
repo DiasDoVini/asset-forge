@@ -39,9 +39,9 @@ export function WalkControls({ ground, floor, launches = [], w, h, blockers, sta
   useEffect(() => {
     const s = st.current
     const el = gl.domElement
-    // start where the camera looks at, on the ground
+    // start where the camera looks at (or where the hero stands): on the island or in the tunnel there, or the ground
     const p = start ?? new THREE.Vector3(w / 2, 0, h / 2)
-    camera.position.set(p.x, ground(p.x, p.z) + EYE, p.z)
+    camera.position.set(p.x, (floor(p.x, p.z, p.y + 0.5) ?? ground(p.x, p.z)) + EYE, p.z)
     const dir = new THREE.Vector3()
     camera.getWorldDirection(dir)
     s.yaw = Math.atan2(-dir.x, -dir.z)
