@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Bone, Bot, Brain, Cloud, Copy, Cpu, ExternalLink, FileText, Keyboard, Loader2, Play, Power, RefreshCw, RotateCcw, Server, SlidersHorizontal, Square, Trash2, Zap,
+  Bone, Bot, Brain, Cloud, Copy, Cpu, ExternalLink, FileText, Keyboard, Loader2, Play, Plug, Power, RefreshCw, RotateCcw, Server, SlidersHorizontal, Square, Trash2, Zap,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, ApiError, type ComfyInstance, type SystemInfo } from '../api'
@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { ModelsTab } from './ModelsTab'
 import { AITab } from './AITab'
 import { CloudTab } from './CloudTab'
+import { ToolsTab } from './ToolsTab'
 import { AnimLibraryTab } from './AnimLibraryTab'
 import { useConfirm } from '../components/ConfirmDialog'
 import { PageBody, PageHeader } from '../components/PageHeader'
@@ -30,6 +31,7 @@ const TABS = [
   { id: 'ai', title: tr('AI assistant'), icon: <Bot className="size-4" /> },
   { id: 'models', title: tr('Models & LLMs'), icon: <Brain className="size-4" /> },
   { id: 'cloud', title: tr('Cloud 3D'), icon: <Cloud className="size-4" /> },
+  { id: 'tools', title: tr('Connected tools'), icon: <Plug className="size-4" /> },
   { id: 'anim', title: tr('3D animations'), icon: <Bone className="size-4" /> },
   { id: 'server', title: tr('Server'), icon: <Server className="size-4" /> },
 ] as const
@@ -66,6 +68,7 @@ export default function OptionsPage() {
           {tab === 'ai' && <AITab />}
           {tab === 'models' && <ModelsTab />}
           {tab === 'cloud' && <CloudTab />}
+          {tab === 'tools' && <ToolsTab />}
           {tab === 'anim' && <AnimLibraryTab />}
           {tab === 'server' && <ServerTab />}
         </div>

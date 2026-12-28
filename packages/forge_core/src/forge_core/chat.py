@@ -226,6 +226,21 @@ def tools_for(project, submit_and_wait: Callable[[dict[str, Any]], dict[str, Any
                  "ai": [m["model"] for m in x["ai"]]} for x in r["assets"]]
         return ToolResult(json.dumps({"warnings": r["warnings"], "counts": r["counts"], "assets": rows}, ensure_ascii=False)[:12000])
 
+    def engine_status(_: dict[str, Any]) -> ToolResult:
+        from .bridge.status import status
+
+        return ToolResult(json.dumps(status(), ensure_ascii=False))
+
+    def send_to_engine(a: dict[str, Any]) -> ToolResult:
+        from .bridge.status import send_to_engine as send
+
+        return ToolResult(json.dumps(send(project, a["refs"], a["engine_project"], a.get("options")), ensure_ascii=False))
+
+    def open_in_blender(a: dict[str, Any]) -> ToolResult:
+        from .bridge import blender
+
+        return ToolResult(json.dumps(blender.open_asset(project, a["ref"]), ensure_ascii=False))
+
     obj = lambda props, req=(): {"type": "object", "properties": props, "required": list(req)}  # noqa: E731
     return [
         Tool("project_info", "Project style, palette, folders and categories.", obj({}), project_info),
@@ -256,6 +271,12 @@ def tools_for(project, submit_and_wait: Callable[[dict[str, Any]], dict[str, Any
                   "name": {"type": "string"}, "folder": {"type": "string"}}, ["item"]), library_add),
         Tool("license_report", "Sources, licenses and warnings of the project's assets (what needs credit, what forbids commercial use).",
              obj({}), license_report),
+        Tool("engine_status", "Connected tools: Unreal versions and the Unreal projects that may receive assets, Blender, Mixamo...", obj({}), engine_status),
+        Tool("send_to_engine", "Imports assets into an Unreal project (a few minutes). Ask the user which project first: there is no default. "
+                               "options: collision, nanite, character (none, third_person, vr, both)...",
+             obj({"refs": {"type": "array", "items": {"type": "string"}}, "engine_project": {"type": "string", "description": "name from engine_status"},
+                  "options": {"type": "object"}}, ["refs", "engine_project"]), send_to_engine),
+        Tool("open_in_blender", "Opens a 3D asset in the user's Blender for editing.", obj({"ref": {"type": "string"}}, ["ref"]), open_in_blender),
     ]
 
 

@@ -22,6 +22,8 @@ pixel art and sprite animation), **3D**, **audio**, **VFX** and **video**, with 
 - **Video:** text/image → video (Wan 2.2), extending, regenerating sections and editing.
 - **Advanced generation:** Claude reviews the previews and asks for adjustments until the result meets the brief.
 - **Creator Souls:** reusable style and references drawn from a collection.
+- **Connected tools:** one click to import into an Unreal Engine 5 project, edit in Blender and bring back, or rig in Mixamo and AccuRIG.
+  See [docs/connected-tools.md](docs/connected-tools.md).
 - A job queue with history, retries and an assistant that diagnoses failed jobs.
 
 The [guide](docs/guide.md) covers every feature in detail.

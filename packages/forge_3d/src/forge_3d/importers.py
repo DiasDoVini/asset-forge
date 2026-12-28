@@ -13,6 +13,7 @@ from forge_core import ImportContext, Importer, OutputFile
 
 from .geometry.analyze import mesh_stats
 from .geometry.io import MESH_EXTENSIONS, load_mesh, save_mesh
+from .rig_import import RiggedImporter
 
 
 class MeshOptions(BaseModel):
@@ -47,4 +48,4 @@ class MeshImporter(Importer):
         return [OutputFile(out, "primary", "model/gltf-binary"), *files]
 
 
-IMPORTERS = [MeshImporter()]
+IMPORTERS = [MeshImporter(), RiggedImporter()]

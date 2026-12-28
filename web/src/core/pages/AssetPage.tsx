@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNsfwBlur } from '../components/Nsfw'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronDown, Copy, Download, MoreHorizontal, PackageOpen, Trash2, WandSparkles } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Copy, Download, MoreHorizontal, PackageOpen, Send, Trash2, WandSparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, previewFile, primaryFile, type AssetFile, type AssetVersion, type Project } from '../api'
 import { modLabel, modVars } from '../modality'
@@ -11,6 +11,7 @@ import { Disclosure } from '../SchemaForm'
 import { findViewer, panelsFor } from '../registry'
 import { checker } from '../components/ImageViewer'
 import { ExportDialog } from '../components/ExportDialog'
+import { SendToDialog } from '../components/SendToDialog'
 import { useOrganize } from '../components/FolderTree'
 import { CategorySelect, FolderSelect } from '../components/Organize'
 import { Badge } from '@/components/ui/badge'
@@ -92,6 +93,7 @@ export default function AssetPage() {
             </DropdownMenu>
           )}
           <ExportDialog asset={current} project={project.data} trigger={<Button variant="outline"><PackageOpen />{' '}{tr('Export')}</Button>} />
+          <SendToDialog asset={current} project={project.data} trigger={<Button variant="outline"><Send />{' '}{tr('Send to')}</Button>} />
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button size="icon" variant="ghost" aria-label={tr('More actions')} title={tr('More actions')}><MoreHorizontal /></Button>} />
             <DropdownMenuContent align="end" className="w-56">

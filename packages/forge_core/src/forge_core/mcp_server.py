@@ -627,5 +627,51 @@ def license_report(project: str, credits: bool = False) -> dict[str, Any]:
     return {"warnings": r["warnings"], "counts": r["counts"], "assets": rows, **({"credits": register.project_credits(p)} if credits else {})}
 
 
+@mcp.tool()
+def engine_status() -> dict[str, Any]:
+    """Connected tools: installed Unreal versions, the Unreal projects the user allowed to receive assets (and whether each is
+    open), the Blender in use, and the rigging tools (Mixamo, AccuRIG, Cascadeur) with their manual steps."""
+    from .bridge.status import status
+
+    return status()
+
+
+@mcp.tool()
+def send_to_engine(project: str, refs: list[str], engine_project: str, options: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Imports assets into an Unreal project (meshes, characters with animations, materials, sounds, sprites, effects), all under
+    /Game/AssetForge; sending again updates in place. engine_project = name or .uproject path from engine_status: always ask the
+    user which one, there is no default. options: collision auto|none|box|convex|mesh, nanite auto|on|off, lods, scale, ik_rig,
+    character none|third_person|vr|both (a playable Blueprint for a rigged character), mannequin_animations. Takes minutes."""
+    from .bridge.status import send_to_engine as send
+
+    return send(_projects().resolve(project), refs, engine_project, options)
+
+
+@mcp.tool()
+def open_in_blender(project: str, ref: str, action: str = "open") -> dict[str, Any]:
+    """action=open: opens a 3D asset in the user's Blender (side panel "Asset Forge" > Send back). action=bring_back: saves what
+    the user sent back as a new version of the asset."""
+    from .bridge import blender
+
+    p = _projects().resolve(project)
+    return _asset_view(p, blender.bring_back(p, ref)) if action == "bring_back" else blender.open_asset(p, ref)
+
+
+@mcp.tool()
+def rig_hand_off(project: str, ref: str | None = None, tool: str = "mixamo", attach_file: str | None = None,
+                 options: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Manual loop with Mixamo, AccuRIG or Cascadeur, done by the user. ref: writes the FBX the tool accepts, opens the tool and
+    returns the steps to tell the user. Without ref: lists files that came back. attach_file (one of those): attaches the rig or
+    animation to the character (options: mode auto|animations|replace, in_place, loop). Never automate those sites."""
+    from .bridge import inbox
+
+    p = _projects().resolve(project)
+    if attach_file:
+        return _asset_view(p, inbox.attach(p, attach_file, ref, options))
+    if ref:
+        return inbox.hand_off(p, ref, tool)
+    return {"open": inbox.open_handoffs(p.slug), "files": inbox.scan(p.slug)}
+
+
 def main() -> None:
     mcp.run()
