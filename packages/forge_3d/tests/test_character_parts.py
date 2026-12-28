@@ -295,3 +295,71 @@ def test_pipeline_runs_stage_by_stage(tmp_path, monkeypatch):
     made.clear()
     go(redo=["head_3d"], mode="one_shot")
     assert made == ["head_3d", "assembly", "finish"]
+
+
+# ---- server, agents, generation ----
+
+@pytest.fixture
+def served(tmp_path, monkeypatch):
+    from forge_core.config import get_settings
+    from forge_core.project import Project
+
+    monkeypatch.setenv("FORGE_PROJECTS_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    project = Project.create(tmp_path / "game", name="Game")
+    b = _build(items=ITEMS)
+    _finish(b, "review")
+    b.steps["head_ref"].preview = "royal-knight/head_ref.jpg"
+    (flow.folder(project) / "royal-knight").mkdir(parents=True)
+    Image.new("RGB", (40, 60), (200, 150, 120)).save(flow.folder(project) / b.steps["head_ref"].preview)
+    flow.save(project, b)
+    yield project
+    get_settings.cache_clear()
+
+
+def test_routes_show_the_build_and_take_verdicts(served):
+    from fastapi.testclient import TestClient
+    from forge_core.config import get_settings
+    from forge_core.server import create_app
+
+    url = "/api/projects/game/characters"
+    with TestClient(create_app(get_settings(), isolate_jobs=False), base_url="http://127.0.0.1:8765") as c:
+        (build,) = c.get(url).json()
+        head = next(s for s in build["steps"] if s["id"] == "head_ref")
+        assert c.get(head["preview_url"]).headers["content-type"] == "image/jpeg"
+        out = c.post(f"{url}/royal-knight/review", json={"approve": ["head_ref"], "redo": ["body_ref"]}).json()
+        states = {s["id"]: s for s in out["steps"]}
+        assert states["head_ref"]["status"] == "approved" and states["body_ref"]["todo"] and states["body_3d"]["todo"]
+        assert not states["head_3d"]["todo"]
+        assert c.post(f"{url}/royal-knight/review", json={"approve": ["tail"]}).status_code == 422
+        assert c.get(f"{url}/nobody").status_code == 404 and c.get("/api/projects/none/characters").status_code == 404
+
+
+def test_agent_sees_the_build_with_pictures(served):
+    from forge_core import mcp_server
+
+    assert json.loads(mcp_server.character_build("game")[0])[0]["name"] == "royal-knight"
+    out = mcp_server.character_build("game", "royal-knight")
+    assert "head_ref" in json.loads(out[0])["waiting"] and out[1] == "head_ref" and not isinstance(out[2], str)
+    with pytest.raises(ValueError):
+        mcp_server.character_build("game", "nobody")
+
+
+def test_spine_takes_the_curve_of_the_reference():
+    ref = {"pelvis": np.array([0, 0.9, 0]), "spine_01": np.array([0, 1.0, 0.03]), "spine_02": np.array([0, 1.12, 0.04]),
+           "spine_03": np.array([0, 1.27, 0.035]), "neck_01": np.array([0, 1.5, 0.03])}
+    bent = {k: sk.Joint(k, None, v + [0, 0, {"spine_03": 0.09, "pelvis": -0.05}.get(k, 0)]) for k, v in ref.items()}
+    fit.spine_joints(bent, ref)
+    names = list(ref)
+    for a, b in zip(names, names[1:]):
+        want, got = ref[b] - ref[a], bent[b].position - bent[a].position
+        assert np.degrees(np.arccos(want @ got / np.linalg.norm(want) / np.linalg.norm(got))) < 3
+
+
+def test_diffused_weights_agree_across_texture_seams():
+    a = trimesh.creation.icosphere(2)
+    split = trimesh.Trimesh(a.triangles.reshape(-1, 3), np.arange(len(a.faces) * 3).reshape(-1, 3), process=False)
+    x = rig._diffuse(split, (split.vertices[:, 1] > 0).astype(float), 5)
+    _, ids = np.unique(split.vertices.round(6), axis=0, return_inverse=True)
+    spread = [np.ptp(x[ids.ravel() == i]) for i in range(20)]
+    assert max(spread) < 1e-9 and 0 < x.mean() < 1
