@@ -14,7 +14,7 @@ import { tr } from '@/core/i18n'
 
 const SIZES = [16, 32, 48, 64, 128, 256]
 
-export function NewSpriteButton({ project, folder, className }: { project: Project; folder?: string; className?: string }) {
+export function NewSpriteButton({ project, folder, className, label = tr('New sprite') }: { project: Project; folder?: string; className?: string; label?: string }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('sprite')
   const [w, setW] = useState(32)
@@ -43,7 +43,7 @@ export function NewSpriteButton({ project, folder, className }: { project: Proje
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button size="sm" variant="outline" className={className} title={tr('Blank sprite with layers and frames (Aseprite-style editor)')} />}>
-        <PenTool />{' '}{tr('New sprite')}
+        <PenTool />{' '}{label}
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>

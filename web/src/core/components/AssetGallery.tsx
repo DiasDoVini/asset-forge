@@ -1,10 +1,7 @@
 import { useMemo, useState } from 'react'
-import { NewPixelButton } from '@/modalities/pixel'
-import { NewMapButton } from '@/modalities/map'
-import { NewSpriteButton } from '@/modalities/2d/sprite/NewSprite'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronRight, Folder, FolderOpen, Scissors, Search, SlidersHorizontal, Upload, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Folder, FolderOpen, Grid2x2, Grid3x3, Scissors, Search, SlidersHorizontal, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, type AssetRow, type Project } from '../api'
 import { AssetThumb } from './AssetThumb'
@@ -12,13 +9,14 @@ import { ImportDialog } from './ImportDialog'
 import { DRAG_MIME, FolderTree, useFolders, useOrganize, type FolderSel } from './FolderTree'
 import { CategoryDot, CategorySelect, FolderSelect, categoryOf } from './Organize'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { NativeSelect } from '@/components/ui/native-select'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import { EmptyState, LoadingState } from './PageState'
+import { modLabel, modVars } from '../modality'
 import { tr } from '@/core/i18n'
 
 export function AssetGallery({ project }: { project: Project }) {
@@ -37,6 +35,7 @@ export function AssetGallery({ project }: { project: Project }) {
   const [kind, setKind] = useState<string>('')
   const [category, setCategory] = useState<string>('')
   const [showFilters, setShowFilters] = useState(false)
+  const [large, setLarge] = useState(() => localStorage.getItem('forge.gallery-size') === 'large')
   const [recursive, setRecursive] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [drag, setDrag] = useState(false)
@@ -51,6 +50,9 @@ export function AssetGallery({ project }: { project: Project }) {
     queryFn: () => api.assets(project.slug, { q, modality, kind, category, folder, recursive: folder ? recursive : undefined }),
   })
   const modalities = useQuery({ queryKey: ['modalities'], queryFn: api.modalities })
+  // only the types this project has (the unfiltered list is shared with other screens)
+  const all = useQuery({ queryKey: ['assets', project.slug, 'all'], queryFn: () => api.assets(project.slug, {}), staleTime: 30_000 })
+  const types = (modalities.data ?? []).map((m) => m.name).filter((m) => m === modality || all.data?.some((a) => a.modality === m))
   const subfolders = useMemo(() => {
     if (folder === undefined || q) return []
     const all = folders.data?.folders ?? []
@@ -143,13 +145,15 @@ export function AssetGallery({ project }: { project: Project }) {
             <Search className="absolute top-2 left-2 size-4 text-muted-foreground" aria-hidden />
             <Input className="pl-8" placeholder={tr('Search name, prompt, tag, folder…')} aria-label={tr('Search assets')} value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-          <Tabs value={modality} onValueChange={(v) => setModality(String(v))}>
-            <TabsList className="max-w-full overflow-x-auto">
-              {[{ name: '', title: tr('All') }, ...(modalities.data ?? [])].map((m) => (
-                <TabsTrigger key={m.name || 'all'} value={m.name}>{m.title}</TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+          <div className="flex max-w-full items-center gap-1 overflow-x-auto" role="group" aria-label={tr('Type')}>
+            {['', ...types].map((m) => (
+              <button key={m || 'all'} aria-pressed={modality === m} onClick={() => setModality(m)} style={m ? modVars(m) : undefined}
+                className={cn('flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                  modality === m ? (m ? 'mod-tint font-medium' : 'bg-foreground/10 font-medium') : 'text-muted-foreground hover:bg-foreground/6 hover:text-foreground')}>
+                {m && <span className="size-2 rounded-full bg-mod" />}{m ? modLabel(m) : tr('All')}
+              </button>
+            ))}
+          </div>
           <Button size="sm" variant={showFilters || activeFilters > 0 ? 'secondary' : 'ghost'} aria-expanded={showFilters || activeFilters > 0}
             onClick={() => setShowFilters(!showFilters)}>
             <SlidersHorizontal />{' '}{tr('Filters')}{activeFilters > 0 && <Badge className="ml-0.5 h-4 min-w-4 px-1">{activeFilters}</Badge>}
@@ -159,15 +163,18 @@ export function AssetGallery({ project }: { project: Project }) {
             <FolderSelect project={project} value={folder} onChange={(v) => setFolder(v)} allowKeep={tr('All folders')} className="h-7" />
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            <NewSpriteButton project={project} folder={folder || undefined} />
-            <NewPixelButton project={project.slug} folder={folder || undefined} />
-            <NewMapButton project={project.slug} folder={folder || undefined} />
-            <Button size="sm" variant="ghost" onClick={pickSheet} title={tr('Choose a PNG with several sprites in a grid: it is imported and opens in the slice editor')}>
-              <Scissors />{' '}{tr('Slice sheet…')}
+            <Button size="icon-sm" variant="ghost" aria-pressed={large} onClick={() => { localStorage.setItem('forge.gallery-size', large ? 'normal' : 'large'); setLarge(!large) }}
+              title={large ? tr('Smaller thumbnails') : tr('Larger thumbnails')} aria-label={large ? tr('Smaller thumbnails') : tr('Larger thumbnails')}>
+              {large ? <Grid3x3 /> : <Grid2x2 />}
             </Button>
-            <Button size="sm" onClick={pick} disabled={upload.isPending} title={tr('Import files (or drag them here; Shift on drop opens the options)')}>
-              <Upload />{' '}{tr('Import{folder}…', { folder: folder ? tr(' here') : '' })}
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="outline" disabled={upload.isPending} />}><Upload />{' '}{tr('Import')}<ChevronDown className="text-muted-foreground" /></DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuItem onClick={pick}><Upload />{folder ? tr('Files into this folder…') : tr('Files…')}</DropdownMenuItem>
+                <DropdownMenuItem onClick={pickSheet} title={tr('Choose a PNG with several sprites in a grid: it is imported and opens in the slice editor')}><Scissors />{tr('Slice a sprite sheet…')}</DropdownMenuItem>
+                <p className="px-1.5 pt-1 pb-0.5 text-xs text-muted-foreground">{tr('You can also drag files here (hold Shift to see the options).')}</p>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
         {(showFilters || activeFilters > 0) && (
@@ -244,13 +251,19 @@ export function AssetGallery({ project }: { project: Project }) {
               className="mt-6"
               icon={<FolderOpen />}
               title={activeFilters > 0 || q ? tr('Nothing matches these filters') : folder !== undefined ? tr('Empty folder') : tr('No assets yet')}
-              description={activeFilters > 0 || q ? tr('Try another search or clear the filters.') : <>{tr('Use the')}{' '}<Link className="underline" to={`/p/${project.slug}/generate`}>{tr('Generate')}</Link>{tr(' tab, chat in the')}{' '}<Link className="underline" to={`/p/${project.slug}/chat`}>{tr('Chat')}</Link>{tr(' tab, drag files here or move assets into this folder.')}</>}
+              description={activeFilters > 0 || q ? tr('Try another search or clear the filters.') : tr('Create something with AI, ask the assistant or drag files here.')}
+              action={!activeFilters && !q && (
+                <span className="flex gap-2">
+                  <Link className={buttonVariants({})} to={`/p/${project.slug}/create${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`}>{tr('Create')}</Link>
+                  <Link className={buttonVariants({ variant: 'outline' })} to={`/p/${project.slug}/chat`}>{tr('Assistant')}</Link>
+                </span>
+              )}
             />
           )}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
+          <div className={cn('grid gap-3', large ? 'grid-cols-[repeat(auto-fill,minmax(260px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]')}>
             {subfolders.map((sf) => (
               <button key={sf.path} onClick={() => setFolder(sf.path)}
-                className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-lg border border-dashed bg-card/50 text-sm hover:border-primary/60"
+                className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-xl border border-dashed bg-card/50 text-sm hover:border-primary/60"
                 onDragOver={(e) => e.dataTransfer.types.includes(DRAG_MIME) && e.preventDefault()}
                 onDrop={async (e) => {
                   e.preventDefault()
@@ -300,10 +313,9 @@ function AssetCard({ a, project, selected, selecting, showFolder, onToggle, onOp
       tabIndex={0}
       role="link"
       aria-label={`${a.name || a.slug} (${a.kind}, v${a.version})`}
-      className={cn('group relative cursor-pointer overflow-hidden rounded-lg border bg-card transition-colors outline-none hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring',
+      className={cn('group relative cursor-pointer overflow-hidden rounded-xl border bg-card transition-colors outline-none hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring',
         selected && 'border-primary ring-1 ring-primary')}
     >
-      {cat && <div className="absolute inset-x-0 top-0 z-10 h-1" style={{ background: cat.color }} />}
       <button
         onClick={(e) => {
           e.stopPropagation()
@@ -324,8 +336,7 @@ function AssetCard({ a, project, selected, selecting, showFolder, onToggle, onOp
           <span className="truncate text-sm font-medium" title={a.name}>{a.name || a.slug}</span>
         </div>
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Badge variant="outline" className="px-1 py-0">{a.modality}</Badge>
-          <span>{a.kind}</span>
+          <span style={modVars(a.modality)} className="mod-tint rounded-md px-1.5 py-px font-medium" title={a.kind}>{modLabel(a.modality)}</span>
           <span className="ml-auto">v{a.version}{a.version_count > 1 && ` · ${a.version_count}`}</span>
         </div>
         {showFolder && a.folder && (
