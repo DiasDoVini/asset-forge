@@ -40,6 +40,8 @@ export type Material = {
 export type PaintStroke = { material: string; points: Point[]; radius: number; strength: number }
 export const PATH_KINDS = ['lane', 'road', 'trail', 'river', 'stream', 'wall', 'fence'] as const
 export type PathKind = (typeof PATH_KINDS)[number]
+/** A stretch of a river, from `at` (0..1 of its length) to the next: its own size, and a waterfall where it starts. */
+export type RiverSection = { at: number; width: number | null; depth: number | null; drop: number }
 export type MapPath = {
   id: string
   name: string
@@ -50,6 +52,13 @@ export type MapPath = {
   flatten: boolean
   carve: number
   height?: number // wall: meters the terrain rises along the line
+  // rivers: `carve` is the depth (absent in documents from before they existed)
+  bank?: number
+  sections?: RiverSection[]
+  fords?: boolean
+  water_material?: string | null
+  water_opacity?: number
+  flow?: number
   closed: boolean
   smooth: boolean
   team: string | null
@@ -65,6 +74,11 @@ export type Region = {
   material: string | null
   height: number | null
   feather: number
+  // water: absent in documents from before they existed
+  depth?: number
+  bank?: number
+  water_material?: string | null
+  water_opacity?: number
   team: string | null
   layer: string
 }
@@ -101,7 +115,7 @@ export type ScatterRule = {
   path_distance_max: number | null
   paths: string[]
   object_distance_min: number
-  mode: 'area' | 'along_path'
+  mode: 'area' | 'along_path' | 'falls'
   avoid_water: boolean
   align_to_path: boolean
   seed: number
@@ -207,6 +221,14 @@ export type VolumesData = {
   tunnels: { id: string; width: number; height: number; roof: [number, number] | null; line: [number, number, number][]; s: number[] }[]
   holes: [number, number][] // terrain cells (row, column) left out at the tunnel mouths
 }
+/** Rivers, waterfalls and lakes as the server makes them (arrays in base64, v grows along the flow). */
+export type WaterData = {
+  bodies: { id: string; kind: 'river' | 'lake'; opacity: number; flow: number; parts: { material: string; role: 'water' | 'fall'; position: string; normal: string; uv: string; index: string }[] }[]
+  materials: Record<string, { albedo_url: string; normal_url: string; tiling: number; roughness: number; glow: boolean }>
+  level: { rows: number; cols: number; step: number; data: string } | null
+  rivers: { id: string; reversed: boolean; missing: number; length: number; depth: number; falls: { x: number; y: number; height: number }[] }[]
+  lakes: { id: string; missing: number; level: number }[]
+}
 export type FillPlan = { rules: ScatterRule[]; look: Partial<Look> | null; notes: string[] }
 type KitJob = { pipeline: string; asset: string; folder: string; category: string; params: Record<string, unknown> }
 /** One 3D model the map needs: a picture to approve first (`concept`), then the model made from it. */
@@ -270,6 +292,8 @@ export const mapApi = {
     req<Evaluation>('POST', `/api/projects/${enc(project)}/map/evaluate`, { doc, size, map }, signal),
   volumes: (project: string, doc: MapDoc, signal?: AbortSignal) =>
     req<VolumesData>('POST', `/api/projects/${enc(project)}/map/volumes`, { doc }, signal),
+  water: (project: string, doc: MapDoc, map?: string | null, signal?: AbortSignal) =>
+    req<WaterData>('POST', `/api/projects/${enc(project)}/map/water`, { doc, map }, signal),
   fillPlan: (project: string, doc: MapDoc, prompt: string, replace = false, use_llm = false) =>
     req<{ plan: FillPlan; doc: MapDoc }>('POST', `/api/projects/${enc(project)}/map/fill-plan`, { doc, prompt, replace, use_llm }),
   assetPlan: (project: string, doc: MapDoc, target: 'auto' | '2d' | '3d' = 'auto', kinds?: string[]) =>

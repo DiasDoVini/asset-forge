@@ -29,6 +29,7 @@ import {
 } from './terrain'
 import { HeroControls, TravelOverlay, type HeroInfo } from './hero'
 import { Nav } from './nav'
+import { WaterMeshes, Waters } from './Water'
 import { VolumeMeshes } from './VolumeMeshes'
 import { Volumes } from './volumes'
 import { WalkControls, type Launch, type WalkState } from './walk'
@@ -577,7 +578,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   const S = Math.max(W, H)
 
   // heights: only what changes the terrain
-  const hKey = useDebounced(JSON.stringify([doc.size, doc.seed, doc.terrain, doc.regions.map((r) => [r.polygon, r.height, r.feather]), doc.paths, doc.tunnels]), 250)
+  const hKey = useDebounced(JSON.stringify([doc.size, doc.seed, doc.terrain, doc.regions.map((r) => [r.kind, r.polygon, r.height, r.feather, r.depth, r.bank]), doc.paths, doc.tunnels]), 250)
   const [hm, setHm] = useState<Heights | null>(null)
   const [error, setError] = useState<string | null>(null)
   const docRef = useRef(doc)
@@ -590,6 +591,23 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
     return () => ctl.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hKey, project])
+
+  // rivers, waterfalls and lakes
+  const wKey = useDebounced(JSON.stringify([hKey, doc.look?.water_color, doc.regions.map((r) => [r.water_material, r.water_opacity]), doc.materials]), 250)
+  const [waters, setWaters] = useState(() => new Waters())
+  useEffect(() => {
+    const d = docRef.current
+    if (!d.paths.some((p) => p.kind === 'river' || p.kind === 'stream') && !d.regions.some((r) => r.kind === 'water')) {
+      setWaters((w) => (w.bodies.length ? new Waters() : w))
+      return
+    }
+    const ctl = new AbortController()
+    mapApi.water(project, d, mapRef, ctl.signal).then((r) => setWaters(new Waters(r)))
+      .catch((e: unknown) => { if (!ctl.signal.aborted) setError(String(e instanceof Error ? e.message : e)) })
+    return () => ctl.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wKey, project, mapRef])
+  useEffect(() => () => waters.dispose(), [waters])
 
   // islands, bridges and tunnels: what changes their meshes (and the ground they float over)
   const vKey = useDebounced(JSON.stringify([hKey, doc.islands, doc.bridges, doc.materials.map((m) => [m.id, m.preset, m.tiling])]), 250)
@@ -697,14 +715,15 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         return [x, y, p.width / 2, sampleHeight(hm, x, y)]
       })
     }))
-    const deep = hm.water == null ? -Infinity : hm.water - 0.9
+    const cy = H / (hm.rows - 1)
+    const wade = 0.9 // deeper water stops the hero
     return new Nav({
       w: W, h: H, blockers: [...blockers([...items, ...scatter], kinds, (x, y, on) => volumes.height(on, x, y) ?? sampleHeight(hm, x, y)), ...walls],
-      floors: (x, y) => volumes.floorsAt(x, y, sampleHeight(hm, x, y), cell).filter((f) => f > deep),
+      floors: (x, y) => volumes.floorsAt(x, y, sampleHeight(hm, x, y), cell).filter((f) => f > Math.max(hm.water ?? -Infinity, waters.at(x, y, cell, cy) ?? -Infinity) - wade),
       jumps: launches.map((l) => ({ x: l.x, y: l.y, h: l.h, to: l.to, portal: l.portal })),
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantNav, hm, volumes, volumes.shifts, items, scatter, kinds, doc.paths, launches, W, H])
+  }, [wantNav, hm, waters, volumes, volumes.shifts, items, scatter, kinds, doc.paths, launches, W, H])
   // where each team starts: its spawn, else its core; without teams, the middle of the map
   const bases = useMemo(() => {
     const real = (x: number, y: number, on?: string | null) => (hm ? volumes.height(on, x, y) ?? sampleHeight(hm, x, y) : 0)
@@ -775,6 +794,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
             <meshStandardMaterial color={look?.water_color ?? '#1d3346'} transparent opacity={0.78} roughness={0.08} metalness={0.35} />
           </mesh>
         )}
+        <WaterMeshes waters={waters} exag={exag} color={look?.water_color ?? '#2b5d78'} />
         {hm && kinds.size > 0 && showObjects && <Props items={items} kinds={kinds} models={models} teamColor={teamColor} ground={ground} colors={look?.colors} />}
         {hm && kinds.size > 0 && showScatter && <Props items={scatter} kinds={kinds} models={models} teamColor={teamColor} ground={ground} colors={look?.colors} />}
         <ShadowUpdates deps={[items, scatter, kinds, models, ground, geometry, volumes, volumes.shifts, tick, showObjects, showScatter, W, H, look?.sun_azimuth, look?.sun_altitude]} />

@@ -1,5 +1,5 @@
-"""Height field of a map: generator, erosion, leveled regions, sculpt ops and paths (in this order),
-then walls.
+"""Height field of a map: generator, erosion, leveled regions, sculpt ops, rivers and lakes (see
+water.py), and paths (in this order), then walls.
 
 Heights are normalized (0..1, times `terrain.height_scale` = meters). Paths go last so lanes and roads stay walkable
 whatever was sculpted under them.
@@ -13,6 +13,7 @@ from .doc import MapDoc, MapPath
 from .geometry import Grid, path_points, smoothstep
 from .noise import fbm, gradient_fbm
 from .volumes import carve, tunnel_profile
+from .water import FORD_DEPTH, RIVERS, dig
 
 
 def _generator(doc: MapDoc, g: Grid) -> np.ndarray:
@@ -121,17 +122,25 @@ def evaluate(doc: MapDoc, grid: Grid | None = None) -> tuple[np.ndarray, Grid]:
             blur = ndimage.gaussian_filter(hm, sigma=max(1.0, op.radius / g.cell / 2))
             hm = hm * (1 - m) + blur * m
     scale = max(t.height_scale, 1e-3)
+    hm, g.water = dig(doc, np.clip(hm, 0, 1), g)
+    wet = ~np.isnan(g.water.surface)
+    gaps = [g.water.edge[p.id] < 1 for p in doc.paths if not p.fords and p.id in g.water.edge]
     for p in doc.paths:
-        if len(p.points) < 2 or (p.kind in ("wall", "fence") and p.carve <= 0):
+        if len(p.points) < 2 or p.kind in RIVERS or (p.kind in ("wall", "fence") and p.carve <= 0):
             continue
         d = g.path_distance(p)
         half = p.width / 2
-        if p.flatten and p.kind not in ("river", "stream", "wall", "fence"):
+        if p.flatten and p.kind not in ("wall", "fence"):
             target = ndimage.gaussian_filter(hm, sigma=max(1.0, p.width * 1.5 / g.cell))
             m = _profile(d, half, half + max(3.0, p.width * 0.8))
+            for gap in gaps:
+                m = np.where(gap, 0, m)
             hm = hm * (1 - m) + target * m
-        if p.carve > 0 or p.kind in ("river", "stream"):
-            depth = (p.carve or (1.5 if p.kind == "river" else 0.6)) / scale
+            if wet.any():                    # fords: the road rises to just under the water
+                ford = np.where(wet, g.water.surface - FORD_DEPTH, 0) / scale
+                hm = np.where(wet & (m > 0), np.maximum(hm, hm * (1 - m) + ford * m), hm)
+        if p.carve > 0:
+            depth = p.carve / scale
             bowl = np.clip(1 - (d / (half + 1e-6)) ** 2, 0, 1)
             bank = _profile(d, half, half + max(2.0, p.width * 0.5))
             hm = hm - depth * np.maximum(bowl, bank * 0.35)
@@ -178,13 +187,14 @@ def water_mask(doc: MapDoc, hm: np.ndarray, g: Grid) -> np.ndarray:
     m = np.zeros(g.shape, np.float32)
     if doc.terrain.water_level is not None:
         m = np.maximum(m, smoothstep(doc.terrain.water_level + 0.004, doc.terrain.water_level - 0.004, hm))
-    for p in doc.paths:
-        if p.kind in ("river", "stream") and len(p.points) >= 2:
-            m = np.maximum(m, _profile(g.path_distance(p), p.width * 0.42, p.width * 0.55))
-    for r in doc.regions:
-        if r.kind == "water" and len(r.polygon) >= 3:
-            m = np.maximum(m, g.region_soft(r, feather=1.0))
-    for p in doc.paths:  # lanes and roads cross water on fords and bridges
+    w = g.water if g.water is not None else dig(doc, hm, g)[1]
+    cover = w.cover
+    for p in doc.paths:  # lanes and roads cross water on fords
         if p.kind in ("lane", "road", "trail") and len(p.points) >= 2:
-            m = m * smoothstep(p.width / 2 - 0.5, p.width / 2 + 0.5, g.path_distance(p))
+            dry = smoothstep(p.width / 2 - 0.5, p.width / 2 + 0.5, g.path_distance(p))
+            for q in doc.paths:
+                if not q.fords and q.id in w.edge:
+                    dry = np.where(w.edge[q.id] < 1, 1, dry)
+            cover = cover * dry
+    m = np.maximum(m, cover)
     return m

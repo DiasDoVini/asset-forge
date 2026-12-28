@@ -78,7 +78,8 @@ def _ellipse(cx: float, cy: float, rx: float, ry: float, rot: float = 0.0, n: in
 
 
 def level_pads(d: MapDoc, kinds: tuple[str, ...] = ("spawn", "core", "tower", "inhibitor", "shop", "building", "vehicle",
-                                                   "supply_drop", "objective", "heal", "artifact",
+                                                   "supply_drop", "objective", "heal", "artifact", "capture_point",
+                                                   "extraction", "enemy_spawn", "build_spot", "flag",
                                                    "jump_pad")) -> None:
     """Levels the ground under every big object that would stand tilted or half buried. Call it last: it looks at the
     finished terrain."""

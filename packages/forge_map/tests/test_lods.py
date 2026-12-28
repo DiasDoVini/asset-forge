@@ -120,7 +120,7 @@ def test_engine_packages(project, tmp_path):
     data = json.loads(root.read_text(encoding="utf-8"))
     ball, rock = data["placements"]
     assert len(ball["lods"]) == 2 and all((root.parent / x).exists() for x in ball["lods"]) and rock["lods"] == []
-    assert len(data["lod_heights"]) == 3 and "LODGroup" in next(f for f in files if f.suffix == ".cs").read_text(encoding="utf-8")
+    assert len(data["lod_heights"]) == 3 and any("LODGroup" in f.read_text(encoding="utf-8") for f in files if f.suffix == ".cs")
     off = unity.export(b, tmp_path / "u2", include_nav=False, texture_size=256, include_lods=False)
     assert not [f for f in off if "_lod" in f.name]
     ue = unreal.export(b, tmp_path / "ue", include_nav=False, texture_size=256)

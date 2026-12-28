@@ -336,7 +336,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
       const water = opts.pathKind === 'river' || opts.pathKind === 'stream'
       const path = {
         id, name: '', kind: opts.pathKind, points: pts.map((p) => [round2(p[0]), round2(p[1])] as Point), width: opts.pathWidth,
-        material: null, flatten: !water && opts.pathKind !== 'wall' && opts.pathKind !== 'fence', carve: water ? Math.max(0.6, opts.pathWidth * 0.12) : 0,
+        material: null, flatten: !water && opts.pathKind !== 'wall' && opts.pathKind !== 'fence', carve: water ? Math.round(Math.max(0.6, opts.pathWidth * 0.2) * 10) / 10 : 0,
         closed: false, smooth: true, team: null, layer: 'paths',
       }
       const paths = [...doc.paths, path]

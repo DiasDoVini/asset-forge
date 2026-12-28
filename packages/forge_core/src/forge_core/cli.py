@@ -830,7 +830,8 @@ def map_templates(as_json: bool = JsonOpt) -> None:
 
 
 @map_app.command("new")
-def map_new(template: str = typer.Argument("moba", help="moba, moba_vr, battle_royale, island, highlands, river_valley, town, arena, blank"),
+def map_new(template: str = typer.Argument("moba", help="moba, moba_vr, battle_royale, island, highlands, river_valley, town, arena, blank, shooter, capture, racing, tower_defense, "
+                                                       "dungeon, open_world, vr_arena, vr_waves, vr_climb, vr_hub"),
             theme: str = typer.Option("verdant_fantasy", "--theme", "-t"),
             size: Optional[float] = typer.Option(None, help="side in meters"), seed: int = 1,
             lanes: Optional[int] = typer.Option(None, help="moba, moba_vr: number of lanes"),

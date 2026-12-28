@@ -2,7 +2,8 @@
 // the render is stale), regions, paths,
 // objects (asset preview or a kind icon in team colors), selection, drafts and brush cursor.
 import { catmullRom, heading, islandOutline, objectTarget, toScreen, type ShapeType, type View } from './geometry'
-import type { Kind, MapDoc, MapObject, Point, ResolvedRef, ScatterInstance } from './types'
+import { isRiver } from './rivers'
+import type { Kind, MapDoc, MapObject, MapPath, Point, ResolvedRef, ScatterInstance } from './types'
 
 export type Selection = { type: 'object' | ShapeType; id: string } | null
 
@@ -65,6 +66,37 @@ function vertices(ctx: CanvasRenderingContext2D, v: View, pts: Point[], color: s
     ctx.strokeStyle = color
     ctx.lineWidth = 2
     ctx.stroke()
+  }
+}
+
+/** Marks across a selected river where its stretches and waterfalls start. */
+function riverMarks(ctx: CanvasRenderingContext2D, v: View, p: MapPath, line: Point[]) {
+  const run = [0]
+  for (let i = 1; i < line.length; i++) run.push(run[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]))
+  const total = run[run.length - 1]
+  if (!total) return
+  for (const s of p.sections ?? []) {
+    const at = s.at * total
+    let i = run.findIndex((r) => r >= at)
+    i = Math.max(1, i < 0 ? line.length - 1 : i)
+    const [a, b] = [line[i - 1], line[i]]
+    const len = run[i] - run[i - 1] || 1, t = (at - run[i - 1]) / len
+    const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t
+    const h = (s.width ?? p.width) / 2 + 1, nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len
+    const [q, r] = [toScreen(v, x + nx * h, y + ny * h), toScreen(v, x - nx * h, y - ny * h)]
+    ctx.beginPath()
+    ctx.moveTo(q[0], q[1])
+    ctx.lineTo(r[0], r[1])
+    ctx.strokeStyle = s.drop > 0 ? '#ffffff' : '#fcc419'
+    ctx.lineWidth = s.drop > 0 ? 5 : 2.5
+    ctx.stroke()
+    ctx.font = '11px sans-serif'
+    ctx.fillStyle = '#fff'
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)'
+    ctx.lineWidth = 3
+    const text = `${Math.round(s.at * 100)}%${s.drop > 0 ? ` ↓${s.drop} m` : ''}`
+    ctx.strokeText(text, q[0] + 5, q[1])
+    ctx.fillText(text, q[0] + 5, q[1])
   }
 }
 
@@ -208,6 +240,7 @@ export function drawMap(ctx: CanvasRenderingContext2D, s: DrawState, w: number, 
       ctx.stroke()
       ctx.setLineDash([])
       if (sel) vertices(ctx, v, p.points, c)
+      if (sel && isRiver(p.kind)) riverMarks(ctx, v, p, line)
     }
   // tunnels, islands, bridges: outlines over the server's render
   const isSel = (type: ShapeType, id: string) => s.selection?.type === type && s.selection.id === id

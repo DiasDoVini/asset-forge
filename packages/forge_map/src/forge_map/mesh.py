@@ -64,6 +64,47 @@ def write_glb(b: Built, path: Path, texture: Image.Image | None = None, max_side
     return path
 
 
+def write_water_glb(b: Built, path: Path, texture_size: int = 1024) -> Path | None:
+    """Rivers, waterfalls and lakes as one glTF scene of see-through surfaces, a node per part. Texture coordinates
+    run along the flow (v grows downstream). None when the map has none."""
+    import trimesh
+    from trimesh.visual.material import PBRMaterial
+
+    from . import water
+    from .surface import material_maps
+
+    bodies = [w for w in b.water_bodies() if w.parts]
+    if not bodies:
+        return None
+    looks = water.looks(b.doc)
+    maps: dict[str, tuple] = {}
+    mats: dict[tuple, PBRMaterial] = {}
+
+    def material(mid: str, opacity: float) -> PBRMaterial:
+        if mid not in maps:
+            mm = material_maps(looks[mid], b.resolver.file, max_side=texture_size, seed=b.doc.seed)
+            maps[mid] = mm.albedo, mm.normal
+        key = mid, opacity
+        if key not in mats:
+            mats[key] = PBRMaterial(name=f"water_{mid.strip('_')}_{round(opacity * 100)}", baseColorTexture=maps[mid][0],
+                                    normalTexture=maps[mid][1], baseColorFactor=[255, 255, 255, round(opacity * 255)],
+                                    alphaMode="OPAQUE" if opacity >= 1 else "BLEND", doubleSided=True,
+                                    metallicFactor=0.0, roughnessFactor=looks[mid].roughness)
+        return mats[key]
+
+    scene = trimesh.Scene()
+    for w in bodies:
+        for i, p in enumerate(w.parts):
+            uv = np.stack([p.uv[:, 0], 1 - p.uv[:, 1]], 1)
+            mesh = trimesh.Trimesh(vertices=p.vertices, faces=p.faces, vertex_normals=p.normals, process=False,
+                                   visual=trimesh.visual.TextureVisuals(uv=uv, material=material(p.material, w.opacity)))
+            name = f"{w.id}_{p.role}{i}"
+            scene.add_geometry(mesh, node_name=name, geom_name=name)
+    path = Path(path)
+    path.write_bytes(scene.export(file_type="glb", include_normals=True))
+    return path
+
+
 def write_volumes_glb(b: Built, path: Path, texture_size: int = 1024, suffix: str = "") -> Path | None:
     """Islands, bridges and tunnels as one glTF scene, a node per part, textures shared. `suffix` goes at the end of
     every node name (Godot makes a collision shape for "-col"). None when the map has none."""

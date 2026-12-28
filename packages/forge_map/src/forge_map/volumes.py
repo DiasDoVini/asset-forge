@@ -21,7 +21,8 @@ from .noise import fbm
 
 CLEARANCE = 3.0      # meters between an island without an altitude and the highest ground under it
 MAX_ISLAND_CELLS = 96
-FALLBACK = {"top": "#5a8a3c", "rock": "#7d7a76", "wood": "#7a5434"}     # colors of parts without a map material
+FALLBACK = {"top": "#5a8a3c", "rock": "#7d7a76", "wood": "#7a5434", "water": "#2b5d78",
+            "fall": "#dfeefa"}     # colors of parts without a map material
 
 
 def _run(pts: np.ndarray) -> np.ndarray:
@@ -334,7 +335,7 @@ class Part:
     """Triangles of one material. `material` is a map material id; `color` stands in when there is none."""
 
     material: str | None
-    role: str                      # "top" | "rock" | "wood"
+    role: str                      # "top" | "rock" | "wood" | "water" | "fall"
     vertices: np.ndarray           # N×3 float32
     normals: np.ndarray
     uv: np.ndarray                 # N×2, in repeats of the texture

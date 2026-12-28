@@ -119,6 +119,44 @@ def _collider(sc: _Scene, p: Placement, parent: str, scale: float, center_y: flo
     sc.node("Shape", f"{parent}/Collider", "CollisionShape3D", props={"shape": f'SubResource("{shape}")'})
 
 
+def water_script(b) -> str:
+    """Moves the texture of every river along its flow (tool script: also in the editor)."""
+    from ..water import looks
+
+    mats = looks(b.doc)
+    speed = {f"{w.id}_{p.role}{i}": round((w.flow if p.role == "water" else max(3.0, w.flow * 4)) / mats[p.material].tiling, 4)
+             for w in b.water_bodies() for i, p in enumerate(w.parts)}
+    return WATER_GD.replace("__SPEEDS__", json.dumps(speed))
+
+
+WATER_GD = """@tool
+extends Node3D
+## Scrolls the water of the rivers along their flow. Speeds are texture repeats per second, by mesh name.
+
+const SPEEDS := __SPEEDS__
+
+var _moving: Array = []
+
+
+func _ready() -> void:
+	for node in find_children("*", "MeshInstance3D", true, false):
+		var speed := 0.0
+		for key in SPEEDS:
+			if String(node.name).begins_with(String(key).validate_node_name()):
+				speed = SPEEDS[key]
+		var mat = node.get_active_material(0)
+		if speed > 0.0 and mat is BaseMaterial3D:
+			mat = mat.duplicate()
+			node.set_surface_override_material(0, mat)
+			_moving.append([mat, speed])
+
+
+func _process(delta: float) -> void:
+	for m in _moving:
+		m[0].uv1_offset.y = fposmod(m[0].uv1_offset.y - m[1] * delta, 1.0)
+"""
+
+
 def build_scene(pkg: Package, include_lights: bool = True, include_nav: bool = True) -> str:
     doc = pkg.doc
     W, H = doc.size
@@ -145,6 +183,9 @@ def build_scene(pkg: Package, include_lights: bool = True, include_nav: bool = T
                                                         "size": f"Vector2({_f(W)}, {_f(H)})"})
         sc.node("Water", ".", "MeshInstance3D", props={"transform": transform(W / 2, pkg.water_height, H / 2, 0),
                                                        "mesh": f'SubResource("{plane}")'})
+    if (pkg.root / "water.glb").exists():
+        sc.node("RiversAndLakes", ".", instance=sc.ext_res("PackedScene", "water.glb"), props={
+            "script": f'ExtResource("{sc.ext_res("Script", "water_flow.gd")}")'})
     groups: dict[str, set[str]] = {}
     for p in pkg.placements:
         group = p.layer or "objects"
@@ -209,6 +250,8 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
         pkg.add_image(rel, im)
         splats.append({"file": rel, "materials": [m.id for m in b.doc.materials[i:i + 4]]})
     nav = write_nav(pkg, topdown.size if topdown is not None else None) if include_nav else None
+    if (pkg.root / "water.glb").exists():
+        pkg.add("water_flow.gd", water_script(b))
     pkg.add(f"{pkg.name}.tscn", build_scene(pkg, include_lights, include_nav))
     pkg.add("placements.json", dump([p.to_dict() for p in pkg.placements]))
     info = {**summary(pkg), "engine": "godot",

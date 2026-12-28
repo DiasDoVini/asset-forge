@@ -17,16 +17,18 @@ import { AssetRefPicker } from './AssetRefPicker'
 import type { Selection } from './draw'
 import { KitBatch } from './KitBatch'
 import { newId, objectTarget } from './geometry'
+import { LakeFields, RiverFields } from './RiverPanel'
+import { isRiver } from './rivers'
 import { cellCounts, newTileLayer, nextTerrainId, removeTerrain, renameTerrain, resizeLayer } from './tiles'
 import {
   mapApi, PATH_KINDS, REGION_KINDS, type AssetJob, type Evaluation, type Kind, type MapCatalog, type MapDoc, type MapReport,
   type Material, type ResolvedRef, type ScatterRule, type TileLayer, type TileTerrain,
 } from './types'
 
-type Commit = (d: MapDoc) => void
+export type Commit = (d: MapDoc) => void
 type Refs = Map<string, { ref: ResolvedRef; img: HTMLImageElement | null }>
 
-function Row({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+export function Row({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
     <label className="grid grid-cols-[6.5rem_1fr] items-center gap-2 text-xs" title={hint}>
       <span className="text-muted-foreground">{label}</span>
@@ -38,7 +40,7 @@ function Row({ label, children, hint }: { label: string; children: React.ReactNo
 /** Shown text of a number: at most 3 decimals ("53.333", not "53.3333333333333"). */
 const fmt = (v: number | null | undefined) => (v == null ? '' : String(Math.round(v * 1000) / 1000))
 
-function Num({ value, onChange, step = 0.1, min, max, allowEmpty }: { value: number | null | undefined; onChange: (v: number | null) => void; step?: number; min?: number; max?: number; allowEmpty?: boolean }) {
+export function Num({ value, onChange, step = 0.1, min, max, allowEmpty }: { value: number | null | undefined; onChange: (v: number | null) => void; step?: number; min?: number; max?: number; allowEmpty?: boolean }) {
   const [text, setText] = useState(fmt(value))
   useEffect(() => setText(fmt(value)), [value])
   return (
@@ -61,7 +63,7 @@ function Text({ value, onChange, placeholder }: { value: string; onChange: (v: s
     onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
 }
 
-function Color({ value, onChange }: { value: string | null; onChange: (v: string) => void }) {
+export function Color({ value, onChange }: { value: string | null; onChange: (v: string) => void }) {
   return <input type="color" className="h-7 w-full cursor-pointer rounded-md border bg-transparent" value={value ?? '#808080'} onChange={(e) => onChange(e.target.value)} />
 }
 
@@ -86,7 +88,7 @@ function TeamSelect({ doc, value, onChange }: { doc: MapDoc; value: string | nul
   )
 }
 
-function MaterialSelect({ doc, value, onChange, empty = tr('(none)') }: { doc: MapDoc; value: string | null; onChange: (v: string | null) => void; empty?: string }) {
+export function MaterialSelect({ doc, value, onChange, empty = tr('(none)') }: { doc: MapDoc; value: string | null; onChange: (v: string | null) => void; empty?: string }) {
   return (
     <NativeSelect size="sm" wrapperClassName="w-full" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">{empty}</option>
@@ -170,14 +172,14 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
           </NativeSelect>
         </Row>
         <Row label={tr('Width (m)')}><Num value={p.width} step={0.5} min={0.2} onChange={(v) => up({ width: v ?? p.width })} /></Row>
-        <Row label={tr('Material')}><MaterialSelect doc={doc} value={p.material} onChange={(v) => up({ material: v })} empty={tr('(by kind)')} /></Row>
-        <Row label={tr('Carve (m)')} hint={tr('Dig below the terrain (rivers)')}><Num value={p.carve} step={0.1} min={0} onChange={(v) => up({ carve: v ?? 0 })} /></Row>
+        {isRiver(p.kind) ? <RiverFields project={project} doc={doc} path={p} commit={commit} />
+          : <Row label={tr('Material')}><MaterialSelect doc={doc} value={p.material} onChange={(v) => up({ material: v })} empty={tr('(by kind)')} /></Row>}
         {p.kind === 'wall' && (
           <Row label={tr('Wall height (m)')} hint={tr('Raises the terrain along the line; 0 = drawn only')}><Num value={p.height ?? 0} step={0.5} min={0} onChange={(v) => up({ height: v ?? 0 })} /></Row>
         )}
         <Row label={tr('Options')}>
           <div className="flex flex-wrap gap-2">
-            <Check label={tr('flatten')} value={p.flatten} onChange={(v) => up({ flatten: v })} />
+            {!isRiver(p.kind) && <Check label={tr('flatten')} value={p.flatten} onChange={(v) => up({ flatten: v })} />}
             <Check label={tr('smooth')} value={p.smooth} onChange={(v) => up({ smooth: v })} />
             <Check label={tr('closed')} value={p.closed} onChange={(v) => up({ closed: v })} />
           </div>
@@ -200,6 +202,7 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
           </NativeSelect>
         </Row>
         <Row label={tr('Material')}><MaterialSelect doc={doc} value={r.material} onChange={(v) => up({ material: v })} /></Row>
+        {r.kind === 'water' && <LakeFields project={project} doc={doc} region={r} commit={commit} />}
         <Row label={tr('Level height')} hint={tr('Levels the terrain inside (0..1); empty = keep')}><Num value={r.height} allowEmpty step={0.05} min={0} max={1} onChange={(v) => up({ height: v })} /></Row>
         <Row label={tr('Soft edge (m)')}><Num value={r.feather} step={0.5} min={0} onChange={(v) => up({ feather: v ?? 0 })} /></Row>
         {doc.teams.length > 0 && <Row label={tr('Team')}><TeamSelect doc={doc} value={r.team} onChange={(v) => up({ team: v })} /></Row>}
@@ -286,7 +289,7 @@ function islandVegetation(id: string, name: string): ScatterRule {
   }
 }
 
-function Check({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+export function Check({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="flex items-center gap-1 text-xs">
       <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />

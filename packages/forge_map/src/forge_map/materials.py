@@ -11,6 +11,7 @@ from typing import Callable
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 from .doc import MapDoc, Material
 from .geometry import Grid, smoothstep
@@ -93,6 +94,12 @@ def _gravel(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
     return _mix(c2, c1, tone) * (0.55 + 0.55 * pebble[..., None])
 
 
+def _asphalt(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
+    grain = fbm((n, n), max(2.0, n / 128), seed, wrap=True)
+    wear = fbm((n, n), n / 3, seed + 3, wrap=True)
+    return _mix(c2, c1, smoothstep(0.3, 0.7, grain)) * (0.88 + 0.24 * wear[..., None])
+
+
 def _sand(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
     ripple = (np.sin((np.arange(n)[None, :] / n * 2 * np.pi * 7) + fbm((n, n), n / 2, seed, wrap=True) * 6) + 1) / 2
     grain = np.random.default_rng(seed).random((n, n))
@@ -103,6 +110,33 @@ def _water(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
     w = fbm((n, n), n / 3, seed, wrap=True)
     caust = fbm((n, n), n / 8, seed + 1, octaves=2, wrap=True, ridged=True)
     return _mix(c2, c1, w) + caust[..., None] ** 3 * 35
+
+
+def _lava(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
+    _, edge, _ = worley((n, n), 6, seed, jitter=1.0)
+    crack = smoothstep(0.16, 0.02, edge + (fbm((n, n), n / 6, seed + 1, wrap=True) - 0.5) * 0.12)
+    crust = c2[None, None, :] * (0.7 + 0.6 * fbm((n, n), n / 10, seed + 2, wrap=True))[..., None]
+    return crust * (1 - crack[..., None]) + _mix(c1, np.array([255, 214, 120], np.float32), crack ** 3) * crack[..., None]
+
+
+def _swamp(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
+    scum = smoothstep(0.5, 0.62, fbm((n, n), n / 4, seed, wrap=True))
+    dots = fbm((n, n), 5, seed + 1, octaves=2, wrap=True)
+    return _mix(c2, c1, scum * (0.6 + 0.4 * dots)) * (0.88 + 0.24 * dots[..., None])
+
+
+def _ice(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
+    _, edge, _ = worley((n, n), 4, seed, jitter=1.0)
+    frost = fbm((n, n), n / 3, seed + 1, octaves=5, wrap=True)
+    return _mix(c2, c1, frost) + smoothstep(0.03, 0.0, edge)[..., None] * 60
+
+
+def _waterfall(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
+    """Streaks along the fall (down the image)."""
+    rng = np.random.default_rng(seed)
+    streak = sum(ndimage.gaussian_filter(rng.random((n, n)), (n / a, n / b), mode="wrap") for a, b in ((5, 90), (10, 45)))
+    streak = (streak - streak.min()) / max(1e-9, float(np.ptp(streak)))
+    return _mix(c2, c1, smoothstep(0.25, 0.7, streak))
 
 
 def _moss(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
@@ -179,9 +213,14 @@ PRESETS: dict[str, Preset] = {p.id: p for p in [
     Preset("flagstone", "Flagstone", "#8a837a", "#3a3632", _stones(5, 0.045)),
     Preset("bricks", "Bricks", "#8a4b3a", "#3b3430", _bricks(8)),
     Preset("rock", "Rock", "#7d7a76", "#4a4744", _rock),
+    Preset("asphalt", "Asphalt", "#55565a", "#434448", _asphalt),
     Preset("gravel", "Gravel", "#8b857c", "#4f4a44", _gravel),
     Preset("sand", "Sand", "#d8c08a", "#b89a62", _sand),
     Preset("water", "Water", "#2f5f7a", "#1b3a4f", _water, 0.05),
+    Preset("swamp", "Swamp water", "#6f7f34", "#2c3a24", _swamp, 0.25),
+    Preset("ice", "Ice", "#d9ecf5", "#8fb8cf", _ice, 0.12),
+    Preset("lava", "Lava", "#ff6a1a", "#2a1a17", _lava, 0.7),
+    Preset("waterfall", "Waterfall", "#ffffff", "#7fa9c4", _waterfall, 0.3),
     Preset("moss", "Moss", "#4f6b35", "#2f3f22", _moss),
     Preset("leaves", "Forest floor", "#6b4a2a", "#3a2c1e", _leaves),
     Preset("planks", "Wood planks", "#7a5434", "#4a321f", _planks),

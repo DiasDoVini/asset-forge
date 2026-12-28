@@ -7,6 +7,7 @@ Engine exports bake their own navigation meshes; this layer is the engine-neutra
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
@@ -144,7 +145,7 @@ def ground_label(b: Built, labels: np.ndarray, x: float, y: float, reach: float 
 
 
 def links(b: Built, labels: np.ndarray) -> list[tuple[Any, Any, str]]:
-    """(from, to, id) of every way that leaves the ground: bridges, tunnels, jump pads and portals. A place is a
+    """(from, to, id) of every way that leaves the ground: bridges, tunnels, jump pads, portals and climbing walls. A place is a
     walkable ground component (int, 0 = blocked) or an island id."""
     v = b.volumes
 
@@ -168,6 +169,11 @@ def links(b: Built, labels: np.ndarray) -> list[tuple[Any, Any, str]]:
             land = v.island_at(*o.target)
             on = o.props.get("target_on") or (land.island.id if land else None)
             out.append((place(o.x, o.y, o.on), place(*o.target, on), o.id))
+        elif o.kind == "climb_wall":                        # from its front to the ledge behind it, and down again
+            a = math.radians(o.rotation + 90)
+            foot, top = ((o.x + math.cos(a) * s * o.scale, o.y + math.sin(a) * s * o.scale) for s in (2.8, -3.2))
+            p, q = place(*foot, None), place(*top, None)
+            out += [(p, q, o.id), (q, p, o.id)]
     return [e for e in out if e[0] and e[1]]
 
 

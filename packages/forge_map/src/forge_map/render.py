@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from scipy import ndimage
 
+from . import water
 from .build import Built
 from .doc import MapObject
 from .geometry import path_points, resample, smoothstep
@@ -94,20 +95,7 @@ def terrain_image(b: Built, width: int, height: int, lighting: bool = True) -> n
         if p.kind in ("lane", "road", "trail"):
             rim = smoothstep(half - 0.9, half - 0.2, d) * smoothstep(half + 1.2, half, d)
             out *= (1 - rim * 0.28)[..., None]
-    wm = resample(b.water, height, width)
-    if float(wm.max()) > 0.01:
-        wl = doc.terrain.water_level if doc.terrain.water_level is not None else float(np.percentile(hm[wm > 0.5], 90)
-                                                                                         if (wm > 0.5).any() else 0)
-        depth = np.clip((wl + 0.03 - hm) * doc.terrain.height_scale / 2.5, 0, 1)
-        wc = hex_rgb(look.water_color)
-        deep = wc * 0.55
-        water = wc[None, None, :] * (1 - depth[..., None]) + deep[None, None, :] * depth[..., None]
-        ripple = ndimage.gaussian_filter(np.random.default_rng(doc.seed).random((height // 4 + 1, width // 4 + 1)), 1.2)
-        ripple = np.kron(ripple, np.ones((4, 4)))[:height, :width]
-        water *= (0.9 + 0.25 * ripple)[..., None]
-        foam = smoothstep(0.15, 0.45, wm) * smoothstep(0.85, 0.5, wm)
-        a = np.clip(wm * 0.92, 0, 1)
-        out = out * (1 - a[..., None]) + water * a[..., None] + foam[..., None] * 55
+    out = _water(b, out, hm, xs, ys)
     if lighting:
         out *= (hex_rgb(look.tint) / 255.0)[None, None, :] * look.ambient
         if look.vignette > 0:
@@ -115,6 +103,52 @@ def terrain_image(b: Built, width: int, height: int, lighting: bool = True) -> n
             vx = np.linspace(-1, 1, width)[None, :]
             v = 1 - look.vignette * smoothstep(0.55, 1.45, np.sqrt(vx * vx + vy * vy))
             out *= v[..., None]
+    return out
+
+
+def _water(b: Built, out: np.ndarray, hm: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """The sea, lakes and rivers over the ground, darker where they are deep, with foam at the shore and the falls."""
+    doc, w = b.doc, b.grid.water
+    height, width = hm.shape
+    wm = resample(b.water, height, width)
+    if float(wm.max()) <= 0.01:
+        return out
+    scale = doc.terrain.height_scale
+    sea = (doc.terrain.water_level or 0) * scale
+    dry = np.isnan(w.surface)
+    # past the shore the level of the nearest water holds, so the edge stays clean when it is scaled up
+    level = np.full(b.grid.shape, sea, np.float32)
+    if not dry.all():
+        i, j = ndimage.distance_transform_edt(dry, return_distances=False, return_indices=True)
+        near = w.surface[i, j]
+        level = np.where((b.water > 0) & (w.cover > 0), np.maximum(near, sea if doc.terrain.water_level is not None else near), sea)
+    depth = np.clip((resample(level, height, width) - hm * scale) / 3, 0, 1)
+    mats = water.looks(doc)
+
+    def tex(mid: str) -> np.ndarray:
+        m = mats[mid]
+        im = np.asarray(b.water_texture(mid), np.float32)
+        ty, tx = (((c / m.tiling) * n).astype(np.int64) % n for c, n in ((ys, im.shape[0]), (xs, im.shape[1])))
+        return im[ty[:, None], tx[None, :]]
+
+    rgb = tex(water.WATER_ID)
+    alpha = np.full((height, width), 0.92, np.float32)
+    for item, area in [*((r.path, w.edge[r.path.id] <= b.grid.cell) for r in w.rivers.values()),
+                       *((k.region, k.mask) for k in w.lakes.values())]:
+        a = np.clip(resample(area.astype(np.float32), height, width) * 2, 0, 1)[..., None]
+        if item.water_material in mats:
+            rgb = rgb * (1 - a) + tex(item.water_material) * a
+        alpha = alpha * (1 - a[..., 0]) + min(1.0, item.water_opacity + 0.12) * a[..., 0]
+    rgb = rgb * (1.08 - 0.5 * depth[..., None])
+    a = np.clip(wm, 0, 1) * alpha * (0.75 + 0.25 * depth)
+    foam = smoothstep(0.15, 0.45, wm) * smoothstep(0.85, 0.5, wm)
+    out = out * (1 - a[..., None]) + rgb * a[..., None] + foam[..., None] * 40
+    X, Y = np.meshgrid(xs, ys)
+    for f in w.falls:
+        reach = b.grid.cell * 0.9 + 0.3 * math.sqrt(f.height) + 1.2
+        along, across = (X - f.x) * f.dx + (Y - f.y) * f.dy, np.abs((Y - f.y) * f.dx - (X - f.x) * f.dy)
+        m = smoothstep(-0.4, 0.2, along) * smoothstep(reach, reach * 0.4, along) * smoothstep(f.width / 2 + 0.4, f.width / 2 - 0.2, across)
+        out = out * (1 - m[..., None] * 0.85) + np.array([235, 244, 250], np.float32) * (m[..., None] * 0.85)
     return out
 
 
@@ -281,6 +315,11 @@ def _draw_instance(o: _Overlay, it, rng: np.random.Generator) -> None:
         a = math.radians(it.rotation)
         o.d.line((cx - ln * math.cos(a), cy - ln * math.sin(a), cx + ln * math.cos(a), cy + ln * math.sin(a)),
                  fill=(28, 28, 32, 255), width=max(2, int(o.r(0.18))))
+        if it.kind in ("checkpoint", "climb_wall"):         # it matters to the game: bright, over the dark line
+            wide = o.r(0.8 if it.kind == "checkpoint" else 0.6)
+            ln = o.r(r)
+            o.d.line((cx - ln * math.cos(a), cy - ln * math.sin(a), cx + ln * math.cos(a), cy + ln * math.sin(a)),
+                     fill=_rgba(kind(it.kind).color), width=max(4, int(wide)))
     elif icon == "statue":
         o.cast(x, y, r, 2.5, 110)
         o.poly(x, y, r, 4, it.rotation + 45, _lerp_rgb(base, (0, 0, 0, 255), 0.3))

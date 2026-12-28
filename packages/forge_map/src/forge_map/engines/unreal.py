@@ -62,7 +62,7 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
         actors.append(d)
     data = {"name": pkg.name, "landscape": ls, "layers": layers, "water_height_cm":
             None if pkg.water_height is None else round(pkg.water_height * 100, 2),
-            "volumes": [v.id for v in b.volume_meshes()], "has_holes": holes is not None,
+            "volumes": [v.id for v in b.volume_meshes()], "waters": [w.id for w in b.water_bodies()], "has_holes": holes is not None,
             "size_cm": [W * 100, H * 100], "water_color": b.doc.look.water_color, "placements": actors,
             "lods": [[r, s] for (r, *_), s in zip(LEVELS, SCREEN_HEIGHTS)] if include_lods else [],
             "nav": None if not include_nav else {"height_cm": round(top * 100, 2), "agent_radius_cm": NAV_AGENT_RADIUS * 100,
@@ -289,6 +289,8 @@ def main():
             plane.static_mesh_component.set_material(0, material_for(data["water_color"], 0.8))
         except Exception:
             pass
+    if data.get("waters"):
+        spawn_meshes("water.glb", "water")
     if NAV:
         spawn_nav_bounds()
     if data.get("volumes"):

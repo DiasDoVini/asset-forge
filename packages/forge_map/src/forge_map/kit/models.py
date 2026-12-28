@@ -516,6 +516,78 @@ def landing(b: Builder) -> None:
     b.box(1.8, 0.04, 0.5, "white", at=(0, 0.1, 0))
 
 
+def checkpoint(b: Builder) -> None:                 # a gate to drive or run through
+    for x in (-4.8, 4.8):
+        b.box(0.9, 0.4, 1.4, "dark_metal", at=(x, 0, 0)).tube(0.22, 0.18, 4.4, "metal", at=(x, 0.3, 0), n=8)
+        b.tube(0.3, 0.0, 0.4, "gold", at=(x, 4.7, 0), n=6)
+    b.box(9.6, 0.9, 0.25, "dark_metal", at=(0, 3.9, 0))
+    for i in range(12):
+        for j in range(2):
+            b.box(0.8, 0.4, 0.3, "white" if (i + j) % 2 else "black", at=(-4.4 + i * 0.8, 3.95 + j * 0.4, 0))
+
+
+def flag(b: Builder) -> None:
+    b.tube(0.8, 0.6, 0.35, "stone2", n=8).tube(0.07, 0.05, 3.7, "metal", at=(0, 0.3, 0), n=6).blob(0.12, "gold", (0, 4.05, 0), jitter=0)
+    b.box(0.95, 0.9, 0.05, "team", at=(0.52, 2.95, 0)).box(0.35, 0.6, 0.05, "team", at=(1.1, 3.05, 0.02))
+
+
+def capture_point(b: Builder) -> None:
+    b.tube(5.0, 4.8, 0.18, "stone2", n=20).ring(4.6, 0.45, 0.08, "team", at=(0, 0.16, 0), n=24)
+    b.tube(1.2, 1.1, 0.12, "stone", at=(0, 0.16, 0), n=12).ring(0.95, 0.2, 0.06, "glow", at=(0, 0.26, 0), n=14)
+
+
+def enemy_spawn(b: Builder) -> None:                # claws of stone around a glowing crack
+    b.tube(2.0, 1.7, 0.2, "dark_stone", n=9).tube(1.3, 1.3, 0.06, "red", at=(0, 0.18, 0), n=9)
+    for i in range(6):
+        s, c = math.sin(i / 3 * math.pi), math.cos(i / 3 * math.pi)
+        b.limb((s * 1.7, 0.1, c * 1.7), (s * 1.75, 1.7, c * 1.75), 0.28, 0.2, "dark_stone", 5)
+        b.limb((s * 1.75, 1.7, c * 1.75), (s, 2.8, c), 0.2, 0.02, "dark_stone", 5)
+
+
+def build_spot(b: Builder) -> None:
+    b.tube(1.8, 1.65, 0.25, "stone2", n=8, turn=22.5).box(1.7, 0.1, 1.7, "stone", at=(0, 0.24, 0))
+    b.box(1.0, 0.06, 0.22, "green", at=(0, 0.34, 0)).box(0.22, 0.06, 1.0, "green", at=(0, 0.34, 0))
+
+
+def pickup(b: Builder) -> None:                     # a stand with something on it
+    b.box(1.0, 0.75, 0.6, "dark_metal").box(1.1, 0.08, 0.7, "metal", at=(0, 0.75, 0)).box(0.9, 0.05, 0.08, "glow", at=(0, 0.4, 0.3))
+    b.box(0.75, 0.1, 0.12, "black", at=(0, 0.95, 0)).box(0.14, 0.24, 0.1, "wood", at=(-0.2, 0.83, 0)).box(0.1, 0.18, 0.1, "black", at=(0.05, 0.83, 0))
+
+
+def extraction(b: Builder) -> None:
+    b.tube(4.0, 3.9, 0.12, "dark_metal", n=18).ring(3.7, 0.3, 0.05, "green", at=(0, 0.11, 0), n=22)
+    for x in (-2.55, 2.55):
+        for z in (-2.55, 2.55):
+            b.tube(0.12, 0.1, 2.6, "metal", at=(x, 0.1, z), n=6).tube(0.22, 0.16, 0.35, "green", at=(x, 2.65, z), n=6)
+    b.box(0.5, 0.05, 2.0, "white", at=(0, 0.12, -0.3)).box(1.4, 0.05, 0.5, "white", at=(0, 0.12, 0.9))
+
+
+def ore(b: Builder) -> None:
+    b.blob(1.1, "dark_stone", (0, 0.6, 0), squash=(1.1, 0.55, 1.0))
+    for x, z, h, tilt in ((0, 0, 0.95, 5), (0.5, 0.3, 0.7, -25), (-0.45, 0.25, 0.75, 25), (0.1, -0.5, 0.6, 10)):
+        b.tube(0.24, 0.05, h, "blue", at=(x, 0.7, z), rot=(0, 0, tilt), n=6)
+
+
+def teleport_anchor(b: Builder) -> None:
+    b.tube(0.8, 0.75, 0.06, "dark_metal", n=16).ring(0.68, 0.12, 0.04, "glow", at=(0, 0.05, 0), n=18)
+    b.box(0.12, 0.03, 0.4, "glow", at=(0, 0.06, 0.1)).box(0.34, 0.03, 0.12, "glow", at=(0, 0.06, 0.22))
+
+
+def climb_wall(b: Builder) -> None:                 # the holds are on the front (+Z)
+    b.box(4.0, 4.0, 0.5, "stone", at=(0, 0, -0.2)).box(4.1, 0.2, 0.7, "plank", at=(0, 3.85, -0.2))
+    colors = ("red", "blue", "gold", "green")
+    for i in range(7):
+        for j in range(4):
+            b.box(0.24, 0.14, 0.2, colors[(i + j) % 4], at=(-1.5 + j + (0.25 if i % 2 else -0.15), 0.4 + i * 0.5, 0.12),
+                  rot=(0, 0, (i * 37 + j * 53) % 40 - 20))
+
+
+def target(b: Builder) -> None:
+    b.box(0.7, 0.08, 0.5, "dark_metal").box(0.1, 0.75, 0.08, "wood", at=(0, 0.05, 0))
+    for r, c, z in ((0.55, "red", 0.0), (0.4, "white", 0.04), (0.25, "red", 0.08), (0.1, "gold", 0.12)):
+        b.tube(r, r, 0.05, c, at=(0, 1.25, z), rot=(90, 0, 0), n=14)
+
+
 def prop(b: Builder) -> None:                       # prototype cube, 1 m
     b.box(1, 1, 1, "metal")
     for y in (-0.01, 0.93):
@@ -542,9 +614,15 @@ MODELS: dict[str, tuple[str, str, Callable[[Builder], None]]] = {   # slug -> (k
     "jump-pad": ("jump_pad", "Jump pad", jump_pad), "portal": ("portal", "Portal", portal), "heal": ("heal", "Healing fountain", heal),
     "chest": ("loot", "Chest", loot), "buggy": ("vehicle", "Buggy", vehicle), "supply-drop": ("supply_drop", "Supply drop", supply_drop),
     "landing": ("landing", "Landing pad", landing), "dummy": ("dummy", "Mannequin (1.8 m)", dummy),
+    "checkpoint": ("checkpoint", "Checkpoint gate", checkpoint), "flag": ("flag", "Flag", flag),
+    "capture-point": ("capture_point", "Capture point", capture_point), "enemy-spawn": ("enemy_spawn", "Enemy spawn", enemy_spawn),
+    "build-spot": ("build_spot", "Tower building spot", build_spot), "pickup": ("pickup", "Weapon stand", pickup),
+    "extraction": ("extraction", "Extraction point", extraction), "ore": ("ore", "Ore", ore),
+    "teleport-anchor": ("teleport_anchor", "Teleport anchor", teleport_anchor),
+    "climb-wall": ("climb_wall", "Climbing wall", climb_wall), "target": ("target", "Shooting target", target),
     "training-dummy": ("dummy", "Training dummy", training_dummy), "cube": ("prop", "Prototype cube (1 m)", prop),
 }
-TEAM_MODELS = ("tower", "inhibitor", "core", "spawn", "shop", "buggy")
+TEAM_MODELS = ("tower", "inhibitor", "core", "spawn", "shop", "buggy", "flag", "capture-point")
 NATURE = ("tree-pine", "tree-broad", "tree-slim", "dead-tree-a", "dead-tree-b", "bush", "tall-grass", "rock-a", "rock-b", "rock-c",
           "cliff-a", "cliff-b", "house", "house-tall", "barn", "ruin-arch", "ruin-columns")
 

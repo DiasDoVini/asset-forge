@@ -83,7 +83,8 @@ def rule_mask(doc: MapDoc, rule: ScatterRule, hm: np.ndarray, g: Grid, dom: np.n
                 continue
             if not keys and p.kind in ("river", "stream"):
                 continue
-            dist = np.minimum(dist, g.path_distance(p) - p.width / 2)
+            river = g.water.edge.get(p.id) if g.water is not None else None
+            dist = np.minimum(dist, river if river is not None else g.path_distance(p) - p.width / 2)
         if rule.path_distance_min is not None:
             m &= dist >= rule.path_distance_min
         if rule.path_distance_max is not None:
@@ -165,6 +166,24 @@ def _along_path(doc: MapDoc, rule: ScatterRule, rng: np.random.Generator) -> lis
     return out
 
 
+def _at_falls(doc: MapDoc, rule: ScatterRule, g: Grid, rng: np.random.Generator) -> np.ndarray:
+    """Points beside the lip of every waterfall and around the pool below it, leaving the middle to the water."""
+    kinds = {p.id: p.kind for p in doc.paths}
+    out = []
+    for r in (g.water.rivers.values() if g.water is not None else ()):
+        if rule.paths and r.path.id not in rule.paths and kinds.get(r.path.id) not in rule.paths:
+            continue
+        for i in r.falls:
+            f = r.fall(i)
+            half = f.width / 2
+            n = max(4, int(round((f.width + 4) * rule.density / 10)))
+            side = np.where(np.arange(n) % 2, 1, -1)
+            across = side * rng.uniform(0.7, 1.15, n) * (half + 0.3)
+            along = rng.uniform(-1.0, 1.5 + half * 0.6, n)
+            out.append(np.stack([f.x + f.dx * along - f.dy * across, f.y + f.dy * along + f.dx * across], 1))
+    return np.concatenate(out) if out else np.zeros((0, 2))
+
+
 def scatter(doc: MapDoc, hm: np.ndarray, g: Grid, dom: np.ndarray | None = None,
             water: np.ndarray | None = None, limit: int = 50_000,
             volumes: Volumes | None = None) -> list[Instance]:
@@ -189,6 +208,10 @@ def scatter(doc: MapDoc, hm: np.ndarray, g: Grid, dom: np.ndarray | None = None,
             headings = np.array([hd for _, _, hd in rows_], np.float64)
             area_rule = rule.model_copy(update={"path_distance_min": None, "path_distance_max": None})
             mask = rule_mask(doc, area_rule, hm, g, dom, water)
+        elif rule.mode == "falls":
+            pts = _at_falls(doc, rule, g, rng)
+            mask = rule_mask(doc, rule.model_copy(update={"path_distance_min": None, "path_distance_max": None,
+                                                          "avoid_water": False}), hm, g, dom, water)
         else:
             pts = poisson_disk(w, h, rule.min_distance, seed)
             mask = rule_mask(doc, rule, hm, g, dom, water)

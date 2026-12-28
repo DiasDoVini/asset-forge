@@ -86,6 +86,7 @@ class Grid:
         # the terrain at their mouths
         self.tunnels: dict = {}
         self.holes: np.ndarray | None = None
+        self.water = None                    # water.Water: rivers and lakes
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -236,3 +237,16 @@ def resample(arr: np.ndarray, rows: int, cols: int) -> np.ndarray:
     t = a[y0] * (1 - wy)[:, None] + a[y1] * wy[:, None]
     x0, x1, wx = _axis_weights(a.shape[1], cols)
     return (t[:, x0] * (1 - wx)[None, :] + t[:, x1] * wx[None, :]).astype(np.float32)
+
+
+def tightest_bend(points, span: float = 6.0) -> float:
+    """Radius in meters of the tightest bend of a closed line, measured over twice `span`."""
+    pts = np.asarray(points, np.float64)
+    if float(np.hypot(*(pts[0] - pts[-1]))) > 0.01:
+        pts = np.r_[pts, pts[:1]]
+    run = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
+    q = np.stack([np.interp(np.arange(0, run[-1], span / 3), run, pts[:, i]) for i in (0, 1)], 1)
+    a, c = np.roll(q, 3, 0), np.roll(q, -3, 0)
+    twice = np.abs((q[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (q[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]))
+    sides = np.hypot(*(q - a).T) * np.hypot(*(c - q).T) * np.hypot(*(c - a).T)
+    return float((sides / np.maximum(2 * twice, 1e-6)).min())

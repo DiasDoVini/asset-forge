@@ -16,6 +16,7 @@ from .build import Built
 from .geometry import Grid, path_points, point_in_polygon
 from .kinds import kind
 from .terrain import raised_walls
+from .validate_games import games, vr_anchors
 from .volumes import mouths
 
 
@@ -114,6 +115,14 @@ def generic(b: Built, rep: Report) -> None:
         rep.add("wall_height", not cut, tr("walls fit under the maximum terrain height") if not cut
                 else tr("walls cut at the maximum terrain height (raise height_scale): {names}", names=", ".join(cut[:8])),
                 "warning")
+    shallow = [f"{x.name or x.id} ({q.missing:.1f} m)" for x, q in
+               [*((r.path, r) for r in b.grid.water.rivers.values()), *((k.region, k) for k in b.grid.water.lakes.values())]
+               if q.missing > 0.05]
+    if b.grid.water.rivers or b.grid.water.lakes:
+        rep.add("water_depth", not shallow, tr("rivers and lakes fit in the ground") if not shallow
+                else tr("no room to dig (raise the base level of the terrain): {names}", names=", ".join(shallow[:8])),
+                "warning")
+        rep.stats.update({"rivers": len(b.grid.water.rivers), "waterfalls": len(b.grid.water.falls)})
     navigation(b, rep)
     volumes(b, rep)
     rep.stats.update({"objects": len(doc.objects), "scatter_instances": len(b.instances), "paths": len(doc.paths),
@@ -342,7 +351,7 @@ def battle_royale(b: Built, rep: Report) -> None:
 def validate(b: Built) -> Report:
     rep = Report()
     generic(b, rep)
-    if b.doc.template == "moba" or any(o.kind == "core" for o in b.doc.objects):
+    if b.doc.template == "moba" or (any(o.kind == "core" for o in b.doc.objects) and not b.doc.meta.get("game")):
         moba(b, rep)
     if b.doc.tunnels:
         cut = cut_ways(b)
@@ -351,6 +360,8 @@ def validate(b: Built) -> Report:
                                               names=", ".join(cut[:6])), "warning")
     if b.doc.meta.get("vr"):
         vr(b, rep)
+        vr_anchors(b, rep)
     if b.doc.template == "battle_royale" or b.doc.zones:
         battle_royale(b, rep)
+    games(b, rep)
     return rep

@@ -54,6 +54,19 @@ KINDS: dict[str, Kind] = {k.id: k for k in [
     Kind("vehicle", "Vehicle", "gameplay", 2.2, 1.8, "box", "crate", "#38bdf8"),
     Kind("supply_drop", "Supply drop", "gameplay", 1.6, 2.2, "box", "crate", "#f43f5e", blocks=False),
     Kind("landing", "Landing point", "spawn", 5.0, 0.2, "cylinder", "spawn", "#a5f3fc", blocks=False),
+    # other kinds of games
+    Kind("checkpoint", "Checkpoint", "gameplay", 5.0, 5.0, "box", "fence", "#facc15", blocks=False),
+    Kind("flag", "Flag", "gameplay", 0.8, 4.0, "cylinder", "artifact", "#f43f5e", blocks=False),
+    Kind("capture_point", "Capture point", "objective", 5.0, 0.3, "cylinder", "spawn", "#fde68a", blocks=False),
+    Kind("enemy_spawn", "Enemy spawn", "spawn", 2.0, 3.0, "cylinder", "portal", "#ef4444", blocks=False),
+    Kind("build_spot", "Tower building spot", "gameplay", 1.8, 0.4, "cylinder", "spawn", "#a3e635", blocks=False),
+    Kind("pickup", "Weapon or item pickup", "gameplay", 0.6, 1.2, "box", "crate", "#fb7185", blocks=False),
+    Kind("extraction", "Extraction point", "objective", 4.0, 3.0, "cylinder", "heal", "#34d399", blocks=False),
+    Kind("ore", "Ore / resource", "gameplay", 1.4, 1.6, "sphere", "rock", "#60a5fa"),
+    # VR
+    Kind("teleport_anchor", "Teleport anchor (VR)", "gameplay", 0.8, 0.15, "cylinder", "heal", "#22d3ee", blocks=False),
+    Kind("climb_wall", "Climbing wall (VR)", "gameplay", 2.0, 4.0, "box", "fence", "#f97316"),
+    Kind("target", "Shooting target", "gameplay", 0.6, 1.8, "box", "artifact", "#f87171", blocks=False),
     # environment
     Kind("tree", "Tree", "vegetation", 2.4, 8.0, "cone", "tree", "#2f5d34"),
     Kind("dead_tree", "Dead tree", "vegetation", 1.8, 7.0, "cone", "tree", "#5b4a3a"),

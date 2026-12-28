@@ -10,6 +10,7 @@ from PIL import Image
 
 from . import materials as mat
 from . import volumes as vol
+from . import water as wat
 from .assets import AssetResolver
 from .doc import MapDoc
 from .geometry import Grid
@@ -52,6 +53,19 @@ class Built:
         if "_meshes" not in self.__dict__:
             self.__dict__["_meshes"] = vol.meshes(self.doc, self.volumes, self.heights, self.grid)
         return self.__dict__["_meshes"]
+
+    def water_bodies(self) -> list[wat.Body]:
+        """Meshes of the rivers, waterfalls and lakes (the sea is a plane at `terrain.water_level`)."""
+        if "_waters" not in self.__dict__:
+            self.__dict__["_waters"] = wat.bodies(self.doc, self.grid.water, self.grid)
+        return self.__dict__["_waters"]
+
+    def water_texture(self, material_id: str) -> Image.Image:
+        """Texture of a material of `water.looks` (the map's own or a built-in one)."""
+        key = "water:" + material_id
+        if key not in self.textures:
+            self.textures[key] = mat.texture_for(wat.looks(self.doc)[material_id], self.resolver.file, seed=self.doc.seed)
+        return self.textures[key]
 
     def texture(self, material_id: str) -> Image.Image:
         if material_id not in self.textures:

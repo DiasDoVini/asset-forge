@@ -275,11 +275,9 @@ def build_router(projects) -> APIRouter:
             hm, g = evaluate(d)
             meters = hm * d.terrain.height_scale
             water = ""
-            wm = water_mask(d, hm, g)
-            if float(wm.max()) >= 0.5:      # same plane as the exports (engines.common.water_height)
-                level = (d.terrain.water_level * d.terrain.height_scale if d.terrain.water_level is not None
-                         else float(np.percentile(meters[wm > 0.5], 85)) + 0.15)
-                water = f"{level:.3f}"
+            # the sea only: rivers and lakes have surfaces of their own (/map/water)
+            if d.terrain.water_level is not None and float(water_mask(d, hm, g).max()) >= 0.5:
+                water = f"{d.terrain.water_level * d.terrain.height_scale:.3f}"
             m = np.ascontiguousarray(meters, dtype="<f4")
             return m.tobytes(), g.rows, g.cols, water
 
@@ -288,6 +286,56 @@ def build_router(projects) -> APIRouter:
         return Response(data, media_type="application/octet-stream",
                         headers={"X-Rows": str(rows), "X-Cols": str(cols), "X-Water": water,
                                  "Access-Control-Expose-Headers": "X-Rows, X-Cols, X-Water"})
+
+    @r.post("/api/projects/{slug}/map/water")
+    async def map_water(slug: str, body: EvalBody) -> dict[str, Any]:
+        """Rivers, waterfalls and lakes: meshes (glTF frame, base64 arrays; v grows along the flow), the textures they
+        use, a coarse grid of water levels (NaN = dry) and what each river came to."""
+        from urllib.parse import urlencode
+
+        doc_mod = _map()
+        import numpy as np
+        from forge_map import water as wat
+        from forge_map.terrain import evaluate
+
+        project_or_404(slug)
+        d = _parse(doc_mod, body.doc)
+
+        def b64(a, dtype: str) -> str:
+            return base64.b64encode(np.ascontiguousarray(a, dtype=dtype).tobytes()).decode("ascii")
+
+        def texture(m) -> dict[str, Any]:
+            q = {"preset": m.preset, "size": 512, "seed": d.seed, "id": m.id,
+                 **{k: getattr(m, k) for k in ("color", "color2", "texture") if getattr(m, k)}}
+            if body.map:
+                q["map"] = body.map
+            base = f"/api/projects/{slug}/map/material.png?"
+            return {"albedo_url": base + urlencode(q), "normal_url": base + urlencode({**q, "normal": 1}),
+                    "tiling": m.tiling, "roughness": m.roughness, "glow": m.preset == "lava"}
+
+        def run() -> dict[str, Any]:
+            _, g = evaluate(d)
+            w = g.water
+            found = wat.bodies(d, w, g)
+            looks = wat.looks(d)
+            used = {p.material for b in found for p in b.parts}
+            k = max(1, (max(g.shape) - 1) // 256)
+            return {
+                "bodies": [{"id": b.id, "kind": b.kind, "opacity": b.opacity, "flow": b.flow, "parts": [
+                    {"material": p.material, "role": p.role, "position": b64(p.vertices, "<f4"),
+                     "normal": b64(p.normals, "<f4"), "uv": b64(p.uv, "<f4"), "index": b64(p.faces, "<u4")}
+                    for p in b.parts]} for b in found],
+                "materials": {i: texture(looks[i]) for i in used},
+                "level": {"rows": len(range(0, g.rows, k)), "cols": len(range(0, g.cols, k)), "step": k,
+                          "data": b64(w.surface[::k, ::k], "<f4")} if found else None,
+                "rivers": [{"id": i, "reversed": r.reversed, "missing": r.missing, "length": round(float(r.s[-1]), 1),
+                            "depth": round(float(r.depth.max()), 2),
+                            "falls": [{"x": round(f.x, 2), "y": round(f.y, 2), "height": round(f.height, 2)}
+                                      for f in (r.fall(j) for j in r.falls)]} for i, r in w.rivers.items()],
+                "lakes": [{"id": i, "missing": k_.missing, "level": round(k_.level, 2)} for i, k_ in w.lakes.items()]}
+
+        async with _EVAL_SLOTS:
+            return await asyncio.to_thread(run)
 
     @r.post("/api/projects/{slug}/map/volumes")
     async def map_volumes(slug: str, body: EvalBody) -> dict[str, Any]:

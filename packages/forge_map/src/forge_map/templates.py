@@ -10,16 +10,19 @@
                neutral objectives, artifacts and brush; point-symmetric so both teams get the same map
 - moba_vr      (template_moba_vr.py) lanes at different heights, floating islands and tunnels, for a VR headset
 - battle_royale (template_battle_royale.py) big island with named places, roads, loot and a shrinking safe zone
+- racing, tower_defense, shooter, capture, dungeon (template_games.py), open_world (template_open_world.py)
+- vr_arena, vr_waves, vr_climb, vr_hub (template_vr.py)
 """
 from __future__ import annotations
 
 import math
 import re
 
-from .doc import Layer, MapDoc, MapObject, MapPath, MaterialRule, Region, Team, TerrainOp
+from .doc import Layer, MapDoc, MapObject, MapPath, MaterialRule, Region, RiverSection, ScatterItem, Team, TerrainOp
 from .geometry import catmull_rom, point_along
 from .template_base import Template, TemplateParams, _base_doc, _ellipse, _rule, level_pads
 from .template_battle_royale import OPTIONS as BR_OPTIONS, battle_royale
+from . import template_games as games, template_open_world as world, template_vr as vr
 from .template_moba_vr import OPTIONS as VR_OPTIONS, moba_vr
 from .themes import Theme, theme as get_theme
 
@@ -65,10 +68,12 @@ def highlands(p: TemplateParams, th: Theme) -> MapDoc:
 def river_valley(p: TemplateParams, th: Theme) -> MapDoc:
     S = p.size
     d = _base_doc(p, th, "river_valley", ["ground", "ground2", "rock", "road", "plaza", "riverbed"],
-                  generator="valley", base=0.2, relief=0.6, feature_size=S / 3, height_scale=max(12, S / 8))
+                  generator="valley", base=0.3, relief=0.6, feature_size=S / 3, height_scale=max(12, S / 8))
     river = [(S * 0.5, 0), (S * 0.46, S * 0.3), (S * 0.55, S * 0.55), (S * 0.48, S * 0.8), (S * 0.52, S)]
     d.paths.append(MapPath(id="path-river", name="River", kind="river", points=river, width=max(6, S * 0.06),
-                           material="riverbed", flatten=False, carve=2.0))
+                           material="riverbed", flatten=False, carve=1.2, bank=0.4, sections=[
+                               RiverSection(at=0.3, depth=2.2, drop=round(max(2.0, S / 50), 1)),
+                               RiverSection(at=0.7, width=round(max(8, S * 0.085), 1), depth=1.4)]))
     d.paths.append(MapPath(id="path-road", name="Road", kind="road", points=[(0, S * 0.62), (S * 0.3, S * 0.6),
                            (S * 0.7, S * 0.66), (S, S * 0.6)], width=5, material="road"))
     village = Region(id="region-village", name="Village", kind="town", material="plaza", height=0.25,
@@ -81,6 +86,7 @@ def river_valley(p: TemplateParams, th: Theme) -> MapDoc:
         _rule("forest", th.items("forest"), 3.5, 3.5, p, exclude_regions=["town"], path_distance_min=2, slope_max=35),
         _rule("riverbank", th.items("riverbank"), 3, 2, p, paths=["river"], path_distance_max=3,
               path_distance_min=0),
+        _rule("falls", [ScatterItem(kind="rock", scale_min=0.7, scale_max=1.5)], 12, 1.6, p, mode="falls", avoid_water=False),
         _rule("town", th.items("town"), 1.5, 2.5, p, regions=["town"]),
     ]
     return d
@@ -344,6 +350,27 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in [
     Template("battle_royale", "Battle royale", "A big island with named places to land on, roads between them, "
              "loot, vehicles, forests, a mountain with a tunnel, floating islands and the circles of the shrinking safe "
              "zone.", battle_royale, 768, options=BR_OPTIONS),
+    Template("shooter", "Tactical shooter", "Attack against defense on two or three sites: main routes, a middle to "
+             "fight over, connectors and cover, cut into solid ground. Defenders get to every site first.", games.shooter, 128,
+             options=games.SHOOTER),
+    Template("capture", "Capture the flag / domination", "Two bases, three ways between them and a hill or a river in the "
+             "middle, the same for both teams. Flags to steal or three points to hold.", games.capture, 144, options=games.CAPTURE),
+    Template("racing", "Racing track", "A closed track with a start grid, checkpoints in order, barriers and stands, on "
+             "flat, rolling or mountain ground.", games.racing, 384, options=games.RACING),
+    Template("tower_defense", "Tower defense", "Winding enemy paths to the core, with places to build towers along both "
+             "sides.", games.tower_defense, 96, options=games.TOWER_DEFENSE),
+    Template("dungeon", "Dungeon", "Rooms and corridors cut into rock: entrance, monsters, treasure at the dead ends and a "
+             "boss room farthest away.", games.dungeon, 96, options=games.DUNGEON),
+    Template("open_world", "Open world", "A mountain with a cave, a river with waterfalls that gets wider on its way, forests, "
+             "ore and places to explore, for survival or extraction games.", world.open_world, 512, options=world.OPTIONS),
+    Template("vr_arena", "Arena shooter for VR", "A small round arena with chest-high cover, weapons, a platform or a pit in "
+             "the center and teleport anchors.", vr.vr_arena, 48, options=vr.ARENA),
+    Template("vr_waves", "Wave shooter for VR", "The player holds a platform and hardly moves; enemies come along the ways "
+             "from the front or from all around.", vr.vr_waves, 72, options=vr.WAVES),
+    Template("vr_climb", "Climbing for VR", "A mountain in steps: climbing walls, ledges with checkpoints, a summit and "
+             "lookout islands.", vr.vr_climb, 128, options=vr.CLIMB),
+    Template("vr_hub", "Social hub for VR", "A plaza to meet in, with a stage, a shop, a shooting range, a pond and portals "
+             "to the games.", vr.vr_hub, 72, options=vr.HUB),
 ]}
 
 
@@ -357,4 +384,4 @@ def generate(template: str, params: TemplateParams | None = None) -> MapDoc:
     doc.name = template
     doc.terrain.noise = "gradient"
     level_pads(doc)
-    return doc
+    return MapDoc.model_validate(doc.model_dump())     # adds the layers of islands and tunnels

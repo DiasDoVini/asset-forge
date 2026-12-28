@@ -115,6 +115,15 @@ class PaintStroke(_M):
 PathKind = Literal["lane", "road", "trail", "river", "stream", "wall", "fence"]
 
 
+class RiverSection(_M):
+    """A stretch of a river, from `at` to the next section: its own width and depth, and a waterfall where it starts."""
+
+    at: float = Field(0.5, ge=0, le=1, description="where it starts, as a fraction of the length (0 = first point)")
+    width: float | None = Field(None, gt=0, le=16384, description="meters (empty = the river's)")
+    depth: float | None = Field(None, gt=0, le=500, description="meters of water (empty = the river's)")
+    drop: float = Field(0.0, ge=0, le=500, description="meters the water falls where the section starts (waterfall)")
+
+
 class MapPath(_M):
     id: str = Field(default_factory=lambda: new_id("path-"))
     name: str = ""
@@ -123,7 +132,16 @@ class MapPath(_M):
     width: float = Field(6.0, gt=0, le=16384)
     material: str | None = None
     flatten: bool = True           # levels the terrain along the path (roads, lanes)
-    carve: float = Field(0.0, ge=0, description="meters dug below the surrounding terrain (rivers)")
+    carve: float = Field(0.0, ge=0, description="rivers: meters of water, dug under the surface "
+                                                     "(0 = 1.5 for a river, 0.6 for a stream)")
+    bank: float = Field(0.3, ge=0, le=200, description="rivers: meters from the ground down to the water")
+    sections: list[RiverSection] = Field(default_factory=list, max_length=200, description="rivers: stretches with "
+                                         "another width or depth, and waterfalls")
+    fords: bool = Field(True, description="rivers: lanes and roads cross it on fords (false = they leave the gap, for a "
+                                          "bridge)")
+    water_material: str | None = Field(None, description="rivers: material drawn on the water (empty = plain water)")
+    water_opacity: float = Field(0.8, ge=0, le=1)
+    flow: float = Field(0.6, ge=0, le=20, description="rivers: speed of the water in the 3D view, meters per second")
     height: float = Field(0.0, ge=0, le=2000, description="wall: meters the terrain rises along the line, at the "
                                                           "path's width (0 = drawn only)")
     closed: bool = False
@@ -144,6 +162,10 @@ class Region(_M):
     material: str | None = None
     height: float | None = Field(None, ge=0, le=1, description="levels the terrain inside to this height (0..1)")
     feather: float = Field(4.0, ge=0, le=16384, description="meters of soft edge")
+    depth: float = Field(1.0, gt=0, le=500, description="water: meters of water, dug under the surface")
+    bank: float = Field(0.2, ge=0, le=200, description="water: meters from the shore down to the water")
+    water_material: str | None = Field(None, description="water: material drawn on it (empty = plain water)")
+    water_opacity: float = Field(0.8, ge=0, le=1)
     team: str | None = None
     layer: str = "regions"
 
@@ -204,7 +226,8 @@ class ScatterRule(_M):
     paths: list[str] = Field(default_factory=list, description="path ids or kinds the path distances refer to "
                                                                "(empty = all except rivers)")
     object_distance_min: float = Field(2.0, ge=0, description="meters from placed objects' footprints")
-    mode: Literal["area", "along_path"] = Field("area", description="area: fills the allowed area; along_path: "
+    mode: Literal["area", "along_path", "falls"] = Field("area", description="falls: around the waterfalls "
+                                                "of the matching rivers; area: fills the allowed area; along_path: "
                                                 "rows on both sides of the matching paths every min_distance meters "
                                                 "(lamps, fences), path_distance_max meters from the edge")
     avoid_water: bool = True

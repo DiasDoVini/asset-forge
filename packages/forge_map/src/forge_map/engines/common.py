@@ -150,13 +150,10 @@ def write_textures(pkg: Package, normal: str = "opengl", size: int = 2048) -> di
 
 
 def water_height(b: Built) -> float | None:
-    """A single water plane height (meters) that fills rivers and lakes, or None without water."""
-    if float(b.water.max()) < 0.5:
+    """Height of the sea (meters), or None without one. Rivers and lakes have surfaces of their own (water.glb)."""
+    if b.doc.terrain.water_level is None or float(b.water.max()) < 0.5:
         return None
-    if b.doc.terrain.water_level is not None:
-        return b.doc.terrain.water_level * b.doc.terrain.height_scale
-    under = b.height_m[b.water > 0.5]
-    return float(np.percentile(under, 85)) + 0.15
+    return b.doc.terrain.water_level * b.doc.terrain.height_scale
 
 
 # ---------------------------------------------------------------- placements
@@ -235,7 +232,7 @@ def write_lods(pkg: Package) -> None:
 def write_common(pkg: Package, topdown: Image.Image | None = None, suffix: str = "") -> None:
     """map.json, the top-down picture, the terrain mesh and, when the map has any, the islands, bridges and tunnels
     (volumes.glb), in every package. `suffix` ends the names of the mesh nodes."""
-    from ..mesh import write_glb, write_volumes_glb
+    from ..mesh import write_glb, write_volumes_glb, write_water_glb
 
     pkg.add("map.json", pkg.doc.to_json())
     if topdown is not None:
@@ -244,6 +241,8 @@ def write_common(pkg: Package, topdown: Image.Image | None = None, suffix: str =
     pkg.files.append(pkg.root / "terrain.glb")
     if (vols := write_volumes_glb(pkg.built, pkg.root / "volumes.glb", suffix=suffix)) is not None:
         pkg.files.append(vols)
+    if (water := write_water_glb(pkg.built, pkg.root / "water.glb")) is not None:
+        pkg.files.append(water)
     pkg.water_height = water_height(pkg.built)
 
 
@@ -281,7 +280,8 @@ def summary(pkg: Package) -> dict[str, Any]:
     W, H = pkg.doc.size
     return {"name": pkg.name, "size_m": [W, H], "max_height_m": round(float(pkg.built.height_m.max()), 3),
             "water_height_m": None if pkg.water_height is None else round(pkg.water_height, 3),
-            "islands": len(pkg.built.volumes.islands), "bridges": len(pkg.built.volumes.bridges),
+            "rivers": len(pkg.built.grid.water.rivers), "waterfalls": len(pkg.built.grid.water.falls),
+            "lakes": len(pkg.built.grid.water.lakes), "islands": len(pkg.built.volumes.islands), "bridges": len(pkg.built.volumes.bridges),
             "tunnels": len(pkg.built.volumes.tunnels),
             "zones": [z.model_dump() for z in pkg.doc.zones],
             "objects": len(pkg.doc.objects), "scatter": len(pkg.built.instances),
