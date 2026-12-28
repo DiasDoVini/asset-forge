@@ -14,6 +14,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .outline import Body, Outline
+
 FORMAT = "asset-forge-map/1"
 
 Point = tuple[float, float]
@@ -73,6 +75,7 @@ class Terrain(_M):
                                                                        "(value: maps made before it existed)")
     symmetry: Literal["none", "point", "mirror_x"] = Field("none", description="makes the generated hills the same for "
                                                            "both teams: turned half around, or mirrored left/right")
+    symmetry_center: Point | None = Field(None, description="meters; empty = the middle of the map")
     erosion: int = Field(0, ge=0, le=60, description="thermal erosion passes (softens slopes)")
     ops: list[TerrainOp] = Field(default_factory=list, max_length=5000)
 
@@ -375,6 +378,8 @@ class MapDoc(_M):
     name: str = "map"
     size: tuple[float, float] = (128.0, 128.0)
     seed: int = 1
+    outline: Outline | None = Field(None, description="shape seen from above; empty = the whole rectangle of `size`")
+    body: Body | None = Field(None, description="what is under the ground and around the map; empty = nothing")
     theme: str = Field("", description="what the place is (used in AI prompts with the project style)")
     theme_preset: str | None = None
     template: str | None = None

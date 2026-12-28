@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
+from . import outline
 from .doc import MapDoc, MapPath, Point, Region
 
 
@@ -102,6 +103,17 @@ class Grid:
         xs = np.arange(self.cols, dtype=np.float32) * self.dx
         ys = np.arange(self.rows, dtype=np.float32) * self.dy
         return np.meshgrid(xs, ys)
+
+    @cached_property
+    def edge(self) -> np.ndarray:
+        """Meters from every sample to the outline of the map, positive inside (the rectangle, when it has none)."""
+        return outline.distance(self.doc, self.rows, self.cols)
+
+    @cached_property
+    def outside(self) -> np.ndarray | None:
+        """Samples outside the outline. None when the map is the whole rectangle."""
+        o = self.doc.outline
+        return None if o is None or o.shape == "rectangle" else self.edge < 0
 
     def to_px(self, pts: list[Point]) -> list[tuple[float, float]]:
         return [(x / self.dx, y / self.dy) for x, y in pts]

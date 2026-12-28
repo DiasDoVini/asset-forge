@@ -11,7 +11,7 @@ import numpy as np
 
 from forge_core.i18n import tr
 
-from . import nav
+from . import nav, outline
 from .build import Built
 from .geometry import Grid, path_points, point_in_polygon
 from .kinds import kind
@@ -72,6 +72,13 @@ def generic(b: Built, rep: Report) -> None:
     out = [o.name or o.id for o in doc.objects if not (0 <= o.x <= W and 0 <= o.y <= H)]
     rep.add("bounds", not out, tr("every object is inside the map") if not out
             else tr("objects outside the map: {names}", names=", ".join(out[:8])))
+    if doc.outline is not None or doc.body is not None:
+        lost = outline.left_out(doc)
+        names = [n for v in lost.values() for n in v]
+        rep.add("outline", not names, tr("everything stands inside the shape of the map") if not names
+                else tr("outside the shape of the map: {names}", names=", ".join(names[:8])))
+        rep.add("outline.area", outline.area(doc) > 0, tr("the shape has ground to stand on"))
+        rep.stats.update({k: v for k, v in outline.stats(doc).items() if v is not None})
     wet = [o.name or o.id for o in doc.objects if not o.on and kind(o.kind).category not in ("objective",)
            and b.grid.sample(b.water, o.x, o.y) > 0.5]
     rep.add("water", not wet, tr("no structure stands in water") if not wet
@@ -101,7 +108,8 @@ def generic(b: Built, rep: Report) -> None:
             else tr("objects block a path: {names}", names=", ".join(blocked[:8])), "warning")
     pads = [o for o in doc.objects if o.kind == "jump_pad"]
     if pads:
-        lost = [o.name or o.id for o in pads if o.target is None or not (0 <= o.target[0] <= W and 0 <= o.target[1] <= H)]
+        lost = [o.name or o.id for o in pads if o.target is None or not (0 <= o.target[0] <= W and 0 <= o.target[1] <= H)
+                or not (outline.contains(doc, *o.target) or b.volumes.island_at(*o.target))]
         rep.add("jump_pads", not lost, tr("every jump pad has a target on the map") if not lost
                 else tr("jump pads without a target on the map: {names}", names=", ".join(lost[:8])), "warning")
     walls = raised_walls(doc)
@@ -134,7 +142,7 @@ def navigation(b: Built, rep: Report) -> None:
     """nav.lanes: both ends of every lane lie in the same walkable component (see nav.py)."""
     mask = nav.walkable(b)
     labels, n = nav.components(mask)
-    rep.stats.update({"walkable_ratio": round(float(mask.mean()), 4), "nav_components": n})
+    rep.stats.update({"walkable_ratio": nav.walkable_ratio(b, mask), "nav_components": n})
     lanes = [p for p in b.doc.paths if p.kind == "lane" and len(p.points) >= 2]
     if not lanes:
         return
@@ -252,7 +260,8 @@ def moba(b: Built, rep: Report) -> None:
             tr("{n} artifacts", n=sum(1 for o in doc.objects if o.kind == "artifact")), "warning")
     # every team-A object has a team-B twin at the mirrored spot
     flip_y = doc.meta.get("symmetry", "point") == "point"
-    W, H = doc.size
+    c = doc.terrain.symmetry_center
+    W, H = (c[0] * 2, c[1] * 2) if c else doc.size
     if len(teams) == 2:
         err = []
         for o in doc.objects:

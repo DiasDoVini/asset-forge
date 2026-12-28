@@ -33,6 +33,10 @@ def _generator(doc: MapDoc, g: Grid) -> np.ndarray:
         r = noise(g.shape, period * 1.5, seed + 7, ridged=True)
         return t.base + (0.35 * n + 0.65 * r - 0.3) * t.relief * 1.4
     if t.generator == "island":
+        if g.outside is not None:              # the coast follows the outline of the map
+            d = 1 - np.clip(g.edge / max(float(g.edge.max()), 1e-6), 0, 1) * 0.75
+            d = d + (noise(g.shape, period * 2, seed + 3) - 0.5) * 0.12
+            return (t.base + (n - 0.3) * t.relief) * (1 - smoothstep(0.82, 0.99, d))
         d = np.sqrt(((u - 0.5) * 2) ** 2 + ((v - 0.5) * 2) ** 2)
         warp = (noise(g.shape, period * 2, seed + 3) - 0.5) * 0.35
         mask = 1 - smoothstep(0.55, 0.95, d + warp)
@@ -48,11 +52,18 @@ def _generator(doc: MapDoc, g: Grid) -> np.ndarray:
     return np.full(g.shape, t.base, np.float32)
 
 
-def _symmetric(hm: np.ndarray, how: str) -> np.ndarray:
-    """The same hills on both sides: the average with the mirrored map, with the relief it had."""
+def _symmetric(hm: np.ndarray, how: str, center: tuple[float, float] | None = None) -> np.ndarray:
+    """The same hills on both sides: the average with the mirrored map, with the relief it had. `center`: (row, column)
+    of the middle, in samples (default: of the map)."""
     if how == "none":
         return hm
-    out = (hm + (hm[::-1, ::-1] if how == "point" else hm[:, ::-1])) / 2
+    if center is None:
+        other = hm[::-1, ::-1] if how == "point" else hm[:, ::-1]
+    else:
+        r, c = np.arange(hm.shape[0], dtype=np.float64), 2 * center[1] - np.arange(hm.shape[1])
+        rr, cc = np.meshgrid(2 * center[0] - r if how == "point" else r, c, indexing="ij")
+        other = ndimage.map_coordinates(hm, [rr, cc], order=1, mode="reflect")
+    out = (hm + other) / 2
     mean = float(out.mean())
     return (out - mean) * (float(hm.std()) / max(float(out.std()), 1e-6)) + mean
 
@@ -88,7 +99,8 @@ def evaluate(doc: MapDoc, grid: Grid | None = None) -> tuple[np.ndarray, Grid]:
     """Returns (heights 0..1 as float32 rows×cols, grid)."""
     g = grid or Grid(doc)
     t = doc.terrain
-    hm = _symmetric(_generator(doc, g), t.symmetry).astype(np.float32)
+    mid = t.symmetry_center
+    hm = _symmetric(_generator(doc, g), t.symmetry, (mid[1] / g.dy, mid[0] / g.dx) if mid else None).astype(np.float32)
     if t.erosion:
         hm = _erode(hm, t.erosion, talus=2.0 / max(t.height_scale, 1e-3) * g.cell * 0.6)
     for r in doc.regions:
@@ -197,4 +209,6 @@ def water_mask(doc: MapDoc, hm: np.ndarray, g: Grid) -> np.ndarray:
                     dry = np.where(w.edge[q.id] < 1, 1, dry)
             cover = cover * dry
     m = np.maximum(m, cover)
+    if g.outside is not None:
+        m = np.where(g.outside, 0, m)
     return m
