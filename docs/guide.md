@@ -523,6 +523,10 @@ head and the body apart, so the face gets the detail of a whole model, and joins
 - **Items** are only what is held, floats, hangs or sits on top (`hand_r`, `head_top`, `back`, `floating`...). Clothes that hug the
   body come out better as part of it. Each one is generated, skipped, or taken from an existing asset (`asset`).
 - **`cape`** is not generated: it is cut to the body and dropped on it with a cloth simulation.
+- **Long hair**: set `body.hair_up`, so the hair of the body reference does not melt into the shoulders. The reference instructions
+  do not name hair, beard or gloves on purpose: the image editor adds what it reads. Use `notes` when one gets lost.
+- **Memory**: both ComfyUI instances together can take the whole memory of a 64 GB PC. If TRELLIS.2 goes down during a build,
+  close what is not needed and run the same build again.
 - **Rig**: Unreal mannequin bone names and fingers, `weapon_r`/`weapon_l` in the hands, chains of bones for cape, skirt and long
   hair, whose motion is baked into the clips. Files: `SK_<Name>.glb` and `SK_<Name>_LOD1.glb`... in meters.
 - **Blender** 4.2 or newer (optional, found by itself or through `FORGE_BLENDER`) does the cloth simulation, the skin weights and the
