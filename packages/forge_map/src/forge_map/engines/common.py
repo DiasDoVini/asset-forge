@@ -18,6 +18,7 @@ from PIL import Image
 
 from .. import body, outline
 from ..build import Built
+from ..earth_cut import CUT
 from ..geometry import resample
 from ..kinds import kind
 from ..materials import hex_rgb, rgb_hex
@@ -136,11 +137,13 @@ def weights_at(b: Built, rows: int, cols: int) -> np.ndarray:
 def write_textures(pkg: Package, normal: str = "opengl", size: int = 2048) -> dict[str, dict[str, Any]]:
     """textures/<material>_albedo.png and _normal.png for each material, up to `size` px (AI/picked textures keep
     their resolution up to it, procedural ones are made at 1024; a 2d.material normal map next to the texture is
-    reused). Returns {material: {albedo, normal, ...}}."""
+    reused), and of the cut through the ground (`earth_cut.CUT`) when the walls of the map show it.
+    Returns {material: {albedo, normal, ...}}."""
     from ..surface import material_maps
 
     out = {}
-    for m in pkg.doc.materials:
+    cut_walls = any(p.material == CUT for v in pkg.built.volume_meshes() for p in v.parts)
+    for m in [*pkg.doc.materials, *([pkg.doc.material(CUT)] if cut_walls else [])]:
         mm = material_maps(m, pkg.built.resolver.file, max_side=size, seed=pkg.doc.seed, directx=normal == "directx")
         a = f"textures/{safe_name(m.id)}_albedo.png"
         pkg.add_image(a, mm.albedo)

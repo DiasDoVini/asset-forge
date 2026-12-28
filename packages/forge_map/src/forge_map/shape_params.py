@@ -44,7 +44,7 @@ class ShapeParams(BaseModel):
         "floating (underside of a floating island), none; empty = none (or as it is)"))
     thickness: float | None = Field(None, gt=0, le=16384, description="body: meters; empty = by size")
     side_material: str = Field("", description="body: material of the walls: a material id of the map or a preset (strata, rock, "
-                                               "bricks, dirt...); empty = the map's rock")
+                                               "bricks, dirt...); empty = a cut of the ground, with its layers")
     around: Literal["", "void", "water"] = Field("", description="water = the sea goes on past the edge of the map")
     spill: bool = Field(True, description="body: rivers fall off the edge as waterfalls")
 

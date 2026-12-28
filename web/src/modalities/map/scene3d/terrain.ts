@@ -7,7 +7,11 @@ import * as THREE from 'three'
 
 export type Heights = { rows: number; cols: number; w: number; h: number; data: Float32Array; water: number | null; edge?: Float32Array | null }
 export type SurfaceMaterial = { id: string; name: string; tiling: number; roughness: number; splat: [number, number]; albedo_url: string; normal_url: string }
-export type Surface = { splat: string[]; splat_width: number; splat_height: number; materials: SurfaceMaterial[] }
+/** `walls`: materials that only the sides of the map use, without a splat channel. */
+export type Surface = {
+  splat: string[]; splat_width: number; splat_height: number; materials: SurfaceMaterial[]
+  walls?: Pick<SurfaceMaterial, 'id' | 'roughness' | 'albedo_url' | 'normal_url'>[]
+}
 
 export const MAX_LAYERS = 12
 const MESH_MAX_SIDE = 513

@@ -66,8 +66,8 @@ class Body(BaseModel):
     kind: BodyKind = "block"
     thickness: float | None = Field(None, gt=0, le=16384, description="meters from the mean height of the edge down (plate: "
                                                                       "under the ground everywhere); empty = by size")
-    material: str | None = Field(None, description="material id of the walls; empty = the map's rock")
-    bottom_material: str | None = Field(None, description="material id of the bottom; empty = like the walls")
+    material: str | None = Field(None, description="material id of the walls; empty = a cut of the ground: topsoil, earth, rock")
+    bottom_material: str | None = Field(None, description="material id of the bottom; empty = like the walls (rock under a cut of the ground)")
     around: Literal["void", "water"] = Field("void", description="water: the sea goes on past the edge")
     spill: bool = Field(True, description="rivers fall off the edge as a waterfall")
 

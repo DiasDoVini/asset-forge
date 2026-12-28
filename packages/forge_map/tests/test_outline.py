@@ -62,17 +62,19 @@ def test_ground_and_body_close_a_solid(name, kind):
     if kind == "floating":
         assert 0.2 * share * 2e5 < volume < share * 2e5
     else:
-        assert volume == pytest.approx(share * 1e4 * 20, rel=0.01)
+        assert 0.97 * share * 2e5 < volume < 1.001 * share * 2e5            # the walls are dented in a little
+    sides = sum(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]).sum(0) for v, f in ((v.astype(np.float64), f) for v, f in parts))
+    assert np.abs(sides / 2).max() < 0.5                                    # m2: a closed surface adds up to nothing
 
 
 def test_cube_and_cylinder_walls():
     cube = build(flat(None, (40, 40), thickness=40), with_scatter=False).volume_meshes()[-1]
     wall = cube.parts[0]
     assert np.ptp(wall.vertices[:, 1]) == pytest.approx(40)
-    assert set(map(tuple, np.abs(np.round(wall.normals, 3)).tolist())) == {(1, 0, 0), (0, 0, 1)}      # sharp corners
+    assert np.abs(wall.normals[:, [0, 2]]).max(1).min() > 0.8                                        # sharp corners
     round_ = build(flat(Outline(shape="circle"), (40, 40), thickness=40), with_scatter=False).volume_meshes()[-1].parts[0]
     away = round_.vertices[:, [0, 2]] - 20
-    assert ((away / np.linalg.norm(away, axis=1, keepdims=True)) * round_.normals[:, [0, 2]]).sum(1).min() > 0.95
+    assert ((away / np.linalg.norm(away, axis=1, keepdims=True)) * round_.normals[:, [0, 2]]).sum(1).min() > 0.8
 
 
 def test_old_documents_stay_the_same():
@@ -324,8 +326,16 @@ def test_unity_package_ends_at_the_outline(tmp_path):
     assert (a[:, 1] > -1e-6).all()                       # faces up, in Unity's mirrored frame (clockwise)
     whole = np.abs(a[:, 1]).sum() / 2 + (holes == 0).sum() * (300 / (n - 1)) ** 2
     assert whole == pytest.approx(np.pi * 150 ** 2, rel=0.002)
-    walls = np.array(next(v for v in vols if v["kind"] == "body")["positions"]).reshape(-1, 3)
-    assert np.allclose(np.hypot(walls[:, 0] - 150, walls[:, 2] - 150), 150, atol=0.2)
+    side = next(v for v in vols if v["kind"] == "body")
+    walls, uv = np.array(side["positions"]).reshape(-1, 3), np.array(side["uvs"]).reshape(-1, 2)
+    r = np.hypot(walls[:, 0] - 150, walls[:, 2] - 150)
+    assert 147 < r.min() < r.max() < 150.2
+    top = walls[:, 1] > walls[:, 1].max() - 1
+    assert np.allclose(r[top], 150, atol=0.2)
+    # Unity's textures start at the bottom: the topsoil is at v = 1. It is a texture of the walls, not a terrain layer
+    assert side["material"] == "_earth_cut" and uv[top, 1].min() > 0.9 and uv[:, 1].min() >= 0
+    assert (tmp_path / f"{info['name']}_unity" / "textures/earth_cut_albedo.png").exists()
+    assert "_earth_cut" not in [la["id"] for la in info["layers"]]
 
 
 @pytest.mark.parametrize("engine", ["godot", "unreal", "tiled"])

@@ -179,10 +179,11 @@ export function ShapeDialog({ project, onClose, onPick }: { project: string; onC
         </DialogHeader>
         <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
           <TabsList>
-            <TabsTrigger value="draw">{tr('Draw')}</TabsTrigger>
-            <TabsTrigger value="file">{tr('Picture or SVG')}</TabsTrigger>
-            <TabsTrigger value="asset">{tr('Project asset')}</TabsTrigger>
-            <TabsTrigger value="ready">{tr('Countries')}</TabsTrigger>
+            {/* the highlight changes at once with what is shown, without the fade of the other tabs */}
+            <TabsTrigger className="transition-none" value="draw">{tr('Draw')}</TabsTrigger>
+            <TabsTrigger className="transition-none" value="file">{tr('Picture or SVG')}</TabsTrigger>
+            <TabsTrigger className="transition-none" value="asset">{tr('Project asset')}</TabsTrigger>
+            <TabsTrigger className="transition-none" value="ready">{tr('Countries')}</TabsTrigger>
           </TabsList>
           <TabsContent value="draw"><DrawPad rings={rings} onChange={setRings} /></TabsContent>
           <TabsContent value="file" className="grid gap-3 sm:grid-cols-[1fr_16rem]">

@@ -646,7 +646,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   const volumeGroup = useRef<THREE.Group>(null)
 
   // surface: splat weights + material texture urls
-  const sKey = useDebounced(JSON.stringify([doc.size, doc.seed, doc.terrain, doc.materials, doc.paint, doc.paths, doc.regions, doc.tiles, doc.tunnels]), 350)
+  const sKey = useDebounced(JSON.stringify([doc.size, doc.seed, doc.terrain, doc.materials, doc.paint, doc.paths, doc.regions, doc.tiles, doc.tunnels, doc.body]), 350)
   const [surface, setSurface] = useState<Surface | null>(null)
   const [splat, setSplat] = useState<SplatData | null>(null)
   useEffect(() => {
