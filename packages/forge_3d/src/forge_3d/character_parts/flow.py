@@ -347,6 +347,9 @@ class CharacterParts(Pipeline):
         if todo["outdated"] and s.asset:
             s.history = (s.history + [s.asset])[-10:]
         ctx.progress(span[0], name)
+        if s.status == "failed":                    # trying again: the old error is no longer news
+            s.status, s.error = "pending", None
+            save(ctx.project, b)
         inputs = {n: b.steps[n].asset for n in todo["needs"]}
         try:
             s.asset = self._produce(ctx, b, p, name, (p.seed or 0) + s.seed_offset, span)
