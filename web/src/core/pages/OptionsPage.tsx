@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Bone, Bot, Brain, Copy, Cpu, ExternalLink, FileText, Keyboard, Loader2, Play, Power, RefreshCw, RotateCcw, Server, Square, Trash2, Zap,
+  Bone, Bot, Brain, Cloud, Copy, Cpu, ExternalLink, FileText, Keyboard, Loader2, Play, Power, RefreshCw, RotateCcw, Server, Square, Trash2, Zap,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, ApiError, type ComfyInstance, type SystemInfo } from '../api'
@@ -14,6 +14,7 @@ import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { ModelsTab } from './ModelsTab'
 import { AITab } from './AITab'
+import { CloudTab } from './CloudTab'
 import { AnimLibraryTab } from './AnimLibraryTab'
 import { useConfirm } from '../components/ConfirmDialog'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -26,6 +27,7 @@ const TABS = [
   { id: 'comfy', title: tr('ComfyUI'), icon: <Cpu className="size-4" /> },
   { id: 'ai', title: tr('AI assistant'), icon: <Bot className="size-4" /> },
   { id: 'models', title: tr('Models & LLMs'), icon: <Brain className="size-4" /> },
+  { id: 'cloud', title: tr('Cloud 3D'), icon: <Cloud className="size-4" /> },
   { id: 'anim', title: tr('3D animations'), icon: <Bone className="size-4" /> },
   { id: 'server', title: tr('Server'), icon: <Server className="size-4" /> },
   { id: 'editor', title: tr('Editor'), icon: <Keyboard className="size-4" /> },
@@ -57,6 +59,7 @@ export default function OptionsPage() {
       {tab === 'comfy' && <ComfyTab />}
       {tab === 'ai' && <AITab />}
       {tab === 'models' && <ModelsTab />}
+      {tab === 'cloud' && <CloudTab />}
       {tab === 'anim' && <AnimLibraryTab />}
       {tab === 'server' && <ServerTab />}
       {tab === 'editor' && <EditorTab />}

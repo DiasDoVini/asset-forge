@@ -567,6 +567,9 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
     from .ai_server import build_router as ai_router
 
     app.include_router(ai_router(projects, jobs))
+    from .cloud3d_server import build_router as cloud3d_router
+
+    app.include_router(cloud3d_router())
     from .workflows_server import build_router as workflows_router
 
     app.include_router(workflows_router())

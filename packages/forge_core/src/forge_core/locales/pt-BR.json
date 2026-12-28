@@ -474,5 +474,20 @@
  "Map models": "Modelos para mapas",
  "Free 3D model packs (CC0: any use, also commercial, no credit required) to start maps with. The starter kit needs no download.": "Pacotes de modelos 3D livres (CC0: qualquer uso, inclusive comercial, sem crédito obrigatório) para começar mapas. O kit inicial não precisa de download.",
  "map editor, starting models": "editor de mapas, modelos iniciais",
- "{n} models installed in the project {project}": "{n} modelos instalados no projeto {project}"
+ "{n} models installed in the project {project}": "{n} modelos instalados no projeto {project}",
+ "no connection to {service}: {error}": "sem conexão com {service}: {error}",
+ "could not download the result from {service} ({error})": "não foi possível baixar o resultado de {service} ({error})",
+ "no {service} API key: paste yours in Options › Cloud 3D": "falta a chave de API de {service}: cole a sua em Opções › 3D na nuvem",
+ "not enough {service} credits: {detail}": "créditos insuficientes em {service}: {detail}",
+ "the file {service} returned is too large": "o arquivo devolvido por {service} é grande demais",
+ "the files of this task have expired": "os arquivos desta tarefa expiraram",
+ "the model is over {limit} MB, the most {service} takes: simplify it first": "o modelo passa de {limit} MB, o máximo que {service} aceita: simplifique antes",
+ "this does not look like an API key": "isto não parece uma chave de API",
+ "your {service} plan does not include the API: {detail}": "seu plano de {service} não inclui a API: {detail}",
+ "{service} did not answer in time. The request may have been accepted and charged: look at your tasks on their site before trying again.": "{service} não respondeu a tempo. O pedido pode ter sido aceito e cobrado: veja suas tarefas no site deles antes de tentar de novo.",
+ "{service} is limiting requests or has too many tasks running: {detail}": "{service} está limitando pedidos ou já tem tarefas demais rodando: {detail}",
+ "{service} is taking too long. The task {task} may still finish: fetch it later by its id.": "{service} está demorando demais. A tarefa {task} ainda pode terminar: busque-a depois pelo id.",
+ "{service} rejected the API key": "{service} recusou a chave de API",
+ "{service} returned an invalid download link": "{service} devolveu um link de download inválido",
+ "{service} task {status}: {detail}": "tarefa de {service} {status}: {detail}"
 }

@@ -13,6 +13,7 @@ import { MeshThumb } from "./MeshThumb"
 import { MeshViewer } from "./MeshViewer"
 import { PaintEditor } from "./paint/PaintEditor"
 import { RefineEditor } from "./refine/RefineEditor"
+import { CloudField } from "./CloudField"
 import { GeneratorField } from "./GeneratorField"
 import { SideViewsField } from "./SideViewsField"
 import { isMeshFile } from "./mesh"
@@ -32,6 +33,7 @@ registerModality({
   thumbnail: MeshThumb,
   fields: {
     generator: { render: (ctx) => <GeneratorField {...ctx} />, placement: "input", hides: ["trellis", "hunyuan"] },
+    provider: { render: (ctx) => <CloudField {...ctx} />, placement: "input", hides: ["meshy", "tripo", "meshy_actions", "tripo_clips", "image"] },
     side_views: { render: (ctx) => <SideViewsField {...ctx} />, placement: "input" },
   },
   panels: [

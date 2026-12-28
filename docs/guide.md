@@ -729,6 +729,30 @@ window (Edge `--app`). Logs in `.logs/forge-up*.log`.
 
 The `3d.*` pipelines (generation with Hunyuan3D 2.1 or TRELLIS.2, editing, lowpoly, repair, UV and textures, rig and animation, 3D printing and part splitting) are documented in [`packages/forge_3d/README.md`](../packages/forge_3d/README.md). The dedicated ComfyUIs are installed by `comfy/` (see [`comfy/README.md`](../comfy/README.md)).
 
+### Meshy and Tripo (your own account)
+
+3D generation runs on your computer. If you have an account at [Meshy](https://www.meshy.ai) or
+[Tripo](https://www.tripo3d.ai), paste its API key in **Options › Cloud 3D** and these pipelines become usable too:
+
+| Pipeline | What it does |
+|---|---|
+| `3d.cloud_text_to_3d` | text → textured 3D model |
+| `3d.cloud_image_to_3d` | one to four images → textured 3D model |
+| `3d.cloud_texture` | new texture for a model, from a text or an image |
+| `3d.cloud_remesh` | cleaner topology with fewer triangles |
+| `3d.cloud_rig` | skeleton and ready-made animations, saved as an editable animation asset |
+
+- **They cost credits of your account.** The form shows the estimated price and your balance. Meshy's API needs a paid
+  plan; Tripo is pay as you go. Check each service's terms: models made on free accounts have limits on commercial use.
+- **What leaves the computer:** the prompt, the images or the model of that job, and nothing else. Images are re-encoded
+  without metadata. Projects marked 18+ are never sent.
+- **The key** is stored in `settings.json`, next to the projects folder, or read from `MESHY_API_KEY` / `TRIPO_API_KEY`.
+- **Nothing is paid twice.** A request that times out is not repeated. The job log has the task id: run the pipeline
+  again with it in `resume_task` to download a finished result for free (Meshy keeps files for 3 days, Tripo for 7).
+- **Cancelling** returns the credits only while Meshy has not started the task. Tripo has no way to cancel.
+
+Code: clients in `forge_core/cloud3d.py`, pipelines in `forge_3d/cloud_pipelines.py`.
+
 ## Extending
 
 A modality is a Python package that exposes `Modality` in the `forge.modalities` entry point

@@ -19,7 +19,7 @@ const BLOCK: Partial<Record<Method, "trellis" | "hunyuan">> = { trellis2: "trell
 type Ctx = FieldCtx & { project: string; values?: Record<string, unknown>; setField?: (name: string, v: unknown) => void; root?: JsonSchema }
 
 /** The option block's own schema ({"$ref": "#/$defs/TrellisOptions"} or allOf[...] in pydantic's output). */
-function blockSchema(root: JsonSchema | undefined, name: string): JsonSchema | undefined {
+export function blockSchema(root: JsonSchema | undefined, name: string): JsonSchema | undefined {
   const prop = root?.properties?.[name] as (JsonSchema & { allOf?: JsonSchema[] }) | undefined
   const ref = prop?.$ref ?? prop?.allOf?.[0]?.$ref
   return ref ? root?.$defs?.[ref.split("/").pop()!] : prop

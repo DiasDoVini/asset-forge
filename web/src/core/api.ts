@@ -202,6 +202,11 @@ export type AIInfo = {
   claude: { available: boolean; detail: string; models: string[]; key_saved: boolean; efforts: string[] }
   local: { available: boolean; url: string; models: string[]; default: string | null }
 }
+export type CloudService = {
+  id: string; title: string; key_url: string; key_prefix: string; env: string
+  key_saved: boolean; from_env: boolean; available: boolean; balance: number | null; plan: string | null; error: string | null
+}
+export type MeshyAnimation = { action_id: number; name: string; category?: string; rig_type?: string }
 export type Diagnosis = {
   summary: string; cause: string; steps: string[]; confidence: string; provider: string; model: string; seconds: number
   fix: { kind: 'retry' | 'retry_with_params' | 'install' | 'start_instance' | 'restart_instance' | 'none'; label: string; params?: Record<string, unknown>; item?: string; instance?: string }
@@ -308,6 +313,12 @@ export const api = {
   aiSetRole: (role: 'assistant' | 'chat', body: { provider?: string; model?: string; effort?: string }) => req<AIInfo>('PUT', `/api/ai/${role}`, body),
   aiSetKey: (key: string) => req<AIInfo>('PUT', '/api/ai-claude-key', { key }),
   aiDeleteKey: () => req<AIInfo>('DELETE', '/api/ai-claude-key'),
+  cloud3d: () => req<CloudService[]>('GET', '/api/cloud3d'),
+  cloud3dSetKey: (id: string, key: string) => req<CloudService>('PUT', `/api/cloud3d/${enc(id)}/key`, { key }),
+  cloud3dDeleteKey: (id: string) => req<CloudService>('DELETE', `/api/cloud3d/${enc(id)}/key`),
+  cloud3dEstimate: (pipeline: string, params: Record<string, unknown>) =>
+    req<{ credits: number | null; error: string | null }>('POST', '/api/cloud3d/estimate', { pipeline, params }),
+  meshyAnimations: (search: string) => req<MeshyAnimation[]>('GET', `/api/cloud3d/meshy/animations?search=${enc(search)}`),
   diagnoseJob: (id: string, body?: { provider?: string; model?: string }) => req<Diagnosis>('POST', `/api/jobs/${enc(id)}/diagnose`, body ?? {}),
   chats: (project: string) => req<ChatSummary[]>('GET', `/api/projects/${enc(project)}/chats`),
   chat: (project: string, id: string) => req<Chat>('GET', `/api/projects/${enc(project)}/chats/${enc(id)}`),

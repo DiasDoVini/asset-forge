@@ -15,6 +15,7 @@ const SIDES = [
 export function SideViewsField({ value, set, project, schema }: FieldCtx & { project: string }) {
   // the same field serves 3d.image_to_3d (shape) and 3d.texture_ai (colors)
   const forShape = (schema.description ?? "").includes("multi-view")
+  const cloud = forShape && !(schema.description ?? "").includes("Hunyuan")
   const views = (value as Record<string, string> | undefined) ?? {}
   const update = (side: string, ref: string | undefined) => {
     const next = { ...views }
@@ -40,7 +41,9 @@ export function SideViewsField({ value, set, project, schema }: FieldCtx & { pro
       <p className="text-xs text-muted-foreground">
         {!forShape
           ? tr('Projection method: the given views replace the AI-generated ones. Views saved by Image → 3D multi-view are used automatically.')
-          : count
+          : cloud
+            ? tr('Straight-on views, with the sides at 90°, give the best proportions.')
+            : count
             ? tr('{count} images: uses Hunyuan3D 2.0 multi-view (hidden sides and more faithful proportions). Use straight-on views: the exact front as input and the sides at 90°; a 3/4 front confuses the model.', { count: count + 1 })
             : tr('Input only: uses the generation method chosen above.')}
       </p>

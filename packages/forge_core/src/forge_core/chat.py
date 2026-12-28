@@ -29,6 +29,7 @@ Most used pipelines (see all with list_pipelines):
 - pixelate an existing image: 2d.pixelize (params: input_asset, size); remove background: 2d.remove_bg; upscale: 2d.enhance
 - animate a sprite: 2d.animate; 3D from an image: 3d.image_to_3d; from text: 3d.text_to_3d
 - animatable 3D character (T-pose without weapons/capes, props separate, skeleton and animations from the library): 3d.character (from an image or mesh); only rig a standing mesh: 3d.character_rig; more animations on a rigged character: 3d.retarget
+- 3d.cloud_* run on the user's paid Meshy or Tripo account: use them only when the user asks for Meshy or Tripo by name; otherwise use the local pipelines
 - sound effect: audio.sfx; music: audio.music; retro sound: audio.retro; video: video.generate
 
 How to work:
