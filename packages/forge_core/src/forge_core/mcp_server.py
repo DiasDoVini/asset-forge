@@ -59,7 +59,9 @@ mcp = MCPServer(
         "map.generate (template + theme, optional fill prompt) → map_get to read/edit the document → run_pipeline "
         "map.build with doc (or map.fill with a prompt, map.link to use assets, also from other projects as "
         "'other-project:slug') → map_asset_plan to generate the missing props in the project style → export_asset "
-        "with map.godot, map.unity, map.unreal or map.tiled."
+        "with map.godot, map.unity, map.unreal or map.tiled. "
+        "Before generating a common object, material or sky, look for a free ready-made one with library_search and add it with "
+        "library_add; generate only what is missing. license_report lists the sources, licenses and credits of a project."
     ),
 )
 
@@ -569,6 +571,60 @@ def map_asset_plan(project: str, ref: str, target: str = "auto", kinds: list[str
     if concepts:
         return {"souls": souls, "items": asset_plan.batch(d, souls=souls, kinds=kinds)}
     return {"souls": souls, "jobs": asset_plan.plan(d, souls=souls, target=target, kinds=kinds)}  # type: ignore[arg-type]
+
+
+@mcp.tool()
+def library_search(query: str = "", type: str = "", style: str = "", source: str = "", collection: str = "", limit: int = 12,
+                   offset: int = 0) -> dict[str, Any]:
+    """Searches free, ready-made assets (CC0) that can be added to a project: 3D models, PBR materials, HDRI skies and packs.
+    USE IT BEFORE GENERATING: a good ready asset is faster and more consistent than a generated one; generate only the gaps.
+    query in English, 1-3 words ("barrel", "mossy rock"). type: model, material, hdri or pack. style: lowpoly (KayKit) or
+    realistic (Poly Haven, ambientCG): keep to one style per project. source: polyhaven, ambientcg or kaykit.
+    collection: a set that matches visually. A search without query and collection also returns the collections (each with a
+    style_prompt for what you generate to fill the gaps) and the sources where the user has to download by hand.
+    Add a result with library_add(item=id)."""
+    from .library import service
+
+    r = service.search(query, type, style, source, "", collection, "", max(0, offset), max(1, min(40, limit)))
+    keep = ("id", "type", "title", "author", "style", "group", "count", "polygons", "size_mm", "url")
+    out: dict[str, Any] = {"items": [{**{k: i[k] for k in keep if i[k]}, "license": i["license"]["name"], "tags": i["tags"][:8]}
+                                     for i in r["items"]], "total": r["total"], "more": r["more"], "errors": r["errors"]}
+    if not query and not collection:
+        s = service.sources()
+        out["collections"] = [{k: c[k] for k in ("id", "title", "description", "style", "style_prompt")} for c in s["collections"]]
+        out["download_by_hand"] = [{k: x[k] for k in ("title", "home", "description", "why")} for x in s["import"]]
+    return out
+
+
+@mcp.tool(structured_output=False)
+async def library_add(project: str, item: str, variant: str | None = None, name: str | None = None, folder: str | None = None,
+                      category: str | None = None, include_image: bool = True) -> list[Any]:
+    """Downloads an item found with library_search and saves it as an asset of the project, with source and license recorded.
+    variant: resolution or version ("1k", "2k", "4k", "1K-JPG"...); empty = a balanced one. A pack (type "pack") becomes one asset
+    per piece, in `folder`. A pack the user already downloaded as a .zip goes through run_pipeline library.import_pack
+    (params.file). A material can cover a model with run_pipeline library.apply_material."""
+    from .jobstore import record_direct_run
+
+    p = _projects().resolve(project)
+    params = {"item": item, "variant": variant, "folder": folder or ""}
+    av = await asyncio.to_thread(
+        record_direct_run, "mcp", p.slug, "library.add", params, None, name, ["library"],
+        lambda logs: _run(p, "library.add", params, name=name, tags=["library"], on_log=logs.append, folder=folder, category=category))
+    return _with_preview(p, av, include_image)
+
+
+@mcp.tool()
+def license_report(project: str, credits: bool = False) -> dict[str, Any]:
+    """Where the third-party assets of a project came from, their licenses and what they ask for, plus the AI models used:
+    warnings (non-commercial, no license recorded, needs credit) and one row per asset. credits=true also returns the text of
+    the credits file. Check it before publishing a game."""
+    from .library import register
+
+    p = _projects().resolve(project)
+    r = register.report(p)
+    rows = [{"ref": a["ref"], "name": a["name"], "flags": a["flags"], "ai": [x["model"] for x in a["ai"]],
+             "sources": [{k: s.get(k) for k in ("title", "author", "license_name", "url")} for s in a["sources"]]} for a in r["assets"]]
+    return {"warnings": r["warnings"], "counts": r["counts"], "assets": rows, **({"credits": register.project_credits(p)} if credits else {})}
 
 
 def main() -> None:
