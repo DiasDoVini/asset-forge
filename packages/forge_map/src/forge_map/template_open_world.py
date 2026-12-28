@@ -71,13 +71,20 @@ def open_world(p: TemplateParams, th: Theme) -> MapDoc:
     if with_river:
         # from the foot of the peak to the far side, along the low ground; it gets wider on its way
         source = (mx + (0.5 - mx) * 0.45, my + (0.5 - my) * 0.45)
+        if p.outline is not None:                           # the middle of the map can be a hole
+            gap = np.hypot((xx + 0.5) / m - source[0], (yy + 0.5) / m - source[1])
+            r, c = np.unravel_index(int(np.argmin(np.where(border > border.max() * 0.5, gap, np.inf))), gap.shape)
+            source = (c + 0.5) / m, (r + 0.5) / m
         away = np.hypot((xx + 0.5) / m - mx, (yy + 0.5) / m - my)
         far = (border == 0) & (np.hypot(xx / m - mx, yy / m - my) > 0.62)
         if p.outline is not None:                           # the ground at the edge, on the far side
             rim = np.abs(border) < S / m * 1.5
             far = rim & (away > away[rim].max() * 0.7)
         end = np.unravel_index(int(np.argmin(np.where(far, h, np.inf))), h.shape)
-        way = _route(1 + (h - h.min()) * 0.35 + slope * 0.05 + np.where(border < 0, 500, 0), cell(k.u(source)), (int(end[0]), int(end[1])))
+        shore = 0.0
+        if p.outline is not None:                           # away from the edge until it leaves: around a hole, not along it
+            shore = 25 * np.clip(1 - border / max(1.0, border.max() * 0.7), 0, 1) ** 2
+        way = _route(1 + (h - h.min()) * 0.35 + slope * 0.05 + shore + np.where(border < 0, 500, 0), cell(k.u(source)), (int(end[0]), int(end[1])))
         line = metres(way)
         x, y = line[-1]                                     # out of the map, over the edge it is closest to
         out = min(((0.0, y), (S, y), (x, 0.0), (x, S)), key=lambda q: math.dist(q, (x, y)))
