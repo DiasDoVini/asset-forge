@@ -8,13 +8,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import body, outline
+from . import body
 from . import materials as mat
 from . import volumes as vol
 from . import water as wat
 from .assets import AssetResolver
 from .doc import MapDoc
-from .geometry import Grid, resample
+from .geometry import Grid
 from .scatter import Instance, scatter
 from .terrain import evaluate, water_mask
 
@@ -63,8 +63,7 @@ class Built:
         rows, cols = grid or self.grid.shape
         key = "_body", rows, cols
         if key not in self.__dict__:
-            self.__dict__[key] = body.body_volume(self.doc, resample(self.height_m, rows, cols),
-                                                  outline.distance(self.doc, rows, cols), self.lowest_floor)
+            self.__dict__[key] = body.body_on(self, rows, cols)
         return [*self.__dict__["_meshes"], *([self.__dict__[key]] if self.__dict__[key] else [])]
 
     def water_bodies(self) -> list[wat.Body]:

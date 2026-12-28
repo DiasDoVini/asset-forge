@@ -14,7 +14,10 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { tr } from '@/core/i18n'
 import { MapEditor, useMapCatalog } from './MapEditor'
-import { mapApi, type MapDoc } from './types'
+import { ShapeDialog, ShapePreview } from './ShapeDialog'
+import { areaText, NO_BODY } from './ShapePanel'
+import { area, naturalRatio, outlineFor, sizeFor } from './shape'
+import { mapApi, type BodyKind, type MapDoc, type Outline, type OutlineShape } from './types'
 
 export function NewMapPage() {
   const { project = '' } = useParams()
@@ -31,6 +34,11 @@ function NewMapInner({ project }: { project: Project }) {
   const [template, setTemplate] = useState(search.get('template') ?? 'moba')
   const [theme, setTheme] = useState('verdant_fantasy')
   const [size, setSize] = useState<number | ''>('')
+  const [length, setLength] = useState<number | ''>('')
+  const [shape, setShape] = useState<{ outline: Outline; ratio: number } | null>(null) // null = a square
+  const [drawing, setDrawing] = useState(false)
+  const [body, setBody] = useState<BodyKind>('none')
+  const [thickness, setThickness] = useState<number | ''>('')
   const [seed, setSeed] = useState(1)
   const [lanes, setLanes] = useState<number | null>(null)
   const [options, setOptions] = useState<Record<string, string>>({})
@@ -46,10 +54,19 @@ function NewMapInner({ project }: { project: Project }) {
   const [pending, setPending] = useState<string | null>(null)
 
   const tpl = catalog.data?.templates.find((t) => t.id === template)
+  const longest = size === '' ? tpl?.default_size ?? 160 : size
+  // a length makes `size` the width; without one the longest side is `size` and the shape keeps its proportions
+  const [mapW, mapL] = length !== '' ? [longest, length] : sizeFor(longest, shape?.ratio ?? 1).map((v) => Math.max(16, v))
+  const pickShape = (id: string) => {
+    if (id === 'draw') return setDrawing(true)
+    const o = id ? outlineFor(id as OutlineShape) : null
+    setShape(o && { outline: o, ratio: naturalRatio(o) })
+  }
+  const patchShape = (patch: Partial<Outline>) => setShape((s) => { const o = { ...s!.outline, ...patch }; return { outline: o, ratio: naturalRatio(o) } })
   const build = async () => {
     setBusy(true)
     try {
-      let d = (await mapApi.template(project.slug, { template, theme, size: size === '' ? null : size, seed, lanes: lanes && tpl?.lanes.includes(lanes) ? lanes : null, density, options, kit })).doc
+      let d = (await mapApi.template(project.slug, { template, theme, size: mapW, length: mapL, outline: shape?.outline ?? null, body: body === 'none' ? null : { ...NO_BODY, kind: body, thickness: thickness === '' ? null : thickness }, seed, lanes: lanes && tpl?.lanes.includes(lanes) ? lanes : null, density, options, kit })).doc
       if (prompt.trim()) {
         const r = await mapApi.fillPlan(project.slug, d, prompt)
         d = r.doc
@@ -105,6 +122,40 @@ function NewMapInner({ project }: { project: Project }) {
         <Input className="h-7 w-20 text-xs" type="number" min={16} max={4096} placeholder={String(tpl?.default_size ?? '')} value={size}
           onChange={(e) => setSize(e.target.value === '' ? '' : Math.max(16, parseFloat(e.target.value)))} />
       </Field>
+      <Field label={tr('Length (m)')}>
+        <Input className="h-7 w-20 text-xs" type="number" min={16} max={4096} placeholder={String(mapL)} value={length} title={tr('Top to bottom. Empty = in proportion to the shape')}
+          onChange={(e) => setLength(e.target.value === '' ? '' : Math.max(16, parseFloat(e.target.value)))} />
+      </Field>
+      <Field label={tr('Shape')}>
+        <NativeSelect size="sm" value={shape?.outline.shape ?? ''} onChange={(e) => pickShape(e.target.value)}>
+          <option value="">{tr('Square or rectangle')}</option>
+          {(catalog.data?.shapes ?? []).filter((s) => s.id !== 'rectangle' && (s.id !== 'custom' || shape?.outline.shape === 'custom')).map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+          <option value="draw">{tr('Draw or trace…')}</option>
+        </NativeSelect>
+      </Field>
+      {shape?.outline.shape === 'polygon' && (
+        <Field label={tr('Sides')}><Input className="h-7 w-16 text-xs" type="number" min={3} max={64} value={shape.outline.sides} onChange={(e) => patchShape({ sides: Math.min(64, Math.max(3, parseInt(e.target.value, 10) || 3)) })} /></Field>
+      )}
+      {shape?.outline.shape === 'ring' && (
+        <Field label={tr('Hole (0..1)')}><Input className="h-7 w-16 text-xs" type="number" min={0.05} max={0.95} step={0.05} value={shape.outline.hole} onChange={(e) => patchShape({ hole: Math.min(0.95, Math.max(0.05, parseFloat(e.target.value) || 0.5)) })} /></Field>
+      )}
+      {shape && (
+        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <ShapePreview outline={shape.outline} ratio={mapW / mapL} className="size-8" />
+          <span>{mapW} × {mapL} m<br />{areaText(area(shape.outline, [mapW, mapL]))}</span>
+        </div>
+      )}
+      <Field label={tr('Under the ground')}>
+        <NativeSelect size="sm" value={body} onChange={(e) => setBody(e.target.value as BodyKind)}>
+          {(catalog.data?.bodies ?? []).map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
+        </NativeSelect>
+      </Field>
+      {body !== 'none' && (
+        <Field label={tr('Thickness (m)')}>
+          <Input className="h-7 w-20 text-xs" type="number" min={0.5} value={thickness} placeholder={tr('automatic')} title={tr('As thick as it is wide: a square map becomes a cube, a circle a cylinder')}
+            onChange={(e) => setThickness(e.target.value === '' ? '' : Math.max(0.1, parseFloat(e.target.value)))} />
+        </Field>
+      )}
       {tpl && tpl.lanes.length > 0 && (
         <Field label={tr('Lanes')}>
           <NativeSelect size="sm" value={lanes && tpl.lanes.includes(lanes) ? lanes : tpl.lanes[0]} onChange={(e) => setLanes(parseInt(e.target.value, 10))}>
@@ -149,6 +200,7 @@ function NewMapInner({ project }: { project: Project }) {
   return (
     <div className="flex h-[calc(100dvh-3rem)] min-h-0 flex-col">
       {form}
+      {drawing && <ShapeDialog project={project.slug} onClose={() => setDrawing(false)} onPick={(d) => { setShape(d); setLength('') }} />}
       {tpl && !doc && <p className="px-4 py-3 text-sm text-muted-foreground">{tpl.description}</p>}
       {doc ? (
         <div className="min-h-0 flex-1">

@@ -19,6 +19,7 @@ import { KitBatch } from './KitBatch'
 import { newId, objectTarget } from './geometry'
 import { LakeFields, RiverFields } from './RiverPanel'
 import { isRiver } from './rivers'
+import { ShapeSection } from './ShapePanel'
 import { cellCounts, newTileLayer, nextTerrainId, removeTerrain, renameTerrain, resizeLayer } from './tiles'
 import {
   mapApi, PATH_KINDS, REGION_KINDS, type AssetJob, type Evaluation, type Kind, type MapCatalog, type MapDoc, type MapReport,
@@ -99,7 +100,7 @@ export function MaterialSelect({ doc, value, onChange, empty = tr('(none)') }: {
 
 // ---------------------------------------------------------------- inspector
 
-export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, commit, onDelete, mapRef, onTextures }: {
+export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, commit, onDelete, report, onEditShape, mapRef, onTextures }: {
   project: Project
   doc: MapDoc
   kinds: Map<string, Kind>
@@ -108,6 +109,8 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
   refs: Refs
   commit: Commit
   onDelete: () => void
+  report?: MapReport
+  onEditShape?: () => void
   mapRef?: string | null
   onTextures?: (variations: number) => void
 }) {
@@ -275,7 +278,7 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
       </Section>
     )
   }
-  return <MapSettings project={project} mapRef={mapRef} doc={doc} catalog={catalog} commit={commit} onTextures={onTextures} />
+  return <MapSettings project={project} mapRef={mapRef} doc={doc} catalog={catalog} commit={commit} report={report} onEditShape={onEditShape} onTextures={onTextures} />
 }
 
 /** A light mix of trees, bushes and rocks for the top of an island. */
@@ -298,7 +301,7 @@ export function Check({ label, value, onChange }: { label: string; value: boolea
   )
 }
 
-function MapSettings({ project, mapRef, doc, catalog, commit, onTextures }: { project: Project; mapRef?: string | null; doc: MapDoc; catalog?: MapCatalog; commit: Commit; onTextures?: (variations: number) => void }) {
+function MapSettings({ project, mapRef, doc, catalog, commit, report, onEditShape, onTextures }: { project: Project; report?: MapReport; onEditShape?: () => void; mapRef?: string | null; doc: MapDoc; catalog?: MapCatalog; commit: Commit; onTextures?: (variations: number) => void }) {
   const [variations, setVariations] = useState(2)
   const t = doc.terrain
   const upT = (patch: Partial<typeof t>) => commit({ ...doc, terrain: { ...t, ...patch } })
@@ -310,9 +313,9 @@ function MapSettings({ project, mapRef, doc, catalog, commit, onTextures }: { pr
       <Section title={tr('Map')}>
         <Row label={tr('Name')}><Text value={doc.name} onChange={(v) => commit({ ...doc, name: v.replace(/[^\w-]/g, '_') || 'map' })} /></Row>
         <Row label={tr('Theme')} hint={tr('Describes the place; used in AI prompts with the project style')}><Text value={doc.theme} onChange={(v) => commit({ ...doc, theme: v })} /></Row>
-        <Row label={tr('Size (m)')}><span className="font-mono text-xs">{doc.size[0]} × {doc.size[1]}</span></Row>
         <Row label={tr('Seed')}><Num value={doc.seed} step={1} onChange={(v) => commit({ ...doc, seed: Math.round(v ?? 1) })} /></Row>
       </Section>
+      <Section title={tr('Shape')}><ShapeSection project={project.slug} doc={doc} catalog={catalog} report={report} commit={commit} onEdit={onEditShape} /></Section>
       <Section title={tr('Terrain')} actions={t.ops.length > 0 ? (
         <Button size="xs" variant="ghost" onClick={() => upT({ ops: [] })} title={tr('Remove every sculpt stroke')}>{tr('Clear sculpt ({count})', { count: t.ops.length })}</Button>
       ) : undefined}>

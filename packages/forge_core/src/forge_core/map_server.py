@@ -352,6 +352,7 @@ def build_router(projects) -> APIRouter:
         doc_mod = _map()
         import numpy as np
         from forge_map.build import build
+        from forge_map.mesh import mesh_grid
 
         project_or_404(slug)
         d = _parse(doc_mod, body.doc)
@@ -367,7 +368,7 @@ def build_router(projects) -> APIRouter:
                 "volumes": [{"id": m.id, "kind": m.kind, "layer": m.layer, "parts": [
                     {"material": p.material, "role": p.role, "color": p.color, "position": b64(p.vertices, "<f4"),
                      "normal": b64(p.normals, "<f4"), "uv": b64(p.uv, "<f4"), "index": b64(p.faces, "<u4")}
-                    for p in m.parts]} for m in b_.volume_meshes()],
+                    for p in m.parts]} for m in b_.volume_meshes(mesh_grid(b_, 513))],     # the grid of the 3D view
                 "islands": [{"id": i, "x0": s.x0, "y0": s.y0, "cell": s.cell, "rows": s.top.shape[0],
                              "cols": s.top.shape[1], "altitude": round(s.altitude, 3), "top": b64(s.top, "<f4"),
                              "edge": b64(s.edge, "<f4"), "bottom": round(float(s.bottom.min()), 3)}

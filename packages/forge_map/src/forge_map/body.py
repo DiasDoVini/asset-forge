@@ -281,16 +281,21 @@ def engine_meshes(b, rows: int, cols: int) -> list[Volume]:
         n = np.stack([-sampled(gx, doc.size, v[:, 0], v[:, 2]), np.ones(len(v)), -sampled(gy, doc.size, v[:, 0], v[:, 2])], 1)
         n /= np.linalg.norm(n, axis=1, keepdims=True)
         out.append(Volume("_edge", "Edge of the ground", "edge", "terrain", [Part(GROUND, "top", v, n.astype(np.float32), uv, f)]))
-    whole = body_volume(doc, hm, distance(doc, rows, cols), b.lowest_floor)
-    if whole is not None and max(rows, cols) > 257 and body_of(doc).kind != "block":
-        # the underside does not need the detail of the walls, which meet it at the edge all the same
-        from .mesh import mesh_grid
-
-        k = mesh_grid(b)
-        rough = body_volume(doc, resample(b.height_m, *k), distance(doc, *k), b.lowest_floor)
-        if rough is not None:
-            whole = replace(whole, parts=[*whole.parts[:-1], rough.parts[-1]])
+    whole = body_on(b, rows, cols)
     return [*out, *([whole] if whole else [])]
+
+
+def body_on(b, rows: int, cols: int) -> Volume | None:
+    """Walls and bottom that join the ground drawn with rows×cols samples. The underside does not need the detail of the
+    walls, which meet it at the edge all the same."""
+    doc = b.doc
+    whole = body_volume(doc, resample(b.height_m, rows, cols), distance(doc, rows, cols), b.lowest_floor)
+    k = max(1, math.ceil((max(rows, cols) - 1) / 256))
+    if whole is None or k == 1 or body_of(doc).kind == "block":
+        return whole
+    g = (rows - 1) // k + 1, (cols - 1) // k + 1
+    rough = body_volume(doc, resample(b.height_m, *g), distance(doc, *g), b.lowest_floor)
+    return whole if rough is None else replace(whole, parts=[*whole.parts[:-1], rough.parts[-1]])
 
 
 def cells_outside(doc: MapDoc, rows: int, cols: int) -> np.ndarray | None:
