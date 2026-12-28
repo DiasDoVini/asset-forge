@@ -33,6 +33,7 @@ and references) and export to engines (Godot, Unity, XNA/tModLoader).
 - [Adult content (18+)](#adult-content-18)
 - [Creator Souls (references reusable across projects)](#creator-souls-references-reusable-across-projects)
 - [Job history](#job-history)
+- [Connected tools (Unreal, Blender, Mixamo)](#connected-tools-unreal-blender-mixamo)
 - [Agents (MCP)](#agents-mcp)
 - [Desktop shortcut](#desktop-shortcut)
 - [Web UI](#web-ui)
@@ -285,6 +286,7 @@ pipelines, so the viewer, editors and exporters work the same. The original file
 | `2d.pixelorama` | `.pxo` (Pixelorama 1.x) | flattened animation (layers, opacity, modes, clipping mask, frames, tags) |
 | `2d.krita` | `.kra` | image (the file's `mergedimage.png`) |
 | `3d.mesh` | GLB, glTF, OBJ, STL, PLY, OFF, 3MF | `model.glb` + topology in `extra.mesh` |
+| `3d.rigged` | FBX, BVH, DAE, USD, BLEND | character, animations for an existing character, or mesh (needs Blender; see [connected-tools.md](connected-tools.md)) |
 | `audio.import` | WAV, FLAC, OGG, MP3, Opus, AIFF | 24-bit `audio.wav` + waveform + spectrogram |
 | `video.import` | MP4, WebM, MOV, MKV, M4V | H.264 MP4 + poster (needs ffmpeg) |
 | `vfx.shader_import` | `.glsl`/`.frag` with `vec4 effect(vec2 uv)`, `shader.json` | compiled shader + preview |
@@ -692,6 +694,11 @@ CLI/MCP jobs whose process is gone (or, without a recorded process, that are mor
 - MCP: `list_jobs(failed_only=True)` and `retry_job(job_id, params, new_seed)`.
 - API: `GET /api/jobs?status=error,cancelled&project=…`, `POST /api/jobs/{id}/retry`, `DELETE /api/jobs/{id}`.
 
+## Connected tools (Unreal, Blender, Mixamo)
+
+**Send to** on an asset's page imports it into an Unreal project, opens it in Blender, or starts the loop with Mixamo, AccuRIG or
+Cascadeur. See [connected-tools.md](connected-tools.md).
+
 ## Agents (MCP)
 
 Registered globally for Claude Code (user scope, in `~/.claude.json`). To register on another machine:
@@ -704,7 +711,7 @@ Tools: `list_projects`, `create_project`, `get_project`, `update_project`, `add_
 `list_pipelines`, `run_pipeline`, `list_assets`, `get_asset`, `import_file`, `tag_asset`, `export_asset`,
 `list_folders`, `organize_assets`, `list_jobs`, `retry_job`, `list_souls`, `soul_search`, `attach_soul`,
 `list_refiners`, `refine_start`, `refine_review`, `refine_status`, `refine_list`, `refine_cancel`,
-`pixel_config`, `pixel_validate`.
+`pixel_config`, `pixel_validate`, `engine_status`, `send_to_engine`, `open_in_blender`, `rig_hand_off`.
 `run_pipeline` and `get_asset` return a thumbnail of the image.
 
 ## Desktop shortcut

@@ -583,8 +583,11 @@ def ik_rig(s, item, folder, base, mesh):
             if not eal.does_asset_exist(p):
                 s.warn("animation not found in the project: {}".format(p))
         if found:
+            place, prefix = folder + "/Animations/FromMannequin", "A_{}_".format(base)
+            for d in found:                       # the ones of the last send are replaced, never someone else's
+                s.claim("{}/{}{}".format(place, prefix, d.asset_name))
             made = unreal.IKRetargetBatchOperation.duplicate_and_retarget(
-                found, src_mesh, mesh, rtg, prefix="A_{}_".format(base), target_path=folder + "/Animations/FromMannequin")
+                found, src_mesh, mesh, rtg, prefix=prefix, target_path=place, include_referenced_assets=False, overwrite_existing_files=True)
             for d in made or []:
                 a = d.get_asset() if hasattr(d, "get_asset") else d
                 if a:

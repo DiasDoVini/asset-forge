@@ -52,7 +52,7 @@ export default function OptionsPage() {
     <PageBody>
       <PageHeader title={tr('Options')} description={tr('Generation servers, models, the Asset Forge server and preferences of this browser.')} />
       <Tabs value={tab} onValueChange={(v) => setParams({ tab: String(v) }, { replace: true })} className="gap-0">
-        <TabsList variant="line" className="mb-5 w-full justify-start border-b">
+        <TabsList variant="line" className="mb-5 h-auto! w-full flex-wrap justify-start border-b">
           {TABS.map((t) => (
             <TabsTrigger key={t.id} value={t.id} className="flex-none gap-1.5">{t.icon} {t.title}</TabsTrigger>
           ))}

@@ -45,7 +45,7 @@ TOOLS: dict[str, dict[str, Any]] = {
                   "Come back here and attach the file"]},
     "cascadeur": {
         "title": "Cascadeur", "url": "https://cascadeur.com", "purpose": "animated", "apps": ["Cascadeur/**/cascadeur.exe"],
-        "description": "Physics-assisted keyframe animation, with a free plan",
+        "description": "Physics-assisted keyframe animation; exporting FBX needs a paid plan",
         "steps": ["Import the FBX from the folder and create the rig with Quick Rigging",
                   "Animate", "Export the FBX to the return folder", "Come back here and attach the file"]},
 }

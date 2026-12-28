@@ -536,7 +536,7 @@
  "Names": "Nomes",
  "Nanite does not support see-through materials: it was left off": "O Nanite não aceita materiais transparentes: ficou desligado",
  "Open the FBX from the folder in AccuRIG and rig the body and the hands": "Abra o FBX da pasta no AccuRIG e faça o rig do corpo e das mãos",
- "Physics-assisted keyframe animation, with a free plan": "Animação por quadros-chave com ajuda de física, com plano gratuito",
+ "Physics-assisted keyframe animation; exporting FBX needs a paid plan": "Animação por quadros-chave com ajuda de física; exportar FBX exige um plano pago",
  "Pixels Per Unit": "Pixels por unidade",
  "Place the markers and wait for the rig": "Posicione os marcadores e espere o rig",
  "Prefix": "Prefixo",
