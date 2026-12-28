@@ -24,6 +24,7 @@ and references) and export to engines (Godot, Unity, XNA/tModLoader).
 - [Slicing sprites from a sheet (`2d.slice`)](#slicing-sprites-from-a-sheet-2dslice)
 - [Sprite animation (2D)](#sprite-animation-2d)
 - [Animatable 3D characters](#animatable-3d-characters)
+- [Characters by parts](#characters-by-parts)
 - [Advanced generation (generate → Claude reviews → adjust)](#advanced-generation-generate--claude-reviews--adjust)
 - [Audio (`forge_audio`)](#audio-forge_audio)
 - [VFX (`forge_vfx`)](#vfx-forge_vfx)
@@ -502,6 +503,38 @@ Turns a character concept (image or 3D model) into an asset ready to animate, th
 The library is configured in Options › 3D animations: folders with skeleton GLBs + clips, such as Quaternius's Universal Animation
 Library 1 and 2 (CC0, `Unreal-Godot` folder; `_RM` files are the root motion versions).
 
+## Characters by parts
+
+The route for a **main character**: `3d.character_parts` (tab **Character by parts** on a concept image) generates the
+head and the body apart, so the face gets the detail of a whole model, and joins them into one rigged game character.
+
+| Stage | Steps | What to look at before approving |
+|---|---|---|
+| References | `head_ref`, `body_ref`, `item_ref:<name>` | same face as the concept, bare neck; empty hands with separate fingers, nothing of the items left on the body |
+| 3D parts | `head_3d`, `body_3d`, `item_3d:<name>` | eyes, mouth and ears; hands; the back |
+| Assembly | `assembly` | size of the head, neck seam, place and size of each item |
+| Finish | `finish` | `poses.png`, `turntable.png`, `face.png` and `report.json` (tears and clipping per clip) |
+
+- The build is known by its asset name and **continues where it stopped**, also after an error. In `review` mode it stops after
+  each stage; `approve` the good steps and `redo` the others (another seed). Redoing the head does not touch the body, and
+  moving an item only assembles again. `mode: one_shot` goes to the end.
+- Every intermediate is an ordinary asset in a folder with the build's name: `<name>-head-ref`, `<name>-body`,
+  `<name>-assembled`... The result is `<name>-character`.
+- **Items** are only what is held, floats, hangs or sits on top (`hand_r`, `head_top`, `back`, `floating`...). Clothes that hug the
+  body come out better as part of it. Each one is generated, skipped, or taken from an existing asset (`asset`).
+- **`cape`** is not generated: it is cut to the body and dropped on it with a cloth simulation.
+- **Rig**: Unreal mannequin bone names and fingers, `weapon_r`/`weapon_l` in the hands, chains of bones for cape, skirt and long
+  hair, whose motion is baked into the clips. Files: `SK_<Name>.glb` and `SK_<Name>_LOD1.glb`... in meters.
+- **Blender** 4.2 or newer (optional, found by itself or through `FORGE_BLENDER`) does the cloth simulation, the skin weights and the
+  previews. Without it the cape has a simpler shape, the weights are computed in Python and there are no renders.
+
+```bash
+uv run forge run 3d.character_parts -p my-game -a royal-knight -i knight-concept --params '{"cape": {"color": "#8a1f2b"}, "items": [{"name": "sword", "slot": "hand_r"}]}'
+uv run forge run 3d.character_parts -p my-game -a royal-knight --params '{"approve": ["body_ref"], "redo": ["head_ref"]}'
+```
+
+The stages are also pipelines of their own: `3d.character_ref`, `3d.character_assemble` and `3d.character_finish`.
+
 ## Advanced generation (generate → Claude reviews → adjust)
 
 An iterative loop for demanding results:
@@ -704,7 +737,7 @@ Tools: `list_projects`, `create_project`, `get_project`, `update_project`, `add_
 `list_pipelines`, `run_pipeline`, `list_assets`, `get_asset`, `import_file`, `tag_asset`, `export_asset`,
 `list_folders`, `organize_assets`, `list_jobs`, `retry_job`, `list_souls`, `soul_search`, `attach_soul`,
 `list_refiners`, `refine_start`, `refine_review`, `refine_status`, `refine_list`, `refine_cancel`,
-`pixel_config`, `pixel_validate`.
+`pixel_config`, `pixel_validate`, `character_build`.
 `run_pipeline` and `get_asset` return a thumbnail of the image.
 
 ## Desktop shortcut

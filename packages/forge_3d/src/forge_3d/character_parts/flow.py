@@ -281,7 +281,7 @@ class CharacterParts(Pipeline):
 
     def run(self, ctx: Context, params: CharacterPartsParams) -> list[OutputFile]:
         b = self._state(ctx, params)
-        review(b, params.approve, params.redo)
+        review(b, ["all"] if b.params().mode == "one_shot" else params.approve, params.redo)
         save(ctx.project, b)
         p = b.params()
         made = 0
