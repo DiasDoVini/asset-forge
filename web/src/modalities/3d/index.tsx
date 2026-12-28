@@ -15,6 +15,7 @@ import { PaintEditor } from "./paint/PaintEditor"
 import { RefineEditor } from "./refine/RefineEditor"
 import { CloudField } from "./CloudField"
 import { GeneratorField } from "./GeneratorField"
+import { SkyViewer } from "./SkyViewer"
 import { SideViewsField } from "./SideViewsField"
 import { isMeshFile } from "./mesh"
 import { tr } from '@/core/i18n'
@@ -29,6 +30,7 @@ registerModality({
     { id: "mesh", match: isMeshFile, component: MeshViewer, priority: 10 },
     // the animation asset's primary file: plays its clips
     { id: "animation", match: (f) => f.path.endsWith("animated.glb"), component: AnimationViewer, priority: 20 },
+    { id: "sky", match: (f) => /\.(hdr|exr)$/i.test(f.path), component: SkyViewer, priority: 10 },
   ],
   thumbnail: MeshThumb,
   fields: {

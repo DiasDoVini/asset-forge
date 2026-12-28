@@ -341,6 +341,7 @@ class Registry:
         for spec in filter(None, (s.strip() for s in os.environ.get("FORGE_MODALITIES", "").split(","))):
             mod_name, _, attr = spec.partition(":")
             sources.append((spec, lambda m=mod_name, a=attr: getattr(importlib.import_module(m), a or "modality")))
+        sources.append(("library", lambda: importlib.import_module("forge_core.library.pipelines").modality))
         for name, load in sources:
             try:
                 obj = load()

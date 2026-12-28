@@ -263,7 +263,7 @@ export interface AnimationLibrary {
   sets: Record<string, string[]>
 }
 
-async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
+export async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method }
   if (body instanceof FormData) init.body = body
   else if (body !== undefined) {

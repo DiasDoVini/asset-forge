@@ -29,7 +29,9 @@ def run_export(project: Project, ref: str, exporter_id: str, params: dict[str, A
     files = exporter.run(ExportContext(project=project, asset=asset, out_dir=out), p)
     if not files:
         raise PipelineError(tr("{exporter_id} produced no files", exporter_id=exporter_id))
-    return files
+    from .library.register import add_to_export
+
+    return add_to_export(project, asset, files, out)
 
 
 def zip_files(files: list[Path], dest: Path) -> Path:

@@ -2,6 +2,9 @@
 import { tr } from '@/core/i18n'
 
 const TITLES: Record<string, string> = {
+  'library.add': tr('Add from the library'),
+  'library.import_pack': tr('Import a downloaded pack'),
+  'library.apply_material': tr('Apply a material to a model'),
   '2d.text2d': tr('Image from text'),
   '2d.text2pixel': tr('Pixel art from text'),
   '2d.checkpoint': tr('Image with my checkpoint'),

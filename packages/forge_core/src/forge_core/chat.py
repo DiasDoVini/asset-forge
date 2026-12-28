@@ -30,6 +30,7 @@ Most used pipelines (see all with list_pipelines):
 - animate a sprite: 2d.animate; 3D from an image: 3d.image_to_3d; from text: 3d.text_to_3d
 - animatable 3D character (T-pose without weapons/capes, props separate, skeleton and animations from the library): 3d.character (from an image or mesh); only rig a standing mesh: 3d.character_rig; more animations on a rigged character: 3d.retarget
 - 3d.cloud_* run on the user's paid Meshy or Tripo account: use them only when the user asks for Meshy or Tripo by name; otherwise use the local pipelines
+- ready-made free asset (common objects, materials, skies): library_search and then library_add, BEFORE generating; generate only what is missing or needs the look of this game
 - sound effect: audio.sfx; music: audio.music; retro sound: audio.retro; video: video.generate
 
 How to work:
@@ -202,6 +203,29 @@ def tools_for(project, submit_and_wait: Callable[[dict[str, Any]], dict[str, Any
         av = project.store.get(a["ref"])
         return ToolResult(_summary(project, av), images=_image_for_model(project, av), data={"asset": _asset_card(project, av)})
 
+    def library_search(a: dict[str, Any]) -> ToolResult:
+        from .library import service
+
+        r = service.search(a.get("query") or "", a.get("type") or "", a.get("style") or "", collection=a.get("collection") or "", limit=10)
+        out: dict[str, Any] = {"items": [{"id": i["id"], "type": i["type"], "title": i["title"], "style": i["style"], "author": i["author"],
+                                          "license": i["license"]["name"], "tags": i["tags"][:6]} for i in r["items"]],
+                               "total": r["total"], "errors": r["errors"]}
+        if not a.get("query") and not a.get("collection"):
+            out["collections"] = [{"id": c["id"], "title": c["title"], "style": c["style"]} for c in service.sources()["collections"]]
+        return ToolResult(json.dumps(out, ensure_ascii=False))
+
+    def library_add(a: dict[str, Any]) -> ToolResult:
+        return run_pipeline({"pipeline": "library.add", "name": a.get("name"), "folder": a.get("folder"),
+                             "params": {"item": a["item"], "variant": a.get("variant") or None, "folder": a.get("folder") or ""}})
+
+    def license_report(_: dict[str, Any]) -> ToolResult:
+        from .library import register
+
+        r = register.report(project)
+        rows = [{"ref": x["ref"], "flags": x["flags"], "sources": [f"{s['title']} / {s['author']} / {s['license_name']}" for s in x["sources"]],
+                 "ai": [m["model"] for m in x["ai"]]} for x in r["assets"]]
+        return ToolResult(json.dumps({"warnings": r["warnings"], "counts": r["counts"], "assets": rows}, ensure_ascii=False)[:12000])
+
     obj = lambda props, req=(): {"type": "object", "properties": props, "required": list(req)}  # noqa: E731
     return [
         Tool("project_info", "Project style, palette, folders and categories.", obj({}), project_info),
@@ -220,6 +244,18 @@ def tools_for(project, submit_and_wait: Callable[[dict[str, Any]], dict[str, Any
              obj({"query": {"type": "string"}, "kind": {"type": "string"}, "folder": {"type": "string"},
                   "limit": {"type": "integer"}}), list_assets),
         Tool("view_asset", "Details and preview of an asset ('slug' or 'slug@v003').", obj({"ref": {"type": "string"}}, ["ref"]), view_asset),
+        Tool("library_search", "Searches free, ready-made assets (CC0): 3D models, PBR materials, HDRI skies and packs. Look here before "
+                               "generating a common object. An empty search returns the collections that match visually.",
+             obj({"query": {"type": "string", "description": "1-3 words in English"},
+                  "type": {"type": "string", "description": "model, material, hdri or pack (empty = all)"},
+                  "style": {"type": "string", "description": "lowpoly or realistic (empty = all)"},
+                  "collection": {"type": "string"}}), library_search),
+        Tool("library_add", "Downloads an item of library_search and saves it as an asset of the project, with source and license recorded.",
+             obj({"item": {"type": "string", "description": "id from library_search"},
+                  "variant": {"type": "string", "description": "resolution, e.g. 2k (optional)"},
+                  "name": {"type": "string"}, "folder": {"type": "string"}}, ["item"]), library_add),
+        Tool("license_report", "Sources, licenses and warnings of the project's assets (what needs credit, what forbids commercial use).",
+             obj({}), license_report),
     ]
 
 

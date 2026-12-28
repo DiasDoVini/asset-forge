@@ -5,12 +5,14 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import * as THREE from "three"
 
 import { Button } from "@/components/ui/button"
+import { NativeSelect } from "@/components/ui/native-select"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 
 import { Z_UP, extOf, formatLength, loadMesh, meshStats, project3d, type MeshStats } from "./mesh"
 import { LIGHTS, SWATCHES, ViewerLights, applyLook, useLook, type Look } from "./look"
+import { useProjectSky, type ProjectSky } from "./sky"
 import { language, tr } from '@/core/i18n'
 
 export interface MeshViewerProps {
@@ -40,6 +42,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
   const [look, setLook] = useLook()
   const [lookOpen, setLookOpen] = useState(false)
   const overlay = useRef<HTMLDivElement>(null!)
+  const sky = useProjectSky((project as { slug?: string } | undefined)?.slug)
 
   useEffect(() => {
     let alive = true
@@ -81,7 +84,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
         <div className="flex h-full items-center justify-center p-6 text-sm text-destructive">{tr('Could not open the model: {error}', { error })}</div>
       ) : (
         <Canvas shadows dpr={[1, 2]} camera={{ position: [2.5, 1.8, 3], fov: 40, near: 0.001, far: 1e6 }}>
-          <ViewerLights look={look} stats={stats} />
+          <ViewerLights look={look} stats={stats} sky={sky.url} />
           {obj && stats && (
             <>
               <primitive object={obj} />
@@ -109,7 +112,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
         <Toggle on={autoRotate} set={setAutoRotate} label={tr('Rotate')}><Rotate3d /></Toggle>
         <Toggle on={lookOpen} set={setLookOpen} label={tr('Lighting and color of the view')}><Palette /></Toggle>
       </div>
-      {lookOpen && <LookPanel look={look} set={setLook} />}
+      {lookOpen && <LookPanel look={look} set={setLook} sky={sky} />}
 
       {stats && (
         <div className="absolute bottom-2 left-2 z-10 rounded-md overlay px-2 py-1 font-mono text-[11px] leading-tight text-muted-foreground">
@@ -123,7 +126,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
   )
 }
 
-function LookPanel({ look, set }: { look: Look; set: (patch: Partial<Look>) => void }) {
+function LookPanel({ look, set, sky }: { look: Look; set: (patch: Partial<Look>) => void; sky: ProjectSky }) {
   const custom = look.color.startsWith("#") && !SWATCHES.some((s) => s.color === look.color)
   return (
     <div className="absolute top-12 right-2 z-10 w-60 space-y-3 rounded-lg border overlay p-3 text-xs shadow-lg">
@@ -154,6 +157,12 @@ function LookPanel({ look, set }: { look: Look; set: (patch: Partial<Look>) => v
             </Button>
           ))}
         </div>
+        {sky.options.length > 0 && (
+          <NativeSelect size="sm" wrapperClassName="w-full" aria-label={tr('Sky (HDRI) of the project')} value={sky.slug} onChange={(e) => sky.choose(e.target.value)}>
+            <option value="">{tr('No sky (preset above)')}</option>
+            {sky.options.map((s) => <option key={s.slug} value={s.slug}>{s.name || s.slug}</option>)}
+          </NativeSelect>
+        )}
         <label className="flex items-center justify-between pt-1">
           <span>{tr('Shadows')}</span>
           <Switch checked={look.shadows} disabled={look.light === "flat"} onCheckedChange={(v: boolean) => set({ shadows: v })} />
@@ -177,7 +186,7 @@ function swatchStyle(color: Look["color"]): CSSProperties {
 
 function Toggle({ on, set, label, children }: { on: boolean; set: (v: boolean) => void; label: string; children: ReactNode }) {
   return (
-    <Button size="icon" variant={on ? "secondary" : "ghost"} className="size-8" title={label} aria-label={label} aria-pressed={on} onClick={() => set(!on)}>
+    <Button size="icon" variant={on ? "secondary" : "ghost"} className={cn("size-8", !on && "bg-background/50")} title={label} aria-label={label} aria-pressed={on} onClick={() => set(!on)}>
       {children}
     </Button>
   )
