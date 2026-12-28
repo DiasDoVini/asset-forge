@@ -1,6 +1,6 @@
 """Unity package: 16-bit RAW heightmap (2^n+1, little-endian), splat maps, terrain layer textures, placements and an
-editor script that builds a Terrain (heights, layers, alphamaps), a water plane, the assets (glTF needs glTFast or
-UnityGLTF), colored placeholders and lights, NavMeshObstacles on blocking objects and a NavMeshSurface (when the AI
+editor script that builds a Terrain (heights, layers, alphamaps), a water plane, the assets (through glTFast or UnityGLTF
+when installed, otherwise from the plain mesh data written next to each .glb), colored placeholders and lights, NavMeshObstacles on blocking objects and a NavMeshSurface (when the AI
 Navigation package is installed). Menu: Tools > Asset Forge > Import <map>.
 
 Frame: Unity is Y-up and left-handed: X = map x, Z = map height minus map y (so the map is not mirrored), Y = height.
@@ -8,6 +8,9 @@ A clockwise yaw seen from above is a positive rotation around +Y.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import io
 import json
 from pathlib import Path
 
@@ -45,6 +48,55 @@ def _volumes(b: Built) -> list[dict]:
     return out
 
 
+def _write_plain_models(pkg) -> None:
+    """`<model>.glb.mesh.json` and its textures: Unity reads no glTF by itself, so the importer builds the models from
+    this when no glTF package is installed. Turned the way glTFast turns them (x mirrored)."""
+    import trimesh
+
+    b64 = lambda a, t: base64.b64encode(np.ascontiguousarray(a, dtype=t).tobytes()).decode("ascii")  # noqa: E731
+    seen: dict[str, str] = {}
+
+    def texture(im) -> str:
+        if im is None:
+            return ""
+        im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
+        if max(im.size) > 2048:
+            im.thumbnail((2048, 2048))
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        key = hashlib.sha1(buf.getvalue()).hexdigest()[:16]
+        if key not in seen:
+            seen[key] = f"assets/tex_{key}.png"
+            pkg.add(seen[key], buf.getvalue())
+        return seen[key]
+
+    for rel in sorted({str(f.relative_to(pkg.root).as_posix()) for f in pkg.files if f.suffix == ".glb"}):
+        if not rel.startswith("assets/"):
+            continue
+        parts = []
+        for m in trimesh.load(pkg.root / rel, force="scene").dump(concatenate=False):
+            if not isinstance(m, trimesh.Trimesh) or not len(m.faces):
+                continue
+            pos, nor = np.array(m.vertices), np.array(m.vertex_normals)
+            pos[:, 0], nor[:, 0] = -pos[:, 0], -nor[:, 0]
+            uv = getattr(m.visual, "uv", None)
+            mat = getattr(m.visual, "material", None)
+            pbr = mat.to_pbr() if hasattr(mat, "to_pbr") else mat
+            base = getattr(pbr, "baseColorFactor", None)
+            base = [255, 255, 255, 255] if base is None else [float(c) * (255 if max(base) <= 1 and max(base) > 0 and isinstance(base[0], float) else 1) for c in base]
+            colors = m.visual.vertex_colors if m.visual.kind == "vertex" else None
+            parts.append({"positions": b64(pos, "<f4"), "normals": b64(nor, "<f4"),
+                          "uvs": b64(uv, "<f4") if uv is not None and len(uv) == len(pos) else "",
+                          "colors": b64(colors, "u1") if colors is not None else "",
+                          "indices": b64(m.faces[:, ::-1], "<i4"),
+                          "albedo": texture(getattr(pbr, "baseColorTexture", None)),
+                          "normal": texture(getattr(pbr, "normalTexture", None)),
+                          "color": "#" + "".join(f"{int(max(0, min(255, c))):02x}" for c in base[:3]),
+                          "roughness": round(float(r), 3) if (r := getattr(pbr, "roughnessFactor", None)) is not None else 0.8})
+        if parts:
+            pkg.add(rel + ".mesh.json", json.dumps({"parts": parts}))
+
+
 def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_scatter: bool = True,
            include_nav: bool = True, texture_size: int = 2048, include_lods: bool = True) -> list[Path]:
     pkg = new_package(b, out_dir, "unity")
@@ -52,6 +104,7 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
     collect_placements(pkg, include_scatter)
     if include_lods:
         write_lods(pkg)
+    _write_plain_models(pkg)
     textures = write_textures(pkg, "opengl", texture_size)
     volumes = _volumes(b)
     if volumes:
@@ -100,8 +153,9 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
 
 README = """# {name} — Unity
 
-1. Copy this folder into `Assets/` of a Unity project (2021.3 or newer). For the glTF assets in `assets/`, install
-   **glTFast** (`com.unity.cloud.gltfast`) or UnityGLTF; without one of them the objects come in as placeholders.
+1. Copy this folder into `Assets/` of a Unity project (2021.3 or newer). The 3D models come in without any
+   other package (from the `.mesh.json` next to each one). With **glTFast** (`com.unity.cloud.gltfast`) or UnityGLTF
+   installed the `.glb` files are used instead, with their full materials.
 2. Menu **Tools > Asset Forge > Import {name}**. It creates `Terrain/` (TerrainData, TerrainLayers, materials) and a
    `{name}` GameObject with the terrain, the water plane and every object grouped by layer.
 
@@ -167,6 +221,13 @@ public static class __CLASS__
         public string id; public string name; public string kind; public string layer; public string material; public string color;
         public float[] positions; public float[] normals; public float[] uvs; public int[] indices;
     }
+    [System.Serializable] class ModelPart
+    {
+        // base64 of little-endian numbers: floats, bytes (colors) and ints (indices)
+        public string positions; public string normals; public string uvs; public string colors; public string indices;
+        public string albedo; public string normal; public string color; public float roughness;
+    }
+    [System.Serializable] class ModelData { public ModelPart[] parts; }
     [System.Serializable] class VolumeData { public VolumeMesh[] volumes; }
 
     [MenuItem("Tools/Asset Forge/Import __NAME__")]
@@ -287,7 +348,8 @@ public static class __CLASS__
             if (p.asset_kind == "mesh" && !string.IsNullOrEmpty(p.asset))
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(dir + "/" + p.asset);
-                if (prefab != null) go = WithLods((GameObject)PrefabUtility.InstantiatePrefab(prefab), p, map, dir);
+                go = WithLods(prefab != null ? (GameObject)PrefabUtility.InstantiatePrefab(prefab) : PlainModel(dir, p.asset, outDir), p, map, dir, outDir);
+                if (go != null && p.blocks) AddCollider(go, p);
             }
             if (go == null)
             {
@@ -383,14 +445,16 @@ public static class __CLASS__
     }
 
     // The model and its lighter copies under one object, with a LODGroup that swaps them by height on screen.
-    static GameObject WithLods(GameObject full, Placement p, MapData map, string dir)
+    static GameObject WithLods(GameObject full, Placement p, MapData map, string dir, string outDir)
     {
+        if (full == null) return null;
         if (p.lods == null || p.lods.Length == 0 || map.lod_heights == null || map.lod_heights.Length <= p.lods.Length) return full;
         var parts = new List<GameObject> { full };
         foreach (var file in p.lods)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(dir + "/" + file);
-            if (prefab != null) parts.Add((GameObject)PrefabUtility.InstantiatePrefab(prefab));
+            var part = prefab != null ? (GameObject)PrefabUtility.InstantiatePrefab(prefab) : PlainModel(dir, file, outDir);
+            if (part != null) parts.Add(part);
         }
         if (parts.Count == 1) return full;
         var root = new GameObject(full.name);
@@ -406,6 +470,125 @@ public static class __CLASS__
         group.SetLODs(levels);
         group.RecalculateBounds();
         return root;
+    }
+
+    // A solid volume for blocking objects, sized from their kind (the model stands on its pivot).
+    static void AddCollider(GameObject go, Placement p)
+    {
+        float w = Mathf.Max(p.width, 0.1f), h = Mathf.Max(p.height, 0.1f);
+        if (p.shape == "box")
+        {
+            var box = go.AddComponent<BoxCollider>();
+            box.center = new Vector3(0f, h / 2f, 0f);
+            box.size = new Vector3(w, h, w);
+            return;
+        }
+        var capsule = go.AddComponent<CapsuleCollider>();
+        capsule.center = new Vector3(0f, h / 2f, 0f);
+        capsule.radius = w / 2f;
+        capsule.height = h;
+    }
+
+    static readonly Dictionary<string, KeyValuePair<Mesh, Material>[]> plain = new Dictionary<string, KeyValuePair<Mesh, Material>[]>();
+
+    static float[] Floats(string b64)
+    {
+        var raw = System.Convert.FromBase64String(b64);
+        var a = new float[raw.Length / 4];
+        System.Buffer.BlockCopy(raw, 0, a, 0, a.Length * 4);
+        return a;
+    }
+
+    static Vector3[] Vectors(string b64)
+    {
+        var f = Floats(b64);
+        var a = new Vector3[f.Length / 3];
+        for (int i = 0; i < a.Length; i++) a[i] = new Vector3(f[i * 3], f[i * 3 + 1], f[i * 3 + 2]);
+        return a;
+    }
+
+    // The model from the plain mesh data next to its .glb: used when no glTF importer is installed.
+    static GameObject PlainModel(string dir, string file, string outDir)
+    {
+        if (!plain.TryGetValue(dir + "/" + file, out var parts) || (parts.Length > 0 && parts[0].Key == null))
+        {
+            string path = dir + "/" + file + ".mesh.json";
+            if (!File.Exists(path)) return null;
+            var data = JsonUtility.FromJson<ModelData>(File.ReadAllText(path));
+            string stem = Path.GetFileNameWithoutExtension(file);
+            string folder = outDir + "/Models";
+            if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder(outDir, "Models");
+            parts = new KeyValuePair<Mesh, Material>[data.parts.Length];
+            for (int k = 0; k < parts.Length; k++)
+            {
+                var d = data.parts[k];
+                var pos = Vectors(d.positions);
+                var mesh = new Mesh { name = stem + "_" + k };
+                if (pos.Length > 65535) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                mesh.vertices = pos;
+                mesh.normals = Vectors(d.normals);
+                if (!string.IsNullOrEmpty(d.uvs))
+                {
+                    var f = Floats(d.uvs);
+                    var uv = new Vector2[f.Length / 2];
+                    for (int i = 0; i < uv.Length; i++) uv[i] = new Vector2(f[i * 2], f[i * 2 + 1]);
+                    mesh.uv = uv;
+                }
+                if (!string.IsNullOrEmpty(d.colors))
+                {
+                    var c = System.Convert.FromBase64String(d.colors);
+                    var colors = new Color32[c.Length / 4];
+                    for (int i = 0; i < colors.Length; i++) colors[i] = new Color32(c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]);
+                    mesh.colors32 = colors;
+                }
+                var raw = System.Convert.FromBase64String(d.indices);
+                var index = new int[raw.Length / 4];
+                System.Buffer.BlockCopy(raw, 0, index, 0, raw.Length);
+                mesh.triangles = index;
+                if (!string.IsNullOrEmpty(d.uvs)) mesh.RecalculateTangents();
+                mesh.RecalculateBounds();
+                AssetDatabase.CreateAsset(mesh, folder + "/" + mesh.name + ".asset");
+                parts[k] = new KeyValuePair<Mesh, Material>(mesh, ModelMaterial(dir, folder, d));
+            }
+            plain[dir + "/" + file] = parts;
+        }
+        var root = new GameObject(Path.GetFileNameWithoutExtension(file));
+        for (int k = 0; k < parts.Length; k++)
+        {
+            var go = parts.Length == 1 ? root : new GameObject("part" + k);
+            if (go != root) go.transform.SetParent(root.transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = parts[k].Key;
+            go.AddComponent<MeshRenderer>().sharedMaterial = parts[k].Value;
+        }
+        return root;
+    }
+
+    // Shared by every part with the same textures, so equal models can be drawn together.
+    static Material ModelMaterial(string dir, string folder, ModelPart d)
+    {
+        string key = "model:" + dir + d.albedo + d.normal + d.color + d.roughness;
+        if (materials.TryGetValue(key, out var m) && m != null) return m;
+        m = new Material(LitShader()) { enableInstancing = true };
+        ColorUtility.TryParseHtmlString(d.color, out var c);
+        m.color = c;
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+        if (!string.IsNullOrEmpty(d.albedo))
+        {
+            var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/" + d.albedo);
+            m.mainTexture = albedo;
+            if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", albedo);
+        }
+        if (!string.IsNullOrEmpty(d.normal) && m.HasProperty("_BumpMap"))
+        {
+            MarkNormal(dir + "/" + d.normal);
+            m.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/" + d.normal));
+            m.EnableKeyword("_NORMALMAP");
+        }
+        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 1f - d.roughness);
+        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 1f - d.roughness);
+        AssetDatabase.CreateAsset(m, AssetDatabase.GenerateUniqueAssetPath(folder + "/model.mat"));
+        materials[key] = m;
+        return m;
     }
 
     // Carving obstacle sized from the kind (world size divided by the object's scale); placeholders are centered,

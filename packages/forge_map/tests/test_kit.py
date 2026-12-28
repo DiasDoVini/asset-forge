@@ -168,3 +168,30 @@ def test_texture_variations_stay_in_the_map(tmp_path, monkeypatch):
         for ref in out["variants"]:
             assert (p.store.version_dir("m", av.version) / ref[5:]).exists()
     assert first.version == 1
+
+
+def test_unity_package_carries_models_without_gltf(tmp_path):
+    """Unity reads no glTF by itself: every .glb of the package comes with plain mesh data the import script reads."""
+    import base64
+
+    import numpy as np
+
+    from forge_map.engines import unity
+
+    project = Project.create(tmp_path / "game")
+    doc, _ = apply(generate("moba_vr", TemplateParams(size=200, seed=1)), "starter", tmp_path)
+    unity.export(build(doc, AssetResolver(project)), tmp_path / "out", include_nav=False, texture_size=256,
+                 include_lods=False)
+    root = next((tmp_path / "out").iterdir())
+    glbs = sorted((root / "assets").glob("*.glb"))
+    assert glbs
+    for glb in glbs:
+        data = json.loads(glb.with_name(glb.name + ".mesh.json").read_text(encoding="utf-8"))
+        mesh = trimesh.load(glb, force="mesh")
+        pos = np.vstack([np.frombuffer(base64.b64decode(p["positions"]), "<f4").reshape(-1, 3) for p in data["parts"]])
+        assert np.allclose(np.ptp(pos, 0), np.ptp(mesh.vertices, 0), atol=1e-3)
+        for p in data["parts"]:
+            n = len(base64.b64decode(p["positions"])) // 12
+            idx = np.frombuffer(base64.b64decode(p["indices"]), "<i4")
+            assert idx.max() < n and len(idx) % 3 == 0
+            assert not p["albedo"] or (root / p["albedo"]).is_file()
