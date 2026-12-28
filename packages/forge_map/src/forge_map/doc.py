@@ -433,6 +433,10 @@ class MapDoc(_M):
 
     # ---- lookups --------------------------------------------------------
     def material(self, mid: str | None) -> Material | None:
+        if mid == "_earth_cut":             # the walls of a map with a body, made from its other materials
+            from .earth_cut import material
+
+            return material(self)
         return next((m for m in self.materials if m.id == mid), None) if mid else None
 
     def team(self, tid: str | None) -> Team | None:

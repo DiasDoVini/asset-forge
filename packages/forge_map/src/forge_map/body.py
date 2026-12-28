@@ -14,6 +14,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from . import earth_cut
 from .doc import MapDoc
 from .geometry import resample
 from .noise import fbm
@@ -100,9 +101,17 @@ def _wall(xz: np.ndarray, top: np.ndarray, low: np.ndarray, edges: np.ndarray, m
                 fs.astype(np.int32))
 
 
-def _pick(doc: MapDoc, mid: str | None) -> tuple[str | None, float]:
-    m = doc.material(mid) or doc.material(_rock_id(doc))
-    return (m.id, m.tiling) if m else (None, 4.0)
+NATURAL = {"rock", "dirt", "mud", "sand", "gravel", "moss", "snow", "ice"}
+
+
+def _pick(doc: MapDoc, mid: str | None, height: float) -> tuple[str | None, float]:
+    """(material, meters per repeat) for a side `height` meters tall. Rock and earth get bigger with it; bricks do not."""
+    m = doc.material(mid)
+    if earth_cut.is_cut(m):                                 # layers make no sense seen from below
+        m = doc.material(_rock_id(doc))
+    if m is None:
+        return None, 4.0
+    return m.id, max(m.tiling, min(30.0, height * 0.6)) if m.preset in NATURAL else m.tiling
 
 
 def bottom_heights(doc: MapDoc, hm_m: np.ndarray, d: np.ndarray, floors: float | None = None) -> np.ndarray:
@@ -150,8 +159,10 @@ def body_volume(doc: MapDoc, hm_m: np.ndarray, d: np.ndarray, floors: float | No
     top = k.extend(hm_m.ravel().astype(np.float64))
     under = bottom_heights(doc, hm_m, d, floors)
     low = np.minimum(k.extend(under.ravel().astype(np.float64)), top - 0.02)
-    side, bottom = _pick(doc, b.material), _pick(doc, b.bottom_material or b.material)
-    parts = [_wall(xz, top, low, border(k.faces), side[0], "rock", side[1])]
+    tall = float((top - low).max())
+    bottom = _pick(doc, b.bottom_material or b.material, max(tall, thickness_of(doc)))
+    side = (earth_cut.CUT, None) if earth_cut.is_cut(doc.material(b.material)) else _pick(doc, b.material, tall)
+    parts = [earth_cut.wall(xz, top, low, _chains(border(k.faces)), side[0], doc.seed, side[1], float(d.max()))]
     if b.kind == "block":
         v2, f = flat_faces(rows, cols, d)
         v2 = v2 * (doc.size[0] / (cols - 1), doc.size[1] / (rows - 1))

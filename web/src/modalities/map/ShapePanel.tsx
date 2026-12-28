@@ -123,7 +123,7 @@ export function ShapeSection({ project, doc, catalog, report, commit, onEdit }: 
           )}
           <Row label={tr('Walls')}>
             <NativeSelect size="sm" wrapperClassName="w-full" value={b.material ?? ''} disabled={busy} onChange={(e) => upB({ material: e.target.value || null })}>
-              <option value="">{tr('rock of the map')}</option>
+              <option value="">{tr('cut of the ground')}</option>
               <optgroup label={tr('Materials of the map')}>{doc.materials.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}</optgroup>
               <optgroup label={tr('Other materials')}>{presets.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}</optgroup>
             </NativeSelect>

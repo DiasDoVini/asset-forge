@@ -11,7 +11,7 @@ type Look = { map: THREE.Texture; normalMap: THREE.Texture; roughness: number }
 function useMaterials(surface: Surface | null, used: string[]): Map<string, Look> {
   const gl = useThree((s) => s.gl)
   const [looks, setLooks] = useState<Map<string, Look>>(new Map())
-  const mats = (surface?.materials ?? []).filter((m) => used.includes(m.id))
+  const mats = [...(surface?.materials ?? []), ...(surface?.walls ?? [])].filter((m) => used.includes(m.id))
   const key = mats.map((m) => `${m.id}=${m.albedo_url}`).join('|')
   useEffect(() => {
     let live = true
