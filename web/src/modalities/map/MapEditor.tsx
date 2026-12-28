@@ -621,7 +621,9 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      // a list just used keeps the focus, and has no undo of its own
+      const undoInList = t?.tagName === 'SELECT' && (e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())
+      if (t && !undoInList && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       if (e.type === 'keyup') {
         if (e.code === 'Space') space.current = false
         return
