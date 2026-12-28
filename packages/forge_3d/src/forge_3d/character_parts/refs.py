@@ -61,6 +61,8 @@ class CharacterRefParams(PipelineParams):
     item_in_concept: bool = Field(True, description="part=item: false when the concept does not show it (it is designed in the same style)")
     view: Literal["held", "worn", "free"] = Field("free", description="part=item: held = upright, handle at the bottom; worn = as it sits on the body")
     outfit: str | None = Field(None, description="part=body: the clothes in words; helps when something was hidden by a removed item")
+    hair_up: bool = Field(False, description=(
+        "for long hair: pin it up on the body reference, so it does not merge with the shoulders (the detailed head keeps the real hairstyle)"))
     notes: str | None = Field(None, description='extra instruction, e.g. "keep the glasses"')
     instruction: str | None = Field(None, description="replace the whole instruction (advanced)")
     crop: bool = Field(True, description="part=head: enlarge the head region of a full-body concept first (a separate portrait is better: more pixels)")
@@ -105,7 +107,7 @@ class CharacterRef(Pipeline):
         image.save(src)
         text = params.instruction or {
             "head": lambda: prompts.head(params.remove, params.notes),
-            "body": lambda: prompts.body(params.remove, params.outfit, params.notes),
+            "body": lambda: prompts.body(params.remove, params.outfit, params.notes, params.hair_up),
             "item": lambda: prompts.item(params.item, params.view, params.item_in_concept) + prompts.note(params.notes),
         }[params.part]()
         models = {**MODELS_2D, **(ctx.style("2d").get("models") or {})}

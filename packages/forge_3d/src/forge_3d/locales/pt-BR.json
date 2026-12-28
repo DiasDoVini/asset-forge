@@ -184,5 +184,6 @@
  "chains of bones for hair that hangs below the jaw": "cadeias de ossos para cabelo que passa do queixo",
  "triangles of the lighter versions (LOD1, LOD2...), with textures baked again; empty = none": "triângulos das versões mais leves (LOD1, LOD2...), com texturas refeitas; vazio = nenhuma",
  "turntable, face close-up and pose sheet (needs Blender)": "prévia girando, close do rosto e folha de poses (precisa do Blender)",
- "resolution 1024: refine from 512 instead of sampling 1024 directly. Needs far less video memory for compact subjects that fill the picture (a head close-up); switched on by itself when the memory runs out": "resolução 1024: refinar a partir de 512 em vez de amostrar direto em 1024. Usa bem menos memória de vídeo em assuntos compactos que enchem a imagem (close de cabeça); liga sozinho quando a memória acaba"
+ "resolution 1024: refine from 512 instead of sampling 1024 directly. Needs far less video memory for compact subjects that fill the picture (a head close-up); switched on by itself when the memory runs out": "resolução 1024: refinar a partir de 512 em vez de amostrar direto em 1024. Usa bem menos memória de vídeo em assuntos compactos que enchem a imagem (close de cabeça); liga sozinho quando a memória acaba",
+ "for long hair: pin it up on the body reference, so it does not merge with the shoulders (the detailed head keeps the real hairstyle)": "para cabelo comprido: prender o cabelo na referência do corpo, para não se juntar aos ombros (a cabeça detalhada mantém o penteado de verdade)"
 }

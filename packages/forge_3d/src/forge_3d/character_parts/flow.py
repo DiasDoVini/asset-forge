@@ -48,6 +48,8 @@ class HeadSpec(PartSpec):
 class BodySpec(PartSpec):
     model_config = ConfigDict(title="Body")
     outfit: str | None = Field(None, description="the clothes that stay on the body, in words (helps when a removed item hid part of them)")
+    hair_up: bool = Field(False, description=(
+        "for long hair: pin it up on the body reference, so it does not merge with the shoulders (the detailed head keeps the real hairstyle)"))
 
 
 class ItemSpec(BaseModel):
@@ -192,21 +194,22 @@ def taken_off(p: CharacterPartsParams) -> list[str]:
 
 
 def config_of(step: str, p: CharacterPartsParams, concept: str | None) -> dict[str, Any]:
-    """The settings a step depends on: when they change it is out of date."""
+    """The settings a step depends on: when they change it is out of date.
+    Defaults are left out, so a new option does not make finished steps old."""
     q = QUALITY[p.quality]
     kind, _, which = step.partition(":")
     item = next((i for i in p.items if slug_of(i.name) == which), None)
     worn = [i.name for i in p.items if i.in_concept and i.slot in ("head_top", "face", "neck")]
     return {
         "concept": lambda: {"prompt": p.prompt, "n": p.concepts},
-        "head_ref": lambda: {**p.head.model_dump(), "worn": worn, "steps": q["ref_steps"], "from": concept if not p.head.portrait else None},
-        "body_ref": lambda: {**p.body.model_dump(), "off": taken_off(p), "steps": q["ref_steps"], "from": concept},
+        "head_ref": lambda: {**p.head.model_dump(exclude_defaults=True), "worn": worn, "steps": q["ref_steps"], "from": concept if not p.head.portrait else None},
+        "body_ref": lambda: {**p.body.model_dump(exclude_defaults=True), "off": taken_off(p), "steps": q["ref_steps"], "from": concept},
         "item_ref": lambda: {**item.model_dump(include={"description", "name", "in_concept", "asset"}), "held": SLOT_VIEW.get(item.slot),
                              "steps": q["ref_steps"], "from": concept},
         "head_3d": lambda: {"q": q["head"]}, "body_3d": lambda: {"q": q["body"]}, "item_3d": lambda: {"q": q["item"]},
-        "assembly": lambda: {"cape": p.cape.model_dump() if p.cape else None, "fit": p.head_fit.model_dump(), "height": p.height,
-                             "items": [(slug_of(i.name), i.slot, i.placement.model_dump()) for i in p.items if not i.skip]},
-        "finish": lambda: {"animations": p.animations.model_dump(), "lods": p.lods},
+        "assembly": lambda: {"cape": p.cape.model_dump() if p.cape else None, "fit": p.head_fit.model_dump(exclude_defaults=True), "height": p.height,
+                             "items": [(slug_of(i.name), i.slot, i.placement.model_dump(exclude_defaults=True)) for i in p.items if not i.skip]},
+        "finish": lambda: {"animations": p.animations.model_dump(exclude_defaults=True), "lods": p.lods},
     }[kind]()
 
 
@@ -395,7 +398,7 @@ class CharacterParts(Pipeline):
                 worn = [i.description or i.name for i in p.items if i.in_concept and i.slot in ("head_top", "face", "neck")]
                 ref |= {"part": "head", "remove": p.head.remove + worn, "notes": p.head.notes, "crop": not p.head.portrait}
             elif kind == "body_ref":
-                ref |= {"part": "body", "remove": taken_off(p), "outfit": p.body.outfit, "notes": p.body.notes}
+                ref |= {"part": "body", "remove": taken_off(p), "outfit": p.body.outfit, "hair_up": p.body.hair_up, "notes": p.body.notes}
             else:
                 ref |= {"part": "item", "item": item.description or item.name, "item_in_concept": item.in_concept,
                         "view": SLOT_VIEW.get(item.slot, "worn")}

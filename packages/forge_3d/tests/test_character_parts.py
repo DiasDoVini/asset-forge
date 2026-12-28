@@ -1,5 +1,6 @@
 """Characters by parts: the geometry of joining, the rig's extra bones, and the bookkeeping of a build."""
 import json
+import re
 import struct
 
 import numpy as np
@@ -187,7 +188,9 @@ def test_prompts_name_what_to_remove_and_keep():
     text = prompts.body(["cape", "sword"], "blue tunic and brown boots")
     assert "Remove the cape and sword." in text and "blue tunic and brown boots" in text and "separated fingers" in text
     assert "{" not in text + prompts.head() + prompts.item("round shield", "held")
-    assert "same character face, unchanged" in prompts.head(["crown"]) and "the crown" in prompts.head(["crown"])
+    assert "exact same head, unchanged" in prompts.head(["crown"]) and "the crown" in prompts.head(["crown"])
+    assert not re.search("hair|beard|glove", prompts.head() + prompts.body())      # the editor adds whatever is named
+    assert "hair is pinned up" in prompts.body(hair_up=True)
 
 
 # ---- the build ----

@@ -2,7 +2,8 @@
 
 Rules behind the wording: always derive from the approved picture (never from another edit), say what must stay before what
 changes, and ask for light the texture baker can live with. A head whose face is *described* again loses its identity, so
-the head instruction only takes things away.
+the head instruction only takes things away. Things a character may not have (hair, gloves) are not named either: the editor
+adds what it reads.
 """
 from __future__ import annotations
 
@@ -10,19 +11,20 @@ LIGHT = "Even neutral white studio lighting, no rim light, no colored light, no 
 BACKGROUND = "Plain light gray background."
 
 HEAD = (
-    "Close-up portrait of the head. Keep this exact same character face, unchanged: same face shape, eyes, eyebrows, nose, "
-    "mouth, skin tone, facial hair, hairstyle and hair color, same art style. Only do this: remove {remove}all clothing, armor, "
+    "Close-up portrait of the head. Keep this exact same head, unchanged: same head shape and silhouette, same top of the head, "
+    "same face, eyes, eyebrows, nose, mouth and skin tone, same art style. Only do this: remove {remove}all clothing, armor, "
     "collar and accessories below the chin, leaving a bare neck{neck}; turn the head to a straight front view, looking at the "
-    "camera, with a calm neutral expression and closed lips. Open eyes with a dark pupil and visible white sclera. The hair is "
-    "complete, made of thick clean sculpted strands.{notes} " + LIGHT + " " + BACKGROUND +
-    " The whole head and hair visible with a margin around it.")
+    "camera, with a calm neutral expression and closed lips. Open eyes with a dark pupil and visible white sclera.{notes} " + LIGHT + " " + BACKGROUND +
+    " The whole head is visible with a margin around it.")
 
 BODY = (
     "Turn this into a clean 3D character body reference: one single figure, whole body from the top of the head to the soles, "
     "perfectly straight front view, symmetrical A-pose, arms straight and held 40 degrees away from the body, legs straight and "
-    "slightly apart, hands empty, open and relaxed, with separated fingers; the same gloves or gauntlets stay on "
-    "the hands if the character wears any.{remove} Hair is pinned up close to the head, nothing hangs on the neck or shoulders. Keep the same face, body proportions, clothes, armor, colors and art style: {outfit}.{notes} "
+    "slightly apart, hands empty, open and relaxed, with separated fingers, covered or bare exactly as in the picture."
+    "{remove}{hair} Keep the same head, face, body proportions, clothes, colors and art style: {outfit}.{notes} "
     + LIGHT + " " + BACKGROUND)
+
+HAIR_UP = " The hair is pinned up close to the head, nothing hangs on the neck or shoulders."
 
 ITEM = (
     "Show only the {item} from this picture, alone, nothing else: no person, no hands, no body, no other objects. Keep its exact "
@@ -59,9 +61,9 @@ def head(remove: list[str] = (), notes: str | None = None) -> str:
     return HEAD.format(remove=f"the {what}, " if what else "", neck=" that ends in a clean cut, no shoulders", notes=note(notes))
 
 
-def body(remove: list[str] = (), outfit: str | None = None, notes: str | None = None) -> str:
+def body(remove: list[str] = (), outfit: str | None = None, notes: str | None = None, hair_up: bool = False) -> str:
     what = listed(list(remove))
-    return BODY.format(remove=f" Remove the {what}." if what else "", outfit=(outfit or "the same outfit as in the picture").strip().rstrip("."),
+    return BODY.format(remove=f" Remove the {what}." if what else "", hair=HAIR_UP if hair_up else "", outfit=(outfit or "the same outfit as in the picture").strip().rstrip("."),
                        notes=note(notes))
 
 
