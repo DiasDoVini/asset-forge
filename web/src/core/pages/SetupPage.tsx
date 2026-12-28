@@ -16,6 +16,9 @@ import { PageBody, PageHeader } from '../components/PageHeader'
 import { ErrorState } from '../components/PageState'
 import { tr } from '@/core/i18n'
 
+/** The server sends these labels in English. */
+const INSTALL: Record<string, string> = { Install: tr('Install'), Download: tr('Download'), 'Download and convert': tr('Download and convert'), 'Connect models folder': tr('Connect models folder') }
+
 const STATE: Record<SetupItem['state'], { label: string; tone: string; icon: ReactNode }> = {
   ok: { label: tr('Ready'), tone: 'text-emerald-300', icon: <CheckCircle2 className="size-4 text-emerald-500" /> },
   partial: { label: tr('Incomplete'), tone: 'text-amber-300', icon: <AlertTriangle className="size-4 text-amber-500" /> },

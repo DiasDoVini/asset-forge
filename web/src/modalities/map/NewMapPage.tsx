@@ -160,9 +160,9 @@ function NewMapInner({ project }: { project: Project }) {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {(catalog.data?.templates ?? []).map((t) => (
               <button key={t.id} aria-pressed={t.id === template} onClick={() => setTemplate(t.id)}
-                className={`rounded-2xl border p-4 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${t.id === template ? 'border-primary bg-primary/10' : 'bg-card/60 hover:border-primary/40 hover:bg-card'}`}>
+                className={`flex flex-col rounded-2xl border p-4 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${t.id === template ? 'border-primary bg-primary/10' : 'bg-card/60 hover:border-primary/40 hover:bg-card'}`}>
                 <span className="flex items-baseline justify-between gap-2 font-medium">{t.title}<span className="shrink-0 text-xs font-normal text-muted-foreground">{t.default_size} m</span></span>
-                <span className="mt-1 line-clamp-3 block text-sm text-muted-foreground">{t.description}</span>
+                <span className="mt-1 line-clamp-3 text-sm text-muted-foreground">{t.description}</span>
               </button>
             ))}
           </div>
