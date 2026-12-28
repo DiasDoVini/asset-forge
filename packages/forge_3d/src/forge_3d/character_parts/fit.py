@@ -333,6 +333,9 @@ def attach_head(head: trimesh.Trimesh, body: trimesh.Trimesh, *, scale: float = 
     tones = Tones(main_color(c[front], crown) if front.sum() > 50 else np.array([0.8, 0.6, 0.5]), crown)
     skin_h = smooth_faces(head, tones.is_skin(hc)) > 0.5
     hair_h = smooth_faces(head, tones.is_hair(hc)) > 0.5
+    lab = islands(head, hair_h)
+    if (lab >= 0).any():                                     # patches that never reach the head are pale skin or a collar
+        hair_h &= np.isin(lab, np.unique(lab[(lab >= 0) & (hv[:, 1] > chin)]))
     bv, bc = body.triangles_center, face_colors(body)
     dist, near = cKDTree(hv).query(bv)
     p, n, c = sample_colors(body)
@@ -422,7 +425,12 @@ def attach_head(head: trimesh.Trimesh, body: trimesh.Trimesh, *, scale: float = 
     center = body.triangles_center
     height = np.bincount(lab, center[:, 1]) / np.maximum(count, 1)
     rad = np.bincount(lab, np.hypot(center[:, 0] - axis[0], center[:, 2] - axis[1])) / np.maximum(count, 1)
-    scraps = (count < 0.01 * len(body.faces)) & (height > neck - 0.02 * H) & (rad < 0.09 * H)
+    small = count < 0.01 * len(body.faces)
+    scraps = small & (height > neck - 0.02 * H) & (rad < 0.09 * H)
+    scraps |= small & (height > chin) & (rad < 0.17 * H)       # crumbs of the old face, floating in front of the new one
+    if btones.distinct:
+        hairy = np.bincount(lab, btones.is_hair(face_colors(body), 0.3)) / np.maximum(count, 1)
+        scraps |= small & (hairy > 0.6) & (height > neck - 0.12 * H) & (rad < 0.13 * H)
     body = keep_faces(body, ~scraps[lab])
     rep.removed_faces = before - len(body.faces)
 
@@ -525,6 +533,27 @@ def head_joints(skel, neck: NeckReport, scale: float, reference=None) -> None:
     leaf = joints.get("Head_leaf")
     if leaf is not None:
         leaf.position = head + up_head / np.linalg.norm(up_head) * 0.7 * size
+    if reference is not None:
+        spine_joints(joints, at)
+
+
+def spine_joints(joints: dict, at: dict[str, np.ndarray]) -> None:
+    """Lay the spine out from hips to neck with the curve of the reference. A spine fitted on armour or a big chest zigzags,
+    and clips would then bend the trunk by the difference."""
+    chain = ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01"]
+    if any(n not in joints or n not in at for n in chain):
+        return
+    low, high = np.asarray(joints["pelvis"].position, dtype=np.float64).copy(), np.asarray(joints["neck_01"].position)
+    ref_low, ref = at["pelvis"], at["neck_01"] - at["pelvis"]
+    rise = (high[1] - low[1]) / max(ref[1], 1e-9)
+    limit = 0.03 * high[1]
+    low[2] += float(np.clip(high[2] - ref[2] * rise - low[2], -limit, limit))
+    lean = (high - low) - ref * rise                                  # what the limit left over, spread along the spine
+    for n in chain[:-1]:
+        d = at[n] - ref_low
+        joints[n].position = low + d * rise + lean * (d[1] / max(ref[1], 1e-9))
+    if "root" in joints:
+        joints["root"].position = np.array([low[0], joints["root"].position[1], low[2]])
 
 
 # ---- items ---------------------------------------------------------------------------------------

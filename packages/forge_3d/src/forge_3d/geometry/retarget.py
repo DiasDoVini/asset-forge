@@ -157,7 +157,7 @@ def retarget(source: GltfSkeleton, clip: SampledClip, target: Skeleton, *, name:
         if kid is not None:
             kb = mapped.get(kid.name) or ALIGN_ALIASES.get(unreal_name(kid.name))
             kb = kb if kb in src else None
-        if b is None or kb is None:
+        if b is None or kb is None or j.parent is None:  # the root stays upright: engines read its motion
             align[j.name] = inherited
             continue
         d_t = np.asarray(kid.position) - np.asarray(j.position)

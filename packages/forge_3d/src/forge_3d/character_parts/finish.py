@@ -115,9 +115,10 @@ class CharacterFinish(Pipeline):
         parts = load_parts(input_file(ctx))
         body, head, cape = parts.pop("body"), parts.pop("head"), parts.pop("cape", None)
         skel = skeleton_from(info)
+        t = info["neck"].get("tones")
         ctx.progress(0.03, "skeleton and weights")
         rigged = build(body, head, skel, [Item(n, info["slots"].get(n, "back"), m) for n, m in parts.items()], cape,
-                       hair=params.hair_bones, on_log=ctx.log)
+                       hair=params.hair_bones, tones=fit.Tones(np.array(t["skin"]), np.array(t["hair"])) if t else None, on_log=ctx.log)
         ctx.log(f"{len(rigged.rig.bones)} bones; {len(rigged.mesh.faces)} triangles in {len(skin_pieces(rigged.mesh))} meshes")
         clips = _clips_for(params.animations, skel, ctx, (0.12, 0.22))
         ctx.progress(0.22, "cloth and prop motion")

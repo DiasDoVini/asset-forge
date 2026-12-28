@@ -23,7 +23,7 @@ from .. import blender
 from ..geometry import skeleton as sk
 from ..geometry.anim import Clip, Key, Part, Rig, Skin, Track, join_pieces, world_matrices
 from ..geometry.retarget import PRIMARY_CHILD, FINGERS
-from .fit import hand_frame, smoothstep
+from .fit import Tones, face_colors, hand_frame, smooth_faces, smoothstep
 
 Log = Callable[[str], None]
 CAPE_COLS, CAPE_ROWS = 5, 5
@@ -169,7 +169,25 @@ def _sheet_joints(points: np.ndarray, u: np.ndarray, t: np.ndarray, cols: int, r
 
 # ---- building ------------------------------------------------------------------------------------
 
-def _hanging_hair(head: trimesh.Trimesh, pos: dict[str, np.ndarray], H: float) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+def _diffuse(mesh: trimesh.Trimesh, values: np.ndarray, steps: int) -> np.ndarray:
+    """Values averaged over the surface; copies of a vertex at texture seams get the same one, so seams stay closed."""
+    from scipy.sparse import coo_matrix, diags
+
+    key = np.round(np.asarray(mesh.vertices) / max(float(mesh.scale), 1e-9) * 1e6).astype(np.int64)
+    _, first, ids = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    ids = ids.ravel()
+    f = ids[np.asarray(mesh.faces)]
+    a, b = f[:, [0, 1, 2]].ravel(), f[:, [1, 2, 0]].ravel()
+    A = coo_matrix((np.ones(2 * len(a)), (np.r_[a, b], np.r_[b, a])), shape=(len(first),) * 2).tocsr()
+    A.data[:] = 1
+    A = diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
+    x = values[first]
+    for _ in range(steps):
+        x = 0.5 * x + 0.5 * (A @ x)
+    return x[ids]
+
+
+def _hanging_hair(head: trimesh.Trimesh, pos: dict[str, np.ndarray], H: float, strands: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """(mask, u, t) of hair that falls below the jaw, None when there is not enough of it."""
     v = np.asarray(head.vertices)
     neck, top = pos["neck_01"], pos["Head"]
@@ -177,7 +195,7 @@ def _hanging_hair(head: trimesh.Trimesh, pos: dict[str, np.ndarray], H: float) -
     r = np.hypot(v[:, 0] - neck[0], v[:, 2] - neck[2])
     ang = np.arctan2(v[:, 0] - neck[0], -(v[:, 2] - neck[2]))        # 0 = straight back
     column = np.percentile(r[np.abs(v[:, 1] - neck[1]) < 0.01 * H], 30) if (np.abs(v[:, 1] - neck[1]) < 0.01 * H).any() else 0.03 * H
-    mask = (v[:, 1] < level) & (r > 1.35 * column) & (np.abs(ang) < 2.4)
+    mask = (v[:, 1] < level) & (r > 1.35 * column) & (np.abs(ang) < 2.4) & strands
     low = float(v[mask, 1].min()) if mask.any() else level
     if mask.mean() < 0.03 or level - low < 0.06 * H:
         return None
@@ -185,7 +203,7 @@ def _hanging_hair(head: trimesh.Trimesh, pos: dict[str, np.ndarray], H: float) -
 
 
 def build(body: trimesh.Trimesh, head: trimesh.Trimesh, skel: sk.Skeleton, items: list[Item], cape: trimesh.Trimesh | None,
-          *, hair: bool = True, units: str = "m", on_log: Log | None = None) -> Rigged:
+          *, hair: bool = True, tones: Tones | None = None, units: str = "m", on_log: Log | None = None) -> Rigged:
     pos = {j.name: np.asarray(j.position, dtype=np.float64) for j in skel.joints}
     H = max(pos["Head"][1] * 1.15, 1e-6)
     index = {j.name: i for i, j in enumerate(skel.joints)}
@@ -197,12 +215,19 @@ def build(body: trimesh.Trimesh, head: trimesh.Trimesh, skel: sk.Skeleton, items
     seam = float(np.percentile(hv[np.hypot(hv[:, 0] - pos["neck_01"][0], hv[:, 2] - pos["neck_01"][2]) < 0.05 * H, 1], 0.5))
     up = smoothstep((hv[:, 1] - (pos["neck_01"][1] + 0.3 * (pos["Head"][1] - pos["neck_01"][1]))) / max(0.9 * (pos["Head"][1] - pos["neck_01"][1]), 1e-6))
     far = smoothstep((np.hypot(hv[:, 0] - pos["neck_01"][0], hv[:, 2] - pos["neck_01"][2]) - 0.05 * H) / (0.02 * H))
-    up = np.maximum(up, far)                                # hair and beard hang from the head, not from the neck
+    strands = np.ones(len(hv), bool)
+    if tones is not None:
+        strands[:] = False
+        strands[np.asarray(head.faces)[smooth_faces(head, tones.is_hair(face_colors(head))) > 0.5].ravel()] = True
+    low_skin = ~strands & (hv[:, 1] < pos["neck_01"][1])
+    up = np.maximum(up, far * ~low_skin)                    # hair and beard hang from the head, not from the neck
+    on_body = far * low_skin                                # shoulders that came with the head move with the body's
+    far = far * ~low_skin
     ideal = np.zeros_like(wh)
     ideal[:, index["Head"]], ideal[:, index["neck_01"]] = up, 1 - up
     _, near = cKDTree(np.asarray(body.vertices)).query(hv)
-    own = (smoothstep((hv[:, 1] - seam) / (0.03 * H)) * (1 - far) + far)[:, None]
-    wh = ideal * own + wb[near] * (1 - own)
+    own = ((smoothstep((hv[:, 1] - seam) / (0.03 * H)) * (1 - far) + far) * (1 - on_body))[:, None]
+    wh = _diffuse(head, ideal * own + wb[near] * (1 - own), 4)
 
     dense: dict[str, tuple[trimesh.Trimesh, dict[str, np.ndarray]]] = {}
 
@@ -225,12 +250,12 @@ def build(body: trimesh.Trimesh, head: trimesh.Trimesh, skel: sk.Skeleton, items
 
     dense["body"] = (body, humanoid(wb))
     head_w = humanoid(wh)
-    found = _hanging_hair(head, pos, H) if hair else None
+    found = _hanging_hair(head, pos, H, strands) if hair else None
     if found:
         mask, u, t = found
         ch = Chains("hair", "Head", _sheet_joints(hv[mask], u[mask], t[mask], 5, 3))
         add_chain(ch)
-        share = smoothstep(t / 0.25) * mask
+        share = _diffuse(head, smoothstep(t / 0.4) * mask, 25)         # no hard border with what stays on the head
         head_w = {k: w * (1 - share) for k, w in head_w.items()}
         head_w.update(sheet(ch, _sheet_weights(u, t, 5, 3) * share[:, None, None]))
         if on_log:
@@ -362,7 +387,8 @@ def simulate(rigged: Rigged, clip: Clip, ch: Chains, capsules, fps: float = 30.0
     dt = 1 / (fps * sub)
     x = parent_pos[0].copy()
     speed = np.zeros_like(x)
-    stiff = np.linspace(0.10, 0.015, R + 1)[None, :, None] * (1.8 if ch.prefix == "hair" else 1.0)
+    ends = (0.05, 0.008) if ch.prefix == "hair" else (0.02, 0.0004)   # share of the modelled shape taken back per step
+    stiff = np.geomspace(*ends, R + 1)[None, :, None]
     caps = [(pose[n], a - pivot[n], b - pivot[n], r) for n, a, b, r in capsules]
     history = np.empty((frames, C, R + 1, 3))
 
