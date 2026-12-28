@@ -90,7 +90,7 @@ export function ParticleCanvas({ sys, textures, playing = true, size = 512, seed
   return (
     <div className="relative flex size-full items-center justify-center">
       <canvas ref={cv} width={size} height={size} className={cn('aspect-square max-h-full max-w-full', className)} />
-      <span className="absolute right-2 bottom-1 font-mono text-[10px] text-white/40">{tr('{count} particles', { count })}</span>
+      <span className="absolute right-2 bottom-1 font-mono text-[10px] text-white/60">{tr('{count} particles', { count })}</span>
     </div>
   )
 }

@@ -24,6 +24,7 @@ import {
 } from './tools'
 import { ValidationPanel } from './ValidationPanel'
 import { tr } from '@/core/i18n'
+import { ruleText } from './specText'
 
 export type PixelSide = 'R' | 'L' | 'both'
 export type PixelSaveArgs = { map: PixelMap; side: PixelSide; paletteGroup: string | null }
@@ -129,6 +130,7 @@ export function PixelEditor(props: PixelEditorProps) {
     [grid, legend, outlineAuto, outlineColor, initial.side, initial.shade_L],
   )
   const mapKey = JSON.stringify(map)
+  const blank = Object.keys(map.legend).length === 0 // nothing drawn yet: nothing to check
   const specKey = typeof specRef === 'string' ? specRef : JSON.stringify(specRef)
   const [report, setReport] = useState<PixelReport | null>(null)
   const [vErr, setVErr] = useState<string | null>(null)
@@ -136,6 +138,11 @@ export function PixelEditor(props: PixelEditorProps) {
   const [checkId, setCheckId] = useState<string | null>(null)
   useEffect(() => {
     let live = true
+    if (blank) {
+      setReport(null)
+      setVErr(null)
+      return
+    }
     const t = window.setTimeout(async () => {
       setVLoading(true)
       try {
@@ -155,7 +162,7 @@ export function PixelEditor(props: PixelEditorProps) {
       window.clearTimeout(t)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapKey, project.slug, specKey, group])
+  }, [mapKey, blank, project.slug, specKey, group])
   const highlight = useMemo(() => {
     const c = report?.checks.find((k) => k.id === checkId)
     return c ? extractHighlight(c.data) : null
@@ -481,10 +488,10 @@ export function PixelEditor(props: PixelEditorProps) {
             <span>{W}×{H}</span>
             {hv ? (
               <span>
-                x{hv[0]} y{hv[1]} <span className="opacity-60">{tr('(Unity {hv},{H})', { hv: hv[0], H: H - 1 - hv[1] })}</span>{' '}
+                x{hv[0]} y{hv[1]} <span className="opacity-85">{tr('(Unity {hv},{H})', { hv: hv[0], H: H - 1 - hv[1] })}</span>{' '}
                 {hvColor === TRANSPARENT ? tr('transparent') : `${intToHex(hvColor)} '${legend.charOf.get(hvColor) ?? '?'}'`}
               </span>
-            ) : <span className="opacity-60">{tr('wheel: zoom · middle button/Space/Alt+drag: pan · right button: erase')}</span>}
+            ) : <span className="opacity-85">{tr('wheel: zoom · middle button/Space/Alt+drag: pan · right button: erase')}</span>}
             <span className={cn('ml-auto', spec.max_colors && used.length > spec.max_colors && 'text-red-400')}>
               {tr('{count}{value} colors', { count: used.length, value: spec.max_colors ? `/${spec.max_colors}` : '' })}
             </span>
@@ -507,15 +514,17 @@ export function PixelEditor(props: PixelEditorProps) {
               setColor(c)
               if (tool === 'eraser' || tool === 'picker' || tool === 'select') setTool('pencil')
             }} offPalette={offPalette} coreCount={coreCount} />
-            <label className="flex items-center gap-2 pt-1 text-xs">
+            <label className="flex flex-wrap items-center gap-x-2 pt-1 text-xs">
               <input type="checkbox" checked={outlineAuto} onChange={(e) => setOutlineAuto(e.target.checked)} />
-              {tr('Automatic outline')}{' '}<span className="inline-block size-3 rounded-sm border" style={{ background: intToHex(outlineColor) }} />
-              <span className="text-muted-foreground">{tr('(spec: {outline})', { outline: spec.outline })}</span>
+              <span className="whitespace-nowrap">{tr('Automatic outline')}</span><span className="inline-block size-3 rounded-sm border" style={{ background: intToHex(outlineColor) }} />
+              <span className="text-muted-foreground">{tr('(spec: {outline})', { outline: ruleText(spec.outline) })}</span>
             </label>
           </section>
           <section className="space-y-1.5">
             <h4 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{tr('Validators')}</h4>
-            <ValidationPanel report={report} error={vErr} loading={vLoading} selected={checkId} onSelect={onSelectCheck} />
+            {blank
+              ? <p className="text-xs text-muted-foreground">{tr('Draw something to see the checks.')}</p>
+              : <ValidationPanel report={report} error={vErr} loading={vLoading} selected={checkId} onSelect={onSelectCheck} />}
           </section>
           <section className="space-y-2 border-t pt-3">
             <div className="flex items-center gap-2 text-xs">

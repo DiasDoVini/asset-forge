@@ -13,6 +13,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { tr } from '@/core/i18n'
+import { TERRAIN_SHAPES, shownName } from './names'
 import { AssetRefPicker } from './AssetRefPicker'
 import type { Selection } from './draw'
 import { KitBatch } from './KitBatch'
@@ -92,7 +93,7 @@ export function MaterialSelect({ doc, value, onChange, empty = tr('(none)') }: {
   return (
     <NativeSelect size="sm" wrapperClassName="w-full" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">{empty}</option>
-      {doc.materials.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+      {doc.materials.map((m) => <option key={m.id} value={m.id}>{shownName(m)}</option>)}
     </NativeSelect>
   )
 }
@@ -318,7 +319,7 @@ function MapSettings({ project, mapRef, doc, catalog, commit, onTextures }: { pr
       ) : undefined}>
         <Row label={tr('Generator')}>
           <NativeSelect size="sm" wrapperClassName="w-full" value={t.generator} onChange={(e) => upT({ generator: e.target.value as typeof t.generator })}>
-            {['flat', 'hills', 'mountains', 'island', 'valley', 'plateaus'].map((g) => <option key={g} value={g}>{g}</option>)}
+            {['flat', 'hills', 'mountains', 'island', 'valley', 'plateaus'].map((g) => <option key={g} value={g}>{TERRAIN_SHAPES[g]}</option>)}
           </NativeSelect>
         </Row>
         <Row label={tr('Base level')}><Num value={t.base} step={0.05} min={0} max={1} onChange={(v) => upT({ base: v ?? 0 })} /></Row>
@@ -338,7 +339,7 @@ function MapSettings({ project, mapRef, doc, catalog, commit, onTextures }: { pr
           <div key={m.id} className="space-y-1 rounded-md border p-1.5">
             <div className="flex items-center gap-1.5">
               <img src={mapApi.swatchUrl(m.preset, m.color, m.color2)} alt="" className="size-8 rounded" />
-              <div className="min-w-0 flex-1"><Text value={m.name || m.id} onChange={(v) => upM(m.id, { name: v })} /></div>
+              <div className="min-w-0 flex-1"><Text value={shownName(m)} onChange={(v) => upM(m.id, { name: v })} /></div>
               <NativeSelect size="sm" aria-label={tr('Texture preset')} value={m.preset} onChange={(e) => upM(m.id, { preset: e.target.value })}>
                 {(catalog?.materials ?? []).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
               </NativeSelect>
@@ -814,15 +815,15 @@ export function LayersPanel({ doc, commit, hidden, setHidden }: { doc: MapDoc; c
     <div className="space-y-1 text-xs">
       {doc.layers.map((l) => (
         <div key={l.id} className="flex items-center gap-1.5 rounded border px-2 py-1">
-          <button type="button" aria-label={tr('Show/hide {layer}', { layer: l.name || l.id })}
+          <button type="button" aria-label={tr('Show/hide {layer}', { layer: shownName(l) })}
             onClick={() => { const n = new Set(hidden); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); setHidden(n) }}>
             {hidden.has(l.id) ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
           </button>
-          <button type="button" aria-label={tr('Lock/unlock {layer}', { layer: l.name || l.id })}
+          <button type="button" aria-label={tr('Lock/unlock {layer}', { layer: shownName(l) })}
             onClick={() => commit({ ...doc, layers: doc.layers.map((x) => (x.id === l.id ? { ...x, locked: !x.locked } : x)) })}>
             {l.locked ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5 text-muted-foreground" />}
           </button>
-          <span className="flex-1">{l.name || l.id}</span>
+          <span className="flex-1">{shownName(l)}</span>
           <span className="text-muted-foreground">{counts[l.id] ?? 0}</span>
         </div>
       ))}

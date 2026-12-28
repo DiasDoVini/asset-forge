@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils'
 import { ErrorState, LoadingState } from '../components/PageState'
 import { pipelineTitle } from '../i18n/pipelines'
 import { language, tr } from '@/core/i18n'
+import { fileRole } from '../fileRole'
 
 export default function AssetPage() {
   const { project: slug = '', asset = '', version } = useParams()
@@ -194,7 +195,7 @@ function Files({ files, active, onPick }: { files: AssetFile[]; active: string; 
         {files.map((f) => (
           <button key={f.path} onClick={() => onPick(f.path)} className={cn('flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-muted', f.path === active && 'bg-muted')}>
             <span className="truncate">{f.path}</span>
-            <Badge variant="outline" className="ml-auto">{f.role}</Badge>
+            <Badge variant="outline" className="ml-auto">{fileRole(f.role)}</Badge>
           </button>
         ))}
       </div>

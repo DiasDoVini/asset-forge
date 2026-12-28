@@ -314,7 +314,7 @@ export function AudioViewer({ url, asset, project }: ViewerProps) {
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        {tr('Drag on the waveform to select; click to position; space plays/pauses. Each edit creates a new version {value}. For fine adjustments use the Generate tab with “Edit audio”.', { value: vi > 0 ? tr(' (from variation {vi})', { vi: vi + 1 }) : '' })}
+        {tr('Drag on the waveform to select; click to position; space plays/pauses. Each edit creates a new version{value}. For fine adjustments use Transform > “Edit audio”.', { value: vi > 0 ? tr(' (from variation {vi})', { vi: vi + 1 }) : '' })}
       </p>
     </div>
   )

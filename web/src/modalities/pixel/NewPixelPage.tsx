@@ -15,6 +15,7 @@ import { PixelEditor } from './PixelEditor'
 import { allowedColors, blankMap, buildLegend, gridToMap, normHex, safeAreaTopLeft } from './render'
 import { usePixelConfig, useSubmitNav } from './shared'
 import { tr } from '@/core/i18n'
+import { ruleText } from './specText'
 
 const parseRef = (v: string) => {
   const m = /^([a-z0-9][a-z0-9-]*)(?:@v?(\d+))?$/.exec(v)
@@ -128,7 +129,7 @@ function NewPixelInner({ project }: { project: Project }) {
         </label>
         {spec && (
           <span className="text-xs text-muted-foreground">
-            {tr('outline {outline} · alpha {alpha}{value}{tileable} · anchor {anchor}', { outline: spec.outline, alpha: spec.alpha, value: spec.max_colors ? tr(' · max {max_colors} colors', { max_colors: spec.max_colors }) : '', tileable: spec.tileable ? tr(' · tileable') : '', anchor: spec.anchor })}
+            {tr('outline {outline} · alpha {alpha}{value}{tileable} · anchor {anchor}', { outline: ruleText(spec.outline), alpha: ruleText(spec.alpha), value: spec.max_colors ? tr(' · max {max_colors} colors', { max_colors: spec.max_colors }) : '', tileable: spec.tileable ? tr(' · tileable') : '', anchor: ruleText(spec.anchor) })}
           </span>
         )}
       </header>

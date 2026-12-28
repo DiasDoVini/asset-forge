@@ -21,6 +21,7 @@ import {
 } from './geometry'
 import { useHistory } from './history'
 import { AssetsPanel, InspectorPanel, LayersPanel, ReportPanel, ScatterPanel } from './panels'
+import { shownName } from './names'
 import { defaultCell, MAX_TILE_BRUSH, paintTiles, TILE_EMPTY, tileTerrains } from './tiles'
 import { MapScene, type Edit3D } from './scene3d/MapScene'
 import type { SculptMode } from './scene3d/terrain'
@@ -750,7 +751,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
               </NativeSelect>
             ) : (
               <NativeSelect size="sm" aria-label={tr('Material')} value={opts.material} onChange={(e) => set('material', e.target.value)}>
-                {doc.materials.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+                {doc.materials.map((m) => <option key={m.id} value={m.id}>{shownName(m)}</option>)}
               </NativeSelect>
             )}
             <NumberField label={tr('brush')} value={opts.brush} min={0.5} step={0.5} onChange={(v) => set('brush', v)} />
@@ -854,9 +855,9 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
           <div className="flex flex-wrap items-center gap-1 border-t px-3 py-1.5 text-[11px] text-muted-foreground">
             <Layers className="size-3" />
             {doc.layers.map((l) => (
-              <button key={l.id} type="button" className="flex items-center gap-0.5 rounded px-1 hover:bg-muted" title={tr('Show/hide {layer}', { layer: l.name || l.id })}
+              <button key={l.id} type="button" className="flex items-center gap-0.5 rounded px-1 hover:bg-muted" title={tr('Show/hide {layer}', { layer: shownName(l) })}
                 onClick={() => setHidden((h) => { const n = new Set(h); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n })}>
-                {hidden.has(l.id) ? <EyeOff className="size-3" /> : <Eye className="size-3" />}{l.name || l.id}
+                {hidden.has(l.id) ? <EyeOff className="size-3" /> : <Eye className="size-3" />}{shownName(l)}
               </button>
             ))}
           </div>

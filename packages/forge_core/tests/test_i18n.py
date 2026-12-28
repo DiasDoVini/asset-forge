@@ -92,4 +92,5 @@ def test_tr_and_localize(monkeypatch):
     assert i18n.tr("not in the catalog {x}") == "not in the catalog {x}"
     assert i18n.tr("bad {n}", n=1) == "bad 1"       # broken translation falls back to English
     schema = {"properties": {"seed": {"title": "Seed", "default": "Seed", "enum": ["Seed"]}}}
+    assert i18n.localize({"default_criteria": ["Seed", "x"], "ids": ["Seed"]}) == {"default_criteria": ["Semente", "x"], "ids": ["Seed"]}
     assert i18n.localize(schema)["properties"]["seed"] == {"title": "Semente", "default": "Seed", "enum": ["Seed"]}
