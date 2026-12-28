@@ -296,6 +296,18 @@ def test_pipeline_runs_stage_by_stage(tmp_path, monkeypatch):
     go(redo=["head_3d"], mode="one_shot")
     assert made == ["head_3d", "assembly", "finish"]
 
+    def approving(self, ctx, b, p, name, seed, span):            # someone approves the body while the head is being made
+        if name == "head_ref":
+            other = flow.load(ctx.project, b.name)
+            flow.review(other, ["body_ref"])
+            flow.save(ctx.project, other)
+        return produce(self, ctx, b, p, name, seed, span)
+    go(redo=["body_ref"], mode="review")
+    monkeypatch.setattr(flow.CharacterParts, "_produce", approving)
+    made.clear()
+    go(redo=["head_ref"])
+    assert made == ["head_ref", "body_3d"]
+
 
 # ---- server, agents, generation ----
 

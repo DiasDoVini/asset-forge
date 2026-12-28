@@ -288,6 +288,7 @@ class CharacterParts(Pipeline):
         names = [s for s, _, _ in order(p)]
         while True:
             ctx.check_cancelled()
+            self._news(ctx, b)
             todo = next((s for s in plan(b) if s["todo"] and s["ready"]), None)
             if todo is None:
                 break
@@ -331,25 +332,34 @@ class CharacterParts(Pipeline):
 
     # ---- steps ---------------------------------------------------------------------------------------
 
+    @staticmethod
+    def _news(ctx: Context, b: Build, made: str | None = None) -> None:
+        """Verdicts given while this run was busy count too."""
+        now = load(ctx.project, b.name)
+        b.steps = {**now.steps, **({made: b.steps[made]} if made else {})}
+
     def _make(self, ctx: Context, b: Build, p: CharacterPartsParams, todo: dict, span: tuple[float, float]) -> None:
         name = todo["id"]
         s = b.steps.setdefault(name, Step(id=name))
         if todo["outdated"] and s.asset:
             s.history = (s.history + [s.asset])[-10:]
         ctx.progress(span[0], name)
+        inputs = {n: b.steps[n].asset for n in todo["needs"]}
         try:
             s.asset = self._produce(ctx, b, p, name, (p.seed or 0) + s.seed_offset, span)
         except BaseException as e:
+            self._news(ctx, b, name)
             s.status, s.error = "failed", str(e) or type(e).__name__
             save(ctx.project, b)
             raise
         s.error = None
-        s.inputs = {n: b.steps[n].asset for n in todo["needs"]}
+        s.inputs = inputs
         s.config = _digest(config_of(name, p, b.concept))
         s.status = "approved" if p.mode == "one_shot" or name == "finish" else "review"
         if name == "concept":
             b.concept = s.asset
         s.preview = self._preview(ctx, b, name, s.asset)
+        self._news(ctx, b, name)
         save(ctx.project, b)
         ctx.log(f"{name}: {s.asset}")
 

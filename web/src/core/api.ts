@@ -432,6 +432,8 @@ export const api = {
     req<{ updated: string[] }>('POST', `/api/projects/${enc(slug)}/assets/organize`, body),
 
   characterBuilds: (slug: string) => req<CharacterBuild[]>('GET', `/api/projects/${enc(slug)}/characters`),
+  reviewCharacter: (slug: string, name: string, body: { approve?: string[]; redo?: string[] }) =>
+    req<CharacterBuild>('POST', `/api/projects/${enc(slug)}/characters/${enc(name)}/review`, body),
   refiners: () => req<{ refiners: RefinerInfo[]; api_critic: { available: boolean; detail: string } }>('GET', '/api/refiners'),
   refineSessions: (slug: string) => req<RefineSession[]>('GET', `/api/projects/${enc(slug)}/refine`),
   refineSession: (slug: string, id: string) => req<RefineSession>('GET', `/api/projects/${enc(slug)}/refine/${enc(id)}`),

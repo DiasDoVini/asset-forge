@@ -94,6 +94,16 @@ export function CharacterBuildPanel({ asset, project }: PanelProps) {
     }
   }
 
+  // while a run is working the verdict goes straight to it: approved parts continue in the same run
+  const judge = async (target: string, id: string, v: "approve" | "redo") => {
+    try {
+      await api.reviewCharacter(project.slug, target, { [v]: [id] })
+      await qc.invalidateQueries({ queryKey: ["characters", project.slug] })
+    } catch (e) {
+      toast.error(String(e).replace(/^Error: /, ""))
+    }
+  }
+
   const judged = Object.values(marks).some(Boolean)
   const canGo = !busy && (!build || judged || build.runnable.length > 0)
 
@@ -101,8 +111,8 @@ export function CharacterBuildPanel({ asset, project }: PanelProps) {
     <div className="flex h-full min-h-[560px] w-full gap-3">
       <div className="min-w-0 flex-1 space-y-5 overflow-y-auto rounded-lg bg-muted/30 p-4">
         {build ? (
-          <Stages build={build} project={project.slug} marks={marks} busy={!!busy}
-            onMark={(id, v) => setMarks((m) => ({ ...m, [id]: m[id] === v ? undefined : v }))} />
+          <Stages build={build} project={project.slug} marks={marks}
+            onMark={(id, v) => (busy ? void judge(build.name, id, v) : setMarks((m) => ({ ...m, [id]: m[id] === v ? undefined : v })))} />
         ) : (
           <div className="max-w-2xl space-y-3 text-sm">
             <h3 className="text-base font-semibold">{tr("From this picture to a game character, part by part")}</h3>
@@ -180,8 +190,8 @@ export function CharacterBuildPanel({ asset, project }: PanelProps) {
   )
 }
 
-function Stages({ build, project, marks, busy, onMark }: {
-  build: CharacterBuild; project: string; marks: Record<string, "approve" | "redo" | undefined>; busy: boolean
+function Stages({ build, project, marks, onMark }: {
+  build: CharacterBuild; project: string; marks: Record<string, "approve" | "redo" | undefined>
   onMark: (id: string, v: "approve" | "redo") => void
 }) {
   return (
@@ -193,7 +203,7 @@ function Stages({ build, project, marks, busy, onMark }: {
           <section key={title} className="space-y-2">
             <h3 className="text-sm font-semibold">{title}</h3>
             <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]">
-              {steps.map((s) => <StepCard key={s.id} step={s} project={project} mark={marks[s.id]} busy={busy} onMark={(v) => onMark(s.id, v)} />)}
+              {steps.map((s) => <StepCard key={s.id} step={s} project={project} mark={marks[s.id]} onMark={(v) => onMark(s.id, v)} />)}
             </div>
           </section>
         )
@@ -202,8 +212,8 @@ function Stages({ build, project, marks, busy, onMark }: {
   )
 }
 
-function StepCard({ step, project, mark, busy, onMark }: {
-  step: BuildStep; project: string; mark?: "approve" | "redo"; busy: boolean; onMark: (v: "approve" | "redo") => void
+function StepCard({ step, project, mark, onMark }: {
+  step: BuildStep; project: string; mark?: "approve" | "redo"; onMark: (v: "approve" | "redo") => void
 }) {
   const link = step.asset?.includes("@v") ? splitRef(step.asset) : null
   const title = stepTitle(step.id)
@@ -222,12 +232,12 @@ function StepCard({ step, project, mark, busy, onMark }: {
         {step.error && step.status === "failed" && <p className="text-xs text-destructive">{step.error}</p>}
         <div className="flex flex-wrap items-center gap-1">
           {step.status === "review" && !step.todo && (
-            <Button size="sm" variant={mark === "approve" ? "default" : "outline"} aria-pressed={mark === "approve"} disabled={busy} onClick={() => onMark("approve")}>
+            <Button size="sm" variant={mark === "approve" ? "default" : "outline"} aria-pressed={mark === "approve"} onClick={() => onMark("approve")}>
               <Check className="size-3.5" />{tr("Approve")}
             </Button>
           )}
           {step.asset && (
-            <Button size="sm" variant={mark === "redo" ? "destructive" : "ghost"} aria-pressed={mark === "redo"} disabled={busy} onClick={() => onMark("redo")}>
+            <Button size="sm" variant={mark === "redo" ? "destructive" : "ghost"} aria-pressed={mark === "redo"} onClick={() => onMark("redo")}>
               <RotateCcw className="size-3.5" />{tr("Redo")}
             </Button>
           )}
