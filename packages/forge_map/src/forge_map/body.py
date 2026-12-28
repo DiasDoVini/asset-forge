@@ -4,8 +4,8 @@ and the engine packages use the same ones:
 - `mesh.terrain_arrays`    the ground, cut along the outline (terrain.glb)
 - `body_volume`            walls and bottom: part of `Built.volume_meshes`, so of volumes.glb
 - `sea_body`, `trim_water` the sea, rivers and lakes: part of `Built.water_bodies`, so of water.glb
-- `cells_outside`, `rim`   for engines whose terrain is a square grid: the cells to leave out, and the thin strip of
-                           ground between them and the outline
+- `cells_outside`, `engine_meshes`   for engines whose terrain is a square grid: the cells to leave out, and the thin
+                           strip of ground between them and the outline, with the walls and bottom that meet it
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from dataclasses import replace
 import numpy as np
 
 from .doc import MapDoc
+from .geometry import resample
 from .noise import fbm
 from .outline import (Cut, body_of, border, compact, cut, distance, flat_faces, grid_faces, sampled, shaped, thickness_of)
 from .volumes import Part, Volume, _normals, _rock_id
@@ -265,6 +266,32 @@ def water_bodies(doc: MapDoc, found: list[WaterBody], hm_m: np.ndarray, d: np.nd
 
 
 # ---------------------------------------------------------------- square terrains of the engines
+
+GROUND = "_ground"            # material of the edge strip: a picture of the whole ground (mesh.albedo)
+
+
+def engine_meshes(b, rows: int, cols: int) -> list[Volume]:
+    """What joins a square engine terrain of rows×cols samples, with `cells_outside` left open, to the outline: the strip
+    of ground at the edge, and the walls and bottom of the body. Empty for a map that fills its rectangle without a body."""
+    doc, hm = b.doc, resample(b.height_m, rows, cols)
+    out = []
+    if (r := rim(doc, hm)) is not None:
+        v, f, uv = r
+        gy, gx = np.gradient(hm, doc.size[1] / (rows - 1), doc.size[0] / (cols - 1))
+        n = np.stack([-sampled(gx, doc.size, v[:, 0], v[:, 2]), np.ones(len(v)), -sampled(gy, doc.size, v[:, 0], v[:, 2])], 1)
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        out.append(Volume("_edge", "Edge of the ground", "edge", "terrain", [Part(GROUND, "top", v, n.astype(np.float32), uv, f)]))
+    whole = body_volume(doc, hm, distance(doc, rows, cols), b.lowest_floor)
+    if whole is not None and max(rows, cols) > 257 and body_of(doc).kind != "block":
+        # the underside does not need the detail of the walls, which meet it at the edge all the same
+        from .mesh import mesh_grid
+
+        k = mesh_grid(b)
+        rough = body_volume(doc, resample(b.height_m, *k), distance(doc, *k), b.lowest_floor)
+        if rough is not None:
+            whole = replace(whole, parts=[*whole.parts[:-1], rough.parts[-1]])
+    return [*out, *([whole] if whole else [])]
+
 
 def cells_outside(doc: MapDoc, rows: int, cols: int) -> np.ndarray | None:
     """Of a grid of rows×cols cells over the map, those that are not entirely on the ground. None when all of them are."""

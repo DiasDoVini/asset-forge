@@ -135,18 +135,13 @@ def lines(doc: "MapDoc") -> list[np.ndarray]:
     return [r * (w, h) for r in shares(doc.outline or Outline(), int(np.clip(math.pi * max(w, h), 128, 1440)))]
 
 
-def simplify(ring: np.ndarray, tolerance: float) -> np.ndarray:
-    """Douglas-Peucker on a closed line: fewer points, none of the dropped ones farther than `tolerance`."""
-    a = np.asarray(ring, np.float64)
-    if len(a) <= 4 or tolerance <= 0:
-        return a
-    far = int(np.argmax(np.hypot(*(a - a[0]).T)))      # split at the point farthest from the first
-    if far == 0:
-        return a
-    keep = np.zeros(len(a) + 1, bool)
-    c = np.vstack([a, a[:1]])
-    keep[[0, far, len(a)]] = True
-    todo = [(0, far), (far, len(a))]
+def simplify_line(line: np.ndarray, tolerance: float, fixed: tuple[int, ...] = ()) -> np.ndarray:
+    """Douglas-Peucker: fewer points, none of the dropped ones farther than `tolerance`. `fixed`: points that stay."""
+    c = np.asarray(line, np.float64)
+    marks = sorted({0, len(c) - 1, *fixed})
+    keep = np.zeros(len(c), bool)
+    keep[marks] = True
+    todo = list(zip(marks, marks[1:]))
     while todo:
         i, j = todo.pop()
         if j - i < 2:
@@ -158,7 +153,15 @@ def simplify(ring: np.ndarray, tolerance: float) -> np.ndarray:
         if dist[k] > tolerance:
             keep[i + 1 + k] = True
             todo += [(i, i + 1 + k), (i + 1 + k, j)]
-    out = a[keep[:-1]]
+    return c[keep]
+
+
+def simplify(ring: np.ndarray, tolerance: float) -> np.ndarray:
+    """`simplify_line` for a closed line, split at the point farthest from the first."""
+    a = np.asarray(ring, np.float64)
+    if len(a) <= 4 or tolerance <= 0:
+        return a
+    out = simplify_line(np.vstack([a, a[:1]]), tolerance, (int(np.argmax(np.hypot(*(a - a[0]).T))),))[:-1]
     return out if len(out) >= 3 else a
 
 

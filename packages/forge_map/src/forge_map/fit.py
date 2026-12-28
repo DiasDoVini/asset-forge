@@ -286,13 +286,36 @@ def _followers() -> list[str]:
     return [tr(t.title) for t in TEMPLATES.values() if t.outline]
 
 
-def drop_outside(d: MapDoc) -> int:
-    """Takes away what still stands outside after a layout (decoration): objects off the ground, ways that leave it."""
+def drop_outside(doc: MapDoc) -> MapDoc:
+    """The map without what stands outside its outline: objects and tunnels go away, lanes, roads and trails keep their
+    longest stretch on the ground."""
+    d = doc.model_copy(deep=True)
     floating = {i.id for i in [*d.islands, *d.bridges]}
-    keep = [o for o in d.objects if o.on in floating or ol.contains(d, o.x, o.y)]
-    n = len(d.objects) - len(keep)
-    d.objects = keep
-    return n
+    d.tunnels = [t for t in d.tunnels if ol.edge_distance(d, *np.asarray(t.points, np.float64).reshape(-1, 2).T).min() >= 0]
+    gone = {t.id for t in doc.tunnels} - {t.id for t in d.tunnels}
+    d.objects = [o for o in d.objects if o.on in floating or (o.on not in gone and ol.contains(d, o.x, o.y))]
+    ways = []
+    for p in d.paths:
+        if p.kind not in WAYS or len(p.points) < 2:
+            ways.append(p)
+            continue
+        line = np.asarray(path_points(p), np.float64)
+        room = ol.edge_distance(d, line[:, 0], line[:, 1])
+        if room.min() >= -0.05:
+            ways.append(p)
+            continue
+        on = np.r_[False, room >= min(p.width / 2, 2.0), False].astype(np.int8)
+        starts, ends = np.flatnonzero(np.diff(on) == 1), np.flatnonzero(np.diff(on) == -1)
+        if not len(starts):
+            continue
+        k = int(np.argmax(ends - starts))
+        run = line[starts[k]:ends[k]]
+        if len(run) < 2 or np.hypot(*np.diff(run, axis=0).T).sum() < p.width:
+            continue
+        keep = ol.simplify_line(run, 0.4)
+        ways.append(p.model_copy(update={"points": [(round(float(x), 2), round(float(y), 2)) for x, y in keep], "closed": False}))
+    d.paths = ways
+    return d
 
 
 def info(doc: MapDoc) -> dict[str, Any]:

@@ -4,6 +4,7 @@
 - map.build     saves an edited map document (the web editor and agents) and bakes it again
 - map.fill      adds scatter rules from a prompt ("dense dead forest in the jungle, lamps along the lanes, night")
 - map.link      points objects/scatter of some kinds at assets (any project: other-project:slug)
+- map.shape     changes the outline (circle, triangle, a drawing...), the body under the ground or the size of a map
 - map.textures  generates the materials' textures with AI in the project style (seamless), stored in the map
 
 Each version writes:
@@ -12,7 +13,7 @@ Each version writes:
     base.png          part     — render without objects (background of the web editor)
     heightmap.png     texture  — 16-bit heights (0 = lowest, 65535 = highest)
     terrain.glb       part     — terrain mesh with the baked albedo
-    volumes.glb       part     — floating islands, bridges and tunnels (only when the map has any)
+    volumes.glb       part     — floating islands, bridges, tunnels and the body of the map (only when it has any)
     scatter.json      part     — the scatter instances
     nav.png           part     — navigation overlay (walkable / blocked / water, semi-transparent, see nav.py)
     splat_<i>.png     texture  — material weights, 4 materials per RGBA image (see surface.py)
@@ -36,12 +37,13 @@ from forge_core.i18n import tr
 from forge_core.pipeline import Context
 
 from . import doc as docmod
-from . import nav
+from . import nav, outline
 from .assets import AssetResolver
 from .build import build
 from .materials import average_color, hex_rgb, rgb_hex
 from .noise import fbm
 from .render import RenderOptions, render
+from .shape_params import ShapeParams, body_from, outline_of, size_for
 from .kit import KITS, apply as apply_kit
 from .templates import TEMPLATES, TemplateParams, generate
 from .themes import THEMES
@@ -74,9 +76,9 @@ def _carry_textures(ctx: Context) -> None:
 
 
 def _water_height(b) -> float | None:
-    from .engines.common import water_height
+    from .engines.common import sea_level
 
-    h = water_height(b)
+    h = sea_level(b)
     return None if h is None else round(h, 3)
 
 
@@ -135,6 +137,8 @@ def write_outputs(ctx: Context, d: docmod.MapDoc, render_size: int = 2048, label
                  "zones": len(d.zones), "scatter": len(b.instances), "materials": len(d.materials), "max_height_m": round(top_m, 2),
                  "base_size": list(base.size), "water_height_m": _water_height(b), "nav": nav.stats(b, walk),
                  "surface": srf}
+    if outline.shaped(d):
+        ex["map"]["shape"] = outline.stats(d)
     ex["validation"] = rep.summary()
     ctx.log(tr("map: {objects} objects, {scatter} scattered, report {status}", objects=len(d.objects),
                scatter=len(b.instances), status=tr("OK") if rep.ok else tr("with errors")))
@@ -157,12 +161,13 @@ def tint_to_palette(d: docmod.MapDoc, palette: list[str], amount: float = 0.45) 
 
 # ---------------------------------------------------------------- map.generate
 
-class GenerateParams(PipelineParams):
+class GenerateParams(ShapeParams, PipelineParams):
     template: TemplateId = Field("moba", description="layout: blank, island, highlands, river_valley, town, arena, moba, moba_vr, "
                                          "battle_royale, shooter, capture, racing, tower_defense, dungeon, open_world, "
                                          "vr_arena, vr_waves, vr_climb, vr_hub (see map_catalog for what each one is)")
     theme: ThemeId = Field("verdant_fantasy", description="look: materials, lighting, scatter, names and asset prompts")
-    size: float | None = Field(None, ge=16, le=4096, description="side in meters (empty = the template's)")
+    size: float | None = Field(None, ge=16, le=4096, description="side in meters, or the longest side of a map that is not "
+                                                                 "square (empty = the template's)")
     seed: int = 1
     lanes: int | None = Field(None, ge=1, le=3, description="moba, moba_vr: number of lanes (empty = the template's)")
     options: dict[str, str] = Field(default_factory=dict, description="choices of the template: moba_vr center "
@@ -195,8 +200,11 @@ class GenerateMap(Pipeline):
 
     def run(self, ctx: Context, p: GenerateParams) -> list[OutputFile]:
         t = TEMPLATES[p.template]
-        d = generate(p.template, TemplateParams(size=p.size or t.default_size, seed=p.seed, theme=p.theme,
-                                                 lanes=p.lanes, resolution=p.resolution, density=p.density, options=p.options))
+        shape, ratio = outline_of(p, _resolver(ctx), ctx.project.root.parent)
+        width, length = size_for(p.size or t.default_size, p.length, ratio)
+        d = generate(p.template, TemplateParams(size=width, length=length, seed=p.seed, theme=p.theme, lanes=p.lanes,
+                                                 resolution=p.resolution, density=p.density, options=p.options,
+                                                 outline=shape, body=body_from(p)))
         d.name = docmod_name(p.name or ctx.slug)
         style = ctx.style("map")
         if style.get("prompt"):
@@ -343,6 +351,51 @@ class UseKit(Pipeline):
         return write_outputs(ctx, d)
 
 
+# ---------------------------------------------------------------- map.shape
+
+class ShapeMapParams(ShapeParams, PipelineParams):
+    input_asset: str = Field(..., description="map to change")
+    size: float | None = Field(None, ge=4, le=16384, description="new longest side (or width, with `length`) in meters; empty = "
+                                                                 "as it is")
+    keep: Literal["place", "stretch"] = Field("place", description="on a new size, place: everything stays where it is, around "
+                                                                   "the middle; stretch: everything grows with the map")
+    outside: Literal["keep", "remove"] = Field("keep", description="what falls outside the new shape: keep it (the report names "
+                                                                   "it) or remove it and shorten the roads")
+
+
+class ShapeMap(Pipeline):
+    id = "map.shape"
+    title = "Change the shape of a map"
+    description = ("Gives a map another outline (circle, triangle, hexagon, ring, a list of points, the silhouette of a picture, "
+                   "a country), a body under the ground (plate, block = cube or cylinder, floating island) or another size. "
+                   "Saves a new version and says what fell outside.")
+    resources = {"cpu"}
+    kind = "map"
+    requires_input = True
+    same_asset = True
+    Params = ShapeMapParams
+
+    def run(self, ctx: Context, p: ShapeMapParams) -> list[OutputFile]:
+        from .fit import drop_outside, reshape
+
+        d = _input_doc(ctx)
+        shape, ratio = outline_of(p, _resolver(ctx), ctx.project.root.parent)
+        size = None
+        if p.size or p.length or shape is not None:
+            if shape is None:
+                ratio = d.size[0] / d.size[1]
+            size = size_for(p.size or max(d.size), p.length, ratio)
+        d = reshape(d, shape, body_from(p, d.body), size, p.keep)
+        lost = outline.left_out(d)
+        if lost:
+            names = [n for v in lost.values() for n in v]
+            ctx.log(tr("{n} things fall outside the new shape: {names}", n=len(names), names=", ".join(names[:12])))
+            if p.outside == "remove":
+                d = drop_outside(d)
+        _carry_textures(ctx)
+        return write_outputs(ctx, d)
+
+
 # ---------------------------------------------------------------- map.textures
 
 # presets without a layout of their own; the others (stones, planks) have one, and need it from the prompt
@@ -455,5 +508,5 @@ class MapTextures(Pipeline):
         return write_outputs(ctx, d)
 
 
-PIPELINES: list[Pipeline] = [GenerateMap(), BuildMap(), FillMap(), LinkAssets(), UseKit(), MapTextures()]
+PIPELINES: list[Pipeline] = [GenerateMap(), BuildMap(), FillMap(), LinkAssets(), UseKit(), ShapeMap(), MapTextures()]
 __all__ = ["PIPELINES", "THEMES", "write_outputs"]

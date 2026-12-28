@@ -281,3 +281,85 @@ def test_geojson_keeps_proportions():
     two = {"type": "MultiPolygon", "coordinates": [[[[170, 0], [179, 0], [179, 9], [170, 9], [170, 0]]],
                                                    [[[-180, 0], [-175, 0], [-175, 5], [-180, 5], [-180, 0]]]]}
     assert from_geometry(two).ratio == pytest.approx(15 / 9, rel=0.02)
+
+
+# ---------------------------------------------------------------- packages for the engines
+
+def _package(tmp_path, engine, doc):
+    import importlib
+
+    from PIL import Image
+
+    m = importlib.import_module(f"forge_map.engines.{engine}")
+    b = build(doc, with_scatter=False)
+    files = m.export(b, tmp_path, Image.new("RGBA", (64, 64)))
+    return b, {f.relative_to(files[0].parent if engine != "x" else f).as_posix() if f.is_relative_to(files[0].parent) else f.name: f
+               for f in files}
+
+
+def _shaped_doc():
+    from forge_map.templates import TemplateParams, generate
+
+    return generate("river_valley", TemplateParams(size=300, outline=Outline(shape="circle"), resolution=129,
+                                                   body=Body(kind="block", material="strata")))
+
+
+def test_unity_package_ends_at_the_outline(tmp_path):
+    import json
+
+    d = _shaped_doc()
+    b, files = _package(tmp_path, "unity", d)
+    by = {f.name: f for f in files.values()}
+    info = json.loads(next(f for n, f in by.items() if n.endswith("mapdata.json")).read_text(encoding="utf-8"))
+    n = info["heightmap_resolution"]
+    holes = np.frombuffer(by["holes.raw"].read_bytes(), np.uint8).reshape(n - 1, n - 1)
+    assert not info["has_water"] and holes.mean() == pytest.approx(1 - np.pi / 4, abs=0.02)
+    vols = json.loads(next(f for x, f in by.items() if x.endswith("volumes.json")).read_text(encoding="utf-8"))["volumes"]
+    edge = next(v for v in vols if v["kind"] == "edge")
+    assert edge["material"] == "_ground" and (tmp_path / f"{info['name']}_unity" / "textures/ground.png").exists()
+    # the cells that stay and the strip together are the circle
+    p = np.array(edge["positions"]).reshape(-1, 3)
+    t = p[np.array(edge["indices"]).reshape(-1, 3)]
+    a = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    assert (a[:, 1] > -1e-6).all()                       # faces up, in Unity's mirrored frame (clockwise)
+    whole = np.abs(a[:, 1]).sum() / 2 + (holes == 0).sum() * (300 / (n - 1)) ** 2
+    assert whole == pytest.approx(np.pi * 150 ** 2, rel=0.002)
+    walls = np.array(next(v for v in vols if v["kind"] == "body")["positions"]).reshape(-1, 3)
+    assert np.allclose(np.hypot(walls[:, 0] - 150, walls[:, 2] - 150), 150, atol=0.2)
+
+
+@pytest.mark.parametrize("engine", ["godot", "unreal", "tiled"])
+def test_other_packages_end_at_the_outline(tmp_path, engine):
+    import json
+
+    import trimesh
+
+    d = _shaped_doc()
+    _, files = _package(tmp_path, engine, d)
+    by = {f.name: f for f in files.values()}
+    if engine == "tiled":
+        tmj = json.loads(next(f for n, f in by.items() if n.endswith(".tmj")).read_text(encoding="utf-8"))
+        assert next(la for la in tmj["layers"] if la["name"] == "outline")["objects"][0]["polygon"]
+        return
+    ground = trimesh.load(by["terrain.glb"], force="scene").to_geometry().vertices
+    assert np.hypot(ground[:, 0] - 150, ground[:, 2] - 150).max() < 150.2
+    assert any("_body" in n for n in trimesh.load(by["volumes.glb"], force="scene").geometry)
+    if engine == "unreal":
+        assert "SPAWN_TERRAIN_MESH = True" in by["import_map.py"].read_text(encoding="utf-8")
+    info = json.loads(by["map_info.json"].read_text(encoding="utf-8"))
+    assert info["shape"]["shape"] == "circle" and info["water_height_m"] is None
+
+
+def test_map_shape_pipeline(tmp_path):
+    from forge_map.shape_params import ShapeParams, body_from, outline_of, size_for
+
+    o, ratio = outline_of(ShapeParams(rings=[[(0, 0), (400, 0), (400, 100), (0, 100)]]), None, None)
+    assert o.shape == "custom" and size_for(200, None, ratio) == (200, 50)
+    assert outline_of(ShapeParams(), None, None)[0] is None
+    assert outline_of(ShapeParams(shape="polygon", sides=5), None, None)[0].sides == 5
+    old = Body(kind="block", thickness=9)
+    assert body_from(ShapeParams(side_material="bricks"), old) == old.model_copy(update={"material": "bricks"})
+    assert body_from(ShapeParams(), old) is None
+    for bad in ({"shape": "custom"}, {"outline_asset": "none"}, {"ready_outline": "BRA"}, {"rings": [[(0, 0), (1, 1), (2, 2)][:2]]}):
+        with pytest.raises(ValueError):
+            outline_of(ShapeParams(**bad), None, tmp_path)

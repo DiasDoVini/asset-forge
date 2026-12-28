@@ -515,9 +515,9 @@ def pixel_validate(project: str, asset: str, spec: str | None = None, references
 @mcp.tool()
 def map_catalog() -> dict[str, Any]:
     """Map templates (moba, moba_vr, battle_royale, island, highlands, river_valley, town, arena, blank), themes (materials, lighting,
-    scatter, names, asset prompts), object kinds, material presets, fill presets and model kits (map.kit), plus the document format.
+    scatter, names, asset prompts), shapes and bodies (any outline, see map.shape), object kinds, material presets, fill presets and model kits (map.kit), plus the document format.
     Use before run_pipeline map.generate / map.build."""
-    from forge_map import fill, kinds, materials, templates, themes
+    from forge_map import fill, kinds, materials, outline, templates, themes
     from forge_map.kit import KITS, installed
 
     from .config import get_settings
@@ -529,9 +529,12 @@ def map_catalog() -> dict[str, Any]:
                       "project": k.project} for k in KITS.values()],
             "materials": sorted(materials.PRESETS),
             "fill_presets": {p.id: list(p.keywords[:5]) for p in fill.PRESETS.values()},
+            **outline.described(),
+            "shape_params": "map.generate and map.shape take shape, length, rings (points of any drawing), outline_asset (silhouette "
+                            "of a 2D asset), ready_outline (country or state), body, thickness, side_material, around",
             "document": {"format": "asset-forge-map/1", "units": "meters; origin top-left, x right, y down",
                          "rotation": "degrees clockwise seen from above",
-                         "sections": ["terrain", "materials", "paint", "paths", "regions", "objects", "scatter",
+                         "sections": ["outline", "body", "terrain", "materials", "paint", "paths", "regions", "objects", "scatter",
                                       "layers", "teams", "look"],
                          "edit": "map_get -> change the JSON -> run_pipeline map.build {input_asset, doc}"}}
 

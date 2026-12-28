@@ -835,13 +835,21 @@ def map_new(template: str = typer.Argument("moba", help="moba, moba_vr, battle_r
             theme: str = typer.Option("verdant_fantasy", "--theme", "-t"),
             size: Optional[float] = typer.Option(None, help="side in meters"), seed: int = 1,
             lanes: Optional[int] = typer.Option(None, help="moba, moba_vr: number of lanes"),
+            shape: str = typer.Option("", help="rectangle, circle, triangle, polygon or ring (empty = a square)"),
+            length: Optional[float] = typer.Option(None, help="meters from top to bottom, when it is not a square"),
+            sides: int = typer.Option(6, help="polygon: number of sides"),
+            outline: Optional[str] = typer.Option(None, help="2D asset whose silhouette is the shape"),
+            ready: str = typer.Option("", help="country or state (BRA, BR-SP), when the ready outlines are installed"),
+            body: str = typer.Option("", help="none, plate, block (cube, cylinder) or floating"),
+            thickness: Optional[float] = typer.Option(None, help="meters of the body"),
             kit: str = typer.Option("", help="model kit: starter, or an installed pack"),
             density: float = 1.0, prompt: str = typer.Option("", help="fill from a prompt after the layout"),
             name: Optional[str] = None, folder: Optional[str] = typer.Option(None, "--folder", "-f"),
             project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
     """Generates a map (pipeline map.generate) and saves it as a new asset."""
     params: dict[str, Any] = {"template": template, "theme": theme, "seed": seed, "lanes": lanes,
-                              "density": density, "prompt": prompt, "name": name or "", "kit": kit}
+                              "density": density, "prompt": prompt, "name": name or "", "kit": kit, "shape": shape, "length": length, "sides": sides,
+                              "outline_asset": outline, "ready_outline": ready, "body": body, "thickness": thickness}
     if size:
         params["size"] = size
     _run_and_report(_project(project), "map.generate", params, None, name, [], as_json, folder=folder)

@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 
 from .i18n import tr
+from .map_shape import map_shape_router
 
 
 def _map():
@@ -39,6 +40,9 @@ class TemplateBody(BaseModel):
     resolution: int | None = Field(None, ge=65, le=2049)
     use_palette: bool = True
     kit: str = Field("", max_length=64, description="model kit for the objects and plants (empty = none)")
+    length: float | None = Field(None, ge=16, le=4096, description="meters from top to bottom (empty = as `size`)")
+    outline: dict[str, Any] | None = Field(None, description="shape of the map (forge_map.outline.Outline)")
+    body: dict[str, Any] | None = Field(None, description="what is under it (forge_map.outline.Body)")
 
 
 # map evaluations run in worker threads that a client abort cannot stop: at most two at a time
@@ -118,6 +122,7 @@ _LOD_SLOTS = asyncio.Semaphore(3)  # each one is a process with its own copy of 
 
 def build_router(projects) -> APIRouter:
     r = APIRouter()
+    r.include_router(map_shape_router(projects))
 
     def project_or_404(slug: str):
         try:
@@ -128,7 +133,7 @@ def build_router(projects) -> APIRouter:
     @r.get("/api/map/catalog")
     async def map_catalog() -> dict[str, Any]:
         _map()
-        from forge_map import fill, kinds, materials, templates, themes
+        from forge_map import fill, kinds, materials, outline, templates, themes
 
         # titles and descriptions are data of forge_map; their translations live in its locales/pt-BR.json
         def loc(d: Any) -> Any:
@@ -138,7 +143,7 @@ def build_router(projects) -> APIRouter:
                 return d
             return {k: tr(v) if k in ("title", "description") and isinstance(v, str) and v else loc(v) for k, v in d.items()}
 
-        return {"templates": [loc(t.describe()) for t in templates.TEMPLATES.values()],
+        return {**loc(outline.described()), "templates": [loc(t.describe()) for t in templates.TEMPLATES.values()],
                 "themes": [loc(t.describe()) for t in themes.THEMES.values()],
                 "kinds": [loc(k.to_dict()) for k in kinds.KINDS.values()],
                 "materials": [{"id": p.id, "title": tr(p.title), "color": p.color, "color2": p.color2}
@@ -165,6 +170,7 @@ def build_router(projects) -> APIRouter:
         """A new map document from a template (not saved)."""
         _map()
         from forge_map.kit import apply as apply_kit
+        from forge_map.outline import Body, Outline
         from forge_map.pipelines import tint_to_palette
         from forge_map.templates import TEMPLATES, TemplateParams, generate
 
@@ -174,7 +180,9 @@ def build_router(projects) -> APIRouter:
         t = TEMPLATES[body.template]
 
         def make():
-            d = generate(body.template, TemplateParams(size=body.size or t.default_size, seed=body.seed,
+            shape = {"outline": Outline.model_validate(body.outline) if body.outline else None,
+                     "body": Body.model_validate(body.body) if body.body else None, "length": body.length}
+            d = generate(body.template, TemplateParams(**shape, size=body.size or t.default_size, seed=body.seed,
                                                        theme=body.theme, lanes=body.lanes,
                                                        resolution=body.resolution, density=body.density,
                                                        options=body.options))
@@ -185,7 +193,7 @@ def build_router(projects) -> APIRouter:
 
         try:
             d = await asyncio.to_thread(make)
-        except ValueError as e:  # unknown kit, or one that is not installed
+        except ValueError as e:  # a layout that does not fit the shape; unknown kit, or one that is not installed
             raise HTTPException(422, str(e)) from None
         return {"doc": d.model_dump(mode="json")}
 
@@ -296,7 +304,7 @@ def build_router(projects) -> APIRouter:
         doc_mod = _map()
         import numpy as np
         from forge_map import water as wat
-        from forge_map.terrain import evaluate
+        from forge_map.build import build
 
         project_or_404(slug)
         d = _parse(doc_mod, body.doc)
@@ -314,9 +322,9 @@ def build_router(projects) -> APIRouter:
                     "tiling": m.tiling, "roughness": m.roughness, "glow": m.preset == "lava"}
 
         def run() -> dict[str, Any]:
-            _, g = evaluate(d)
-            w = g.water
-            found = wat.bodies(d, w, g)
+            b_ = build(d, None, with_scatter=False)
+            g, w = b_.grid, b_.grid.water
+            found = b_.water_bodies()
             looks = wat.looks(d)
             used = {p.material for b in found for p in b.parts}
             k = max(1, (max(g.shape) - 1) // 256)
@@ -343,8 +351,7 @@ def build_router(projects) -> APIRouter:
         grids, the tunnel floors as lines, and the terrain cells left out at the tunnel mouths."""
         doc_mod = _map()
         import numpy as np
-        from forge_map import volumes as vol
-        from forge_map.terrain import evaluate
+        from forge_map.build import build
 
         project_or_404(slug)
         d = _parse(doc_mod, body.doc)
@@ -353,14 +360,14 @@ def build_router(projects) -> APIRouter:
             return base64.b64encode(np.ascontiguousarray(a, dtype=dtype).tobytes()).decode("ascii")
 
         def run() -> dict[str, Any]:
-            hm, g = evaluate(d)
-            v = vol.evaluate(d, hm, g)
+            b_ = build(d, None, with_scatter=False)
+            g, v = b_.grid, b_.volumes
             cells = np.argwhere(g.holes) if g.holes is not None else np.zeros((0, 2))
             return {
                 "volumes": [{"id": m.id, "kind": m.kind, "layer": m.layer, "parts": [
                     {"material": p.material, "role": p.role, "color": p.color, "position": b64(p.vertices, "<f4"),
                      "normal": b64(p.normals, "<f4"), "uv": b64(p.uv, "<f4"), "index": b64(p.faces, "<u4")}
-                    for p in m.parts]} for m in vol.meshes(d, v, hm, g)],
+                    for p in m.parts]} for m in b_.volume_meshes()],
                 "islands": [{"id": i, "x0": s.x0, "y0": s.y0, "cell": s.cell, "rows": s.top.shape[0],
                              "cols": s.top.shape[1], "altitude": round(s.altitude, 3), "top": b64(s.top, "<f4"),
                              "edge": b64(s.edge, "<f4"), "bottom": round(float(s.bottom.min()), 3)}

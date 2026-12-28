@@ -500,5 +500,10 @@
  "Background removal for illustrations — Lucida": "Remoção de fundo para ilustrações — Lucida",
  "Second cutout model (Jul 2026): better with drawings, effects, glass and smoke. BiRefNet is still better with hair and thin parts.": "Segundo modelo de recorte (jul/2026): melhor com desenhos, efeitos, vidro e fumaça. O BiRefNet ainda é melhor com cabelo e partes finas.",
  "2d.remove_bg with model=lucida": "2d.remove_bg com model=lucida",
- "Google, Apache-2.0: understands images and fits entirely on 16 GB GPUs. The faster choice when Qwen3.8 27B does not fit.": "Google, Apache-2.0: entende imagens e cabe inteiro em GPUs de 16 GB. A opção mais rápida quando o Qwen3.8 27B não cabe."
+ "Google, Apache-2.0: understands images and fits entirely on 16 GB GPUs. The faster choice when Qwen3.8 27B does not fit.": "Google, Apache-2.0: entende imagens e cabe inteiro em GPUs de 16 GB. A opção mais rápida quando o Qwen3.8 27B não cabe.",
+ "Country and state outlines": "Contornos de países e estados",
+ "Shapes of every country and of the states of the largest ones, to use as the shape of a map (Natural Earth, 1:50 million).": "Formatos de todos os países e dos estados dos maiores, para usar como formato de um mapa (Natural Earth, 1:50 milhões).",
+ "map editor, shape of a map": "editor de mapas, formato do mapa",
+ "Public domain (Natural Earth)": "Domínio público (Natural Earth)",
+ "{name} is not the expected file: nothing was installed": "{name} não é o arquivo esperado: nada foi instalado"
 }
