@@ -40,4 +40,7 @@ def test_materials_are_prompted_without_the_theme(tmp_path, monkeypatch):
         low = text.lower()
         assert "hand-painted look" in low and "straight from above" in low
         assert "pine" not in low and "bridge" not in low and "tile" not in low
-    assert (proj.store.version_dir("m", av.version) / "textures" / "g.png").exists()
+    folder = proj.store.version_dir("m", av.version)
+    saved = MapDoc.model_validate_json((folder / "map.json").read_text(encoding="utf-8"))
+    for mat in saved.materials:
+        assert mat.texture.startswith("file:textures/") and (folder / mat.texture[5:]).exists()
