@@ -58,8 +58,9 @@ A map is a square unless it has an `outline` (its shape seen from above) or a `b
   or a drawing (`custom`): closed lines whose points are shares (0..1) of the map's width and length, straight or
   `smooth`. A line inside another is a hole, one outside is another piece.
 - **Bodies:** `none`, `plate` (a thin sheet that follows the ground), `block` (flat bottom: as thick as it is wide, a
-  square map is a cube and a round one a cylinder) and `floating` (the root of a floating island). The walls take any
-  material. `around: water` is a sea to the horizon; `spill` lets rivers fall off the edge. The top is what is played;
+  square map is a cube and a round one a cylinder) and `floating` (the root of a floating island). The walls
+  show a cut of the ground (topsoil, layers of earth, then rock, in the colors of the map's rock and dirt) or take any
+  other material. `around: water` is a sea to the horizon; `spill` lets rivers fall off the edge. The top is what is played;
   gravity points down.
 - **Where a drawing comes from** (**Draw or trace...**): freehand or point by point; a picture (its transparency, its
   background color, its dark or its light parts, with a tolerance); an SVG file; a 2D asset of the project; or

@@ -180,12 +180,12 @@ def edge(world, every, tags, want):
         hit = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(*a), unreal.Vector(*b), unreal.TraceTypeQuery.ECC_CAMERA, True,
                                                      others, unreal.DrawDebugTrace.NONE, True)
         hit = hit.to_tuple() if hit else None
-        return (solid.get(hit[9]), xyz(hit[4])) if hit else (None, None)
+        return (solid.get(hit[9]), xyz(hit[4]), xyz(hit[7])) if hit else (None, None, None)
 
     top, low = data["top_cm"] + 10000, -1000000
     gaps, worst = 0, 0.0
     for x, y, z in want["inside"]:
-        kind, at = trace((x, y, top), (x, y, low))
+        kind, at, _ = trace((x, y, top), (x, y, low))
         if kind not in ("terrain", "edge"):
             gaps += 1
         else:
@@ -195,8 +195,10 @@ def edge(world, every, tags, want):
     past = sum(1 for x, y in want["outside"] if trace((x, y, top), (x, y, low))[0] is not None)
     expect(past == 0, "{} of {} places past the edge are solid".format(past, len(want["outside"])))
     walls = [trace((x0, y0, z), (x1, y1, z)) for x0, y0, x1, y1, z in want["walls"]]
-    soft = sum(1 for kind, _ in walls if kind != "body")
+    soft = sum(1 for kind, _, _ in walls if kind != "body")
     expect(soft == 0, "{} of {} walls let things through".format(soft, len(walls)))
+    inward = sum(1 for (x0, y0, x1, y1, _), (_, _, n) in zip(want["walls"], walls) if n and n[0] * (x1 - x0) + n[1] * (y1 - y0) >= 0)
+    expect(inward == 0, "{} of {} walls face inward".format(inward, len(walls)))
     thin = sum(1 for x, y in want["bottom"] if trace((x, y, low), (x, y, top))[0] != "body")
     expect(thin == 0, "{} of {} places of the bottom let things through".format(thin, len(want["bottom"])))
     facts["edge"] = {**{k: len(v) for k, v in want.items()}, "worst_cm": round(worst, 2)}

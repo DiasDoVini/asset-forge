@@ -403,6 +403,7 @@ def build_router(projects) -> APIRouter:
         doc_mod = _map()
         from forge_map import materials as mat
         from forge_map import surface
+        from forge_map.earth_cut import CUT
         from forge_map.geometry import Grid
         from forge_map.terrain import evaluate
 
@@ -418,8 +419,11 @@ def build_router(projects) -> APIRouter:
             sw, sh = pages[0].size
             splat = ["data:application/octet-stream;base64," + base64.b64encode(im.convert("RGBA").tobytes()).decode()
                      for im in pages]
+            # the cut through the ground on the walls of the map is not painted on the terrain: it has no splat channel
+            sides = [d.material(CUT)] if d.body is not None and d.body.kind != "none" else []
             mats = surface.describe(d)
-            for m, info in zip(d.materials, mats):
+            walls = [{"id": m.id, "roughness": m.roughness} for m in sides]
+            for m, info in zip([*d.materials, *sides], [*mats, *walls]):
                 q = {"preset": m.preset, "size": body.texture_size, "seed": d.seed, "id": m.id}
                 for k in ("color", "color2", "texture"):
                     if getattr(m, k):
@@ -429,7 +433,7 @@ def build_router(projects) -> APIRouter:
                 base = f"/api/projects/{slug}/map/material.png?"
                 info["albedo_url"] = base + urlencode(q)
                 info["normal_url"] = base + urlencode({**q, "normal": 1})
-            return {"splat": splat, "splat_width": sw, "splat_height": sh, "materials": mats}
+            return {"splat": splat, "splat_width": sw, "splat_height": sh, "materials": mats, "walls": walls}
 
         async with _EVAL_SLOTS:
             return await asyncio.to_thread(run)

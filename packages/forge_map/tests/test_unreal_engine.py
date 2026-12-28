@@ -26,6 +26,7 @@ HOLED = Outline(shape="custom", rings=[
     Ring(points=[(0.45, 0.4), (0.62, 0.45), (0.55, 0.6), (0.4, 0.55)], hole=True)])
 SHAPES = {"circle": ("moba", 300, Outline(shape="circle"), None),
           "custom": ("open_world", 300, HOLED, Body(kind="floating")),
+          "ring": ("open_world", 300, Outline(shape="ring", hole=0.4), Body(kind="block", thickness=40)),
           "cube": ("blank", 60, None, Body(kind="block", thickness=60)),
           "cylinder": ("island", 200, Outline(shape="circle"), Body(kind="block", thickness=100))}
 
@@ -165,6 +166,21 @@ def test_outline_hides_the_landscape_and_the_strip_covers_the_cut(tmp_path):
     shown = np.hypot(x - 30, y - 30)[~hidden]
     assert shown.max() < 30 and shown.max() > r.min()
     assert data["kill_z_cm"] < 0 and (root / "textures" / "ground.png").is_file()
+
+
+def test_walls_show_the_cut_of_the_ground(tmp_path):
+    """Topsoil at the surface: the first row of the picture is the top of the wall, and it is not a layer of the Landscape."""
+    _, data = package(tmp_path, "blank", 60, body=Body(kind="block", thickness=60))
+    wall = next(v for v in data["volumes"] if v["kind"] == "body")
+    look = data["materials"][data["meshes"][wall["mesh"]]["materials"][0]]
+    assert "earth_cut" in look["albedo"] and "earth_cut" in look["normal"]
+    assert not any("earth_cut" in layer["id"] for layer in data["layers"])
+    part = next(p for v in volumes_for(build(generate("blank", TemplateParams(size=60, body=Body(kind="block", thickness=60)))),
+                                       data["landscape"]["resolution"], grow=1) for p in v.parts if p.material == "_earth_cut")
+    y, v = part.vertices[:, 1], part.uv[:, 1]
+    assert v[y > y.max() - 0.1].max() < 0.1 and v[y < y.min() + 0.1].min() > 0.8
+    picture = np.asarray(Image.open(tmp_path / f"{data['name']}_unreal" / look["albedo"]).convert("L")).astype(float)
+    assert picture[: len(picture) // 20].mean() < picture[len(picture) // 5: len(picture) // 2].mean()      # dark topsoil
 
 
 def fake_engine(root: Path, minor: int) -> Path:

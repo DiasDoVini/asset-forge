@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 from ..body import GROUND
+from ..earth_cut import CUT
 from ..build import Built
 from ..lods import LOD_CULL, SCREEN_HEIGHTS
 from ..mesh import albedo
@@ -42,7 +43,7 @@ def _volumes(b: Built, res: int) -> list[dict]:
     for v in volumes_for(b, res):
         for i, p in enumerate(v.parts):
             pos, nor, uv = p.vertices.copy(), p.normals.copy(), p.uv
-            if p.material == GROUND:                # Unity reads a picture from its bottom row
+            if p.material in (GROUND, CUT):         # Unity reads a picture from its bottom row
                 uv = np.stack([uv[:, 0], 1 - uv[:, 1]], 1)
             pos[:, 2], nor[:, 2] = H - pos[:, 2], -nor[:, 2]
             out.append({"id": f"{v.id}_{p.role}{i}", "name": v.name, "kind": v.kind, "layer": v.layer,
@@ -173,7 +174,7 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
         placements.append(d)
     data = {"name": pkg.name, "size_x": W, "size_z": H, "height": round(top, 4), "heightmap": "heightmap.raw",
             "heightmap_resolution": res, "alphamap_resolution": ar, "splats": splats,
-            "layers": [{"id": mid, **t} for mid, t in textures.items()],
+            "layers": [{"id": mid, **t} for mid, t in textures.items() if mid != CUT],
             "has_water": pkg.water_height is not None, "water_height": round(pkg.water_height or 0.0, 3),
             "water_color": b.doc.look.water_color, "holes": "holes.raw" if holes is not None else "",
             "has_volumes": bool(volumes), "has_rivers": bool(waters), "include_nav": include_nav, "lod_heights": [*SCREEN_HEIGHTS, LOD_CULL],
@@ -560,6 +561,9 @@ public static class __CLASS__
         foreach (var l in map.layers) if (l.id == v.material) layer = l;
         // the strip of ground along the edge of a map that is not square has a picture of the whole ground
         if (v.material == "_ground") layer = new Layer { id = "_ground", albedo = "textures/ground.png", normal = "", roughness = 0.9f };
+        // and its walls, a cut through the layers of earth
+        if (v.material == "_earth_cut") MarkNormal(dir + "/textures/earth_cut_normal.png");
+        if (v.material == "_earth_cut") layer = new Layer { id = "_earth_cut", albedo = "textures/earth_cut_albedo.png", normal = "textures/earth_cut_normal.png", roughness = 0.95f };
         if (layer == null) return MaterialFor(outDir, v.color, 1f);
         string key = "layer:" + layer.id;
         if (materials.TryGetValue(key, out var m) && m != null) return m;

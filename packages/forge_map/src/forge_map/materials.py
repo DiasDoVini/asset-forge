@@ -247,11 +247,15 @@ PRESETS: dict[str, Preset] = {p.id: p for p in [
 
 
 def preset(pid: str | None) -> Preset:
+    if pid == "earth_cut":                  # not offered for the ground: only makes sense on a wall
+        from .earth_cut import pattern
+
+        return Preset(pid, "Cut of the ground", "#7d7a76", "#7a5c3e", pattern, 0.95)
     return PRESETS.get(pid or "grass") or PRESETS["grass"]
 
 
 def procedural_texture(m: Material, size: int = 256, seed: int = 0) -> Image.Image:
-    """Seamless RGB tile for a material (preset pattern in the material's colors)."""
+    """Seamless RGB tile for a material (preset pattern in the material's colors), `size` pixels high."""
     p = preset(m.preset)
     c1 = hex_rgb(m.color or p.color)
     c2 = hex_rgb(m.color2 or p.color2)
