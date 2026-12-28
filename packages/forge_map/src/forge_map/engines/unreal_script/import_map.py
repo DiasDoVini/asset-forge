@@ -539,7 +539,7 @@ def place(items, meshes):
     """The pieces of the map itself: water, islands, bridges, tunnels."""
     for it in items:
         mesh = meshes.get(it["mesh"])
-        if mesh is None:
+        if mesh is None or (it["kind"] == "edge" and "mesh terrain" in report["made"]):      # terrain.glb ends at the outline
             continue
         a = actors.spawn_actor_from_object(mesh, vec(it["loc_cm"]), yawed(0))
         collide(a.static_mesh_component, it["collide"])
@@ -547,6 +547,13 @@ def place(items, meshes):
             a.static_mesh_component.set_cast_shadow(False)
         keep(a, it["label"], it["folder"], ("kind=" + it["kind"], "id=" + it["id"]))
         report["made"][it["folder"]] = report["made"].get(it["folder"], 0) + 1
+
+
+def lose_who_falls():
+    """A map with an outline has an edge to fall off: the engine removes the pawn under this height."""
+    if data.get("kill_z_cm") is not None:
+        settings = world().get_world_settings()
+        settings.set_editor_property("kill_z", data["kill_z_cm"])
 
 
 def tags_of(p):
@@ -828,6 +835,7 @@ def build():
     meshes = step("meshes", import_meshes, materials)
     step("terrain", build_terrain, textures)
     place(data["volumes"] + data["waters"], meshes)
+    lose_who_falls()
     step("objects", spawn_objects, meshes, materials)
     spawn_zones()
     first_player_start()

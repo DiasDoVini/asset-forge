@@ -14,6 +14,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .outline import Body, Outline
+
 FORMAT = "asset-forge-map/1"
 
 Point = tuple[float, float]
@@ -73,6 +75,18 @@ class Terrain(_M):
                                                                        "(value: maps made before it existed)")
     symmetry: Literal["none", "point", "mirror_x"] = Field("none", description="makes the generated hills the same for "
                                                            "both teams: turned half around, or mirrored left/right")
+    canvas: tuple[float, float, float, float] | None = Field(None, description="(x, y, width, length) in meters of the frame "
+                                                             "the hills and their symmetry are made for, when it is not the "
+                                                             "whole map (a layout inside a shape, a map that was resized)")
+
+    @field_validator("canvas")
+    @classmethod
+    def _canvas(cls, v):
+        if v is not None and not (all(map(math.isfinite, v)) and 1 <= v[2] <= 65536 and 1 <= v[3] <= 65536
+                                  and abs(v[0]) <= 65536 and abs(v[1]) <= 65536):
+            raise ValueError("canvas must be (x, y, width, length) in meters")
+        return v
+
     erosion: int = Field(0, ge=0, le=60, description="thermal erosion passes (softens slopes)")
     ops: list[TerrainOp] = Field(default_factory=list, max_length=5000)
 
@@ -375,6 +389,8 @@ class MapDoc(_M):
     name: str = "map"
     size: tuple[float, float] = (128.0, 128.0)
     seed: int = 1
+    outline: Outline | None = Field(None, description="shape seen from above; empty = the whole rectangle of `size`")
+    body: Body | None = Field(None, description="what is under the ground and around the map; empty = nothing")
     theme: str = Field("", description="what the place is (used in AI prompts with the project style)")
     theme_preset: str | None = None
     template: str | None = None

@@ -19,12 +19,15 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from ..body import GROUND, cells_outside
 from ..build import Built
 from ..kinds import kind
 from ..lods import LEVELS, SCREEN_HEIGHTS
 from ..materials import hex_rgb
+from ..mesh import albedo
+from ..outline import shaped
 from .common import (NAV_AGENT_RADIUS, NAV_MAX_SLOPE, Package, collect_placements, dump, height16, holes_at, new_package,
-                     png16, safe_name, summary, weights_at, write_common, write_nav, write_textures)
+                     png16, safe_name, sea_level, summary, volumes_for, weights_at, write_common, write_nav, write_textures)
 from .unreal_models import Models, Prim, hex_linear
 
 LANDSCAPE_SIZES = (127, 253, 505, 1009, 2017, 4033, 8129)
@@ -33,6 +36,7 @@ VR_TEXTURE = 1024
 MIN_WEIGHT = 0.04                  # fainter layers are dropped: each one costs samples in every component it touches
 TRIGGERS = {"jump_pad", "portal", "heal", "checkpoint", "capture_point", "extraction", "flag"}
 SMALL = {"flowers", "bush", "grave", "crate"}          # drawn up to a shorter distance when scattered
+KILL_BELOW = 30.0                  # meters under the ground where a player who fell off the map is lost
 SCRIPT = Path(__file__).parent / "unreal_script" / "import_map.py"
 
 
@@ -112,14 +116,32 @@ def _placed_mesh(models: Models, mid: str, part, key: str, **more: Any) -> dict[
     return {"mesh": mid, "loc_cm": [round(float(x) * 100, 2) for x in (c[0], c[2], c[1])], **more}
 
 
-def _volumes(pkg: Package, models: Models, textures: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def _holes(b: Built, res: int) -> np.ndarray | None:
+    """The Landscape vertices to hide: the mouths of the tunnels, and what is not entirely inside the outline of the map.
+    The engine cuts between a hidden vertex and the next, so the strip of ground along the outline is one cell wider
+    (volumes_for with grow=1) and lies under that cut."""
+    holes, cells = holes_at(b, res, edge=False), cells_outside(b.doc, res - 1, res - 1)
+    if cells is None:
+        return holes
+    c = np.pad(cells, 1)
+    touched = c[:-1, :-1] | c[:-1, 1:] | c[1:, :-1] | c[1:, 1:]
+    return touched if holes is None else holes | touched
+
+
+def _volumes(pkg: Package, models: Models, textures: dict[str, dict[str, Any]], res: int, texture_size: int) -> list[dict[str, Any]]:
     out = []
-    for v in pkg.built.volume_meshes():
+    for v in volumes_for(pkg.built, res, grow=1):
         for i, p in enumerate(v.parts):
             m, t = pkg.doc.material(p.material), textures.get(p.material or "")
-            key = models.flat(p.color) if m is None or t is None else models.material(
-                {"kind": "pbr", "color": [1, 1, 1, 1], "albedo": t["albedo"], "normal": t["normal"], "roughness": m.roughness,
-                 "metallic": 0.0}, safe_name(m.id))
+            if p.material == GROUND:
+                pkg.add_image("textures/ground.png", albedo(pkg.built, texture_size))
+                key = models.material({"kind": "pbr", "color": [1, 1, 1, 1], "albedo": "textures/ground.png", "roughness": 0.9,
+                                       "metallic": 0.0}, "ground")
+            elif m is None or t is None:
+                key = models.flat(p.color)
+            else:
+                key = models.material({"kind": "pbr", "color": [1, 1, 1, 1], "albedo": t["albedo"], "normal": t["normal"],
+                                       "roughness": m.roughness, "metallic": 0.0}, safe_name(m.id))
             name = f"{safe_name(v.id)}_{p.role}{i}"
             out.append(_placed_mesh(models, name, p, key, label=f"{v.name or v.id} {p.role}", folder=v.layer, id=v.id,
                                     kind=v.kind, collide=True))
@@ -152,6 +174,8 @@ def _waters(pkg: Package, models: Models, texture_size: int) -> list[dict[str, A
     for w in pkg.built.water_bodies():
         for i, p in enumerate(w.parts):
             flow = w.flow if p.role == "water" else max(3.0, w.flow * 4)
+            if w.kind == "sea":
+                flow = 0.02 * mats[p.material].tiling
             key = _water_material(pkg, models, p.material, w.opacity, flow / mats[p.material].tiling, texture_size)
             out.append(_placed_mesh(models, f"{safe_name(w.id)}_{p.role}{i}", p, key, label=f"{w.name or w.id} {p.role}",
                                     folder="water", id=w.id, kind=p.role, collide=False))
@@ -248,22 +272,24 @@ def export(b: Built, out_dir: Path, topdown: Image.Image | None = None, include_
         res = min(res, resolution_for(math.ceil(max(W, H) / VR_QUAD) + 1))
     h16, top = height16(b, res, res)
     pkg.add_image("heightmap.png", png16(h16))
-    holes = holes_at(b, res)
+    holes = _holes(b, res)
     if holes is not None:
         pkg.add_image("weightmaps/holes.png", Image.fromarray(holes.astype(np.uint8) * 255, "L"))
     layers = _layers(pkg, textures, res)
     ls = landscape_settings(W, H, top, res)
     nav = write_nav(pkg, topdown.size if topdown is not None else None) if include_nav else None
 
+    sea = sea_level(b)
     models = Models(pkg)
     actors = _actors(pkg, models)
-    volumes = _volumes(pkg, models, textures)
+    volumes = _volumes(pkg, models, textures, res, texture_size)
     waters = _waters(pkg, models, texture_size)
     data = {"format": "asset-forge-unreal/2", "name": pkg.name, "target": "vr" if vr else "desktop",
             "landscape": {**ls, **landscape_layout(res), "holes": "weightmaps/holes.png" if holes is not None else None,
                           "hole_rects": rectangles(holes) if holes is not None else []},
             "layers": layers, "materials": models.materials, "meshes": models.meshes,
-            "water_height_cm": None if pkg.water_height is None else round(pkg.water_height * 100, 2),
+            "water_height_cm": None if sea is None else round(sea * 100, 2),
+            "kill_z_cm": round((min(0.0, b.lowest_floor or 0.0) - KILL_BELOW) * 100, 2) if shaped(b.doc) else None,
             "volumes": volumes, "waters": waters, "has_holes": holes is not None,
             "size_cm": [W * 100, H * 100], "top_cm": round(top * 100, 2), "light": _light(b), "placements": actors,
             "zones": [{**z.model_dump(), "ue_x": z.x * 100, "ue_y": z.y * 100, "ue_z": round(b.height_at(z.x, z.y) * 100, 2)}
@@ -361,7 +387,8 @@ Only for engines before 5.9, where the script uses a terrain mesh instead. Lands
 | Scale | X {scale_x}, Y {scale_y}, Z {scale_z} |
 
 Location is the corner of the Landscape. Add one layer per file in `weightmaps/`; the textures (albedo + DirectX
-normal) are in `textures/`. `weightmaps/holes.png` marks the mouths of the tunnels (visibility layer).
+normal) are in `textures/`. `weightmaps/holes.png` marks the mouths of the tunnels (visibility layer) and, on a map that is
+not a square, everything outside its outline.
 
 `terrain.glb`, `volumes.glb` and `water.glb` are the terrain, islands, bridges, tunnels and rivers for other tools.
 """

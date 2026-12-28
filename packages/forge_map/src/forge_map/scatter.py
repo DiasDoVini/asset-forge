@@ -91,6 +91,8 @@ def rule_mask(doc: MapDoc, rule: ScatterRule, hm: np.ndarray, g: Grid, dom: np.n
             m &= dist <= rule.path_distance_max
     for p in walkable:  # never on walkable ground
         m &= g.path_distance(p) > p.width / 2 + 0.3
+    if g.outside is not None:                # a trunk's width away from the edge
+        m &= g.edge >= max(0.5, g.cell)
     return m & ~keep_clear(doc, g)
 
 

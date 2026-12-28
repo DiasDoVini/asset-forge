@@ -22,6 +22,7 @@ export type Terrain = {
   erosion: number
   ops: TerrainOp[]
   symmetry?: 'none' | 'point' | 'mirror_x' // of the generated hills
+  canvas?: [number, number, number, number] | null // x, y, width, length the hills and the symmetry were made for (empty = the map)
 }
 export type MaterialRule = { height_min?: number | null; height_max?: number | null; slope_min?: number | null; slope_max?: number | null; noise: number; coverage: number }
 export type Material = {
@@ -172,10 +173,27 @@ export type Look = {
   water_color: string
   colors: Record<string, string>
 }
+export type OutlineShape = 'rectangle' | 'circle' | 'triangle' | 'polygon' | 'ring' | 'custom'
+/** A closed line in shares (0..1) of the map's width and length. */
+export type OutlineRing = { points: Point[]; smooth: boolean }
+/** The shape of the map seen from above (see shape.ts). */
+export type Outline = { shape: OutlineShape; sides: number; angle: number; hole: number; rings: OutlineRing[]; source: string }
+export type BodyKind = 'none' | 'plate' | 'block' | 'floating'
+/** What is under the ground, and what is around the map. */
+export type MapBody = { kind: BodyKind; thickness: number | null; material: string | null; bottom_material: string | null; around: 'void' | 'water'; spill: boolean }
+/** An outline found in a picture, a drawing or a catalog. `ratio`: width divided by length. */
+export type Traced = { outline: Outline; ratio: number; mode: string; points: number; pieces: number; holes: number }
+export type TraceSource = { data?: string; name?: string; asset?: string; ready?: string }
+export type TraceOptions = { mode: 'auto' | 'alpha' | 'background' | 'dark' | 'light'; tolerance: number; detail: number; smooth: boolean; holes: boolean; min_piece: number }
+export type ReadyOutlines = { installed: boolean; size: number; license: string; entries: { id: string; title: string; group: string }[] }
+export type ShapeInfo = { shape: OutlineShape; area_m2: number; pieces: number; body: BodyKind; thickness_m: number | null; outside: Record<string, string[]> }
 export type MapDoc = {
   format: string
   name: string
   size: [number, number]
+  // absent in documents from before they existed
+  outline?: Outline | null
+  body?: MapBody | null
   seed: number
   theme: string
   theme_preset: string | null
@@ -200,7 +218,7 @@ export type MapDoc = {
 }
 
 export type Kind = { id: string; title: string; category: string; radius: number; height: number; shape: string; icon: string; color: string; blocks: boolean }
-export type TemplateInfo = { id: string; title: string; description: string; default_size: number; lanes: number[]; options: { id: string; title: string; choices: { id: string; title: string }[] }[] }
+export type TemplateInfo = { id: string; title: string; description: string; default_size: number; min_size?: number; follows_outline?: boolean; lanes: number[]; options: { id: string; title: string; choices: { id: string; title: string }[] }[] }
 export type ThemeInfo = { id: string; title: string; description: string }
 export type MapCatalog = {
   templates: TemplateInfo[]
@@ -208,6 +226,8 @@ export type MapCatalog = {
   kinds: Kind[]
   materials: { id: string; title: string; color: string; color2: string }[]
   fill_presets: { id: string; title: string; keywords: string[] }[]
+  shapes: { id: OutlineShape; title: string }[]
+  bodies: { id: BodyKind; title: string }[]
 }
 export type ScatterInstance = { rule: string; kind: string; asset: string | null; x: number; y: number; rotation: number; scale: number; radius: number; on?: string | null }
 export type MapCheck = { id: string; ok: boolean; message: string; level: 'error' | 'warning' | 'info' }
@@ -215,7 +235,7 @@ export type MapReport = { ok: boolean; checks: MapCheck[]; stats: Record<string,
 export type Evaluation = { image: string; width: number; height: number; scatter: ScatterInstance[]; height_range_m: number; report?: MapReport }
 /** Meshes and surfaces of the islands, bridges and tunnels, as the server sends them (arrays in base64). */
 export type VolumesData = {
-  volumes: { id: string; kind: 'island' | 'bridge' | 'tunnel'; layer: string; parts: { material: string | null; role: string; color: string; position: string; normal: string; uv: string; index: string }[] }[]
+  volumes: { id: string; kind: 'island' | 'bridge' | 'tunnel' | 'body'; layer: string; parts: { material: string | null; role: string; color: string; position: string; normal: string; uv: string; index: string }[] }[]
   islands: { id: string; x0: number; y0: number; cell: number; rows: number; cols: number; altitude: number; bottom: number; top: string; edge: string }[]
   bridges: { id: string; width: number; line: [number, number, number][] }[]
   tunnels: { id: string; width: number; height: number; roof: [number, number] | null; line: [number, number, number][]; s: number[] }[]
@@ -223,7 +243,7 @@ export type VolumesData = {
 }
 /** Rivers, waterfalls and lakes as the server makes them (arrays in base64, v grows along the flow). */
 export type WaterData = {
-  bodies: { id: string; kind: 'river' | 'lake'; opacity: number; flow: number; parts: { material: string; role: 'water' | 'fall'; position: string; normal: string; uv: string; index: string }[] }[]
+  bodies: { id: string; kind: 'river' | 'lake' | 'sea'; opacity: number; flow: number; parts: { material: string; role: 'water' | 'fall'; position: string; normal: string; uv: string; index: string }[] }[]
   materials: Record<string, { albedo_url: string; normal_url: string; tiling: number; roughness: number; glow: boolean }>
   level: { rows: number; cols: number; step: number; data: string } | null
   rivers: { id: string; reversed: boolean; missing: number; length: number; depth: number; falls: { x: number; y: number; height: number }[] }[]
@@ -283,8 +303,14 @@ const enc = encodeURIComponent
 
 export const mapApi = {
   catalog: () => req<MapCatalog>('GET', '/api/map/catalog'),
-  template: (project: string, body: { template: string; theme: string; size?: number | null; seed?: number; lanes?: number | null; options?: Record<string, string>; density?: number; use_palette?: boolean; kit?: string }) =>
+  template: (project: string, body: { template: string; theme: string; size?: number | null; seed?: number; lanes?: number | null; options?: Record<string, string>; density?: number; use_palette?: boolean; kit?: string; length?: number | null; outline?: Outline | null; body?: Partial<MapBody> | null }) =>
     req<{ doc: MapDoc }>('POST', `/api/projects/${enc(project)}/map/template`, body),
+  trace: (project: string, source: TraceSource, options: TraceOptions, signal?: AbortSignal) =>
+    req<Traced>('POST', `/api/projects/${enc(project)}/map/outline/trace`, { ...source, ...options }, signal),
+  readyOutlines: (project: string) => req<ReadyOutlines>('GET', `/api/projects/${enc(project)}/map/outline/ready`),
+  /** The document with another shape, body or size (not saved), and what falls outside. */
+  reshape: (project: string, doc: MapDoc, change: { outline?: Outline | null; body?: Partial<MapBody> | null; size?: [number, number]; keep?: 'place' | 'stretch'; remove_outside?: boolean }) =>
+    req<{ doc: MapDoc; info: ShapeInfo }>('POST', `/api/projects/${enc(project)}/map/shape`, { doc, ...change }),
   kits: (project: string) => req<ModelKit[]>('GET', `/api/projects/${enc(project)}/map/kits`),
   useKit: (project: string, doc: MapDoc, kit: string, overwrite = false) =>
     req<{ doc: MapDoc; count: number }>('POST', `/api/projects/${enc(project)}/map/kit`, { doc, kit, overwrite }),

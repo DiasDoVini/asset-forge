@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from . import body
 from . import materials as mat
 from . import volumes as vol
 from . import water as wat
@@ -49,15 +50,28 @@ class Built:
             on = s.island.id if s else None
         return self.height_at(x, y, on)
 
-    def volume_meshes(self) -> list[vol.Volume]:
+    @property
+    def lowest_floor(self) -> float | None:
+        """Meters of the lowest tunnel floor."""
+        return min((float(t.floor.min()) for t in self.volumes.tunnels.values()), default=None)
+
+    def volume_meshes(self, grid: tuple[int, int] | None = None) -> list[vol.Volume]:
+        """Islands, bridges, tunnels and the body of the map: its walls and bottom, which join the ground when it is
+        drawn with `grid` (rows, columns) samples."""
         if "_meshes" not in self.__dict__:
             self.__dict__["_meshes"] = vol.meshes(self.doc, self.volumes, self.heights, self.grid)
-        return self.__dict__["_meshes"]
+        rows, cols = grid or self.grid.shape
+        key = "_body", rows, cols
+        if key not in self.__dict__:
+            self.__dict__[key] = body.body_on(self, rows, cols)
+        return [*self.__dict__["_meshes"], *([self.__dict__[key]] if self.__dict__[key] else [])]
 
     def water_bodies(self) -> list[wat.Body]:
-        """Meshes of the rivers, waterfalls and lakes (the sea is a plane at `terrain.water_level`)."""
+        """Meshes of the rivers, waterfalls and lakes. The sea is a plane at `terrain.water_level`, but on a map with an
+        outline or a body it is one of these too, cut at the edge."""
         if "_waters" not in self.__dict__:
-            self.__dict__["_waters"] = wat.bodies(self.doc, self.grid.water, self.grid)
+            found = wat.bodies(self.doc, self.grid.water, self.grid)
+            self.__dict__["_waters"] = body.water_bodies(self.doc, found, self.height_m, self.grid.edge, self.lowest_floor)
         return self.__dict__["_waters"]
 
     def water_texture(self, material_id: str) -> Image.Image:

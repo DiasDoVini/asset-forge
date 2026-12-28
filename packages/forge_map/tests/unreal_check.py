@@ -1,7 +1,8 @@
 """Runs INSIDE Unreal (see test_unreal_engine.py): compares a level made by import_map.py with the package it came from.
 
-ASSET_FORGE_CHECK names a JSON file: {"package": folder, "name": map, "heights": [[x, y, z] cm], "open": [[x, y]]}; the
-answer replaces it: {"failures": [...], "facts": {...}}.
+ASSET_FORGE_CHECK names a JSON file: {"package": folder, "name": map, "heights": [[x, y, z] cm], "open": [[x, y]],
+"edge": {"inside": [[x, y, z]], "outside": [[x, y]], "walls": [[x0, y0, x1, y1, z]], "bottom": [[x, y]]}} (edge: maps with an
+outline or a body; walls are traced from the first point to the second, bottom from below); the answer replaces it: {"failures": [...], "facts": {...}}.
 """
 import collections
 import json
@@ -123,6 +124,9 @@ def main():
     expect(not closed, "{} of {} tunnel mouths are closed".format(len(closed), len(job["open"])))
     facts["open"] = len(job["open"])
 
+    if job.get("edge"):
+        edge(world, every, tags, job["edge"])
+
     # gameplay
     count = collections.Counter(p["marker"] for p in data["placements"] if p.get("marker"))
     starts = [a for a in ours if isinstance(a, unreal.PlayerStart)]
@@ -165,6 +169,37 @@ def main():
         facts["nav"] = {"starts": sum(1 for p in at if p), "places_on_mesh": len(goals), "of": len(points + boxes + starts[1:]), "reached": reached}
         on_water = [b for b in data["nav"]["blocked"] if on_mesh_exact(nav, world, b)]
         expect(not on_water, "{} of {} waters can be walked on".format(len(on_water), len(data["nav"]["blocked"])))
+
+
+def edge(world, every, tags, want):
+    """The ground goes to the outline and ends there, and the walls and the bottom stop what hits them."""
+    solid = {a: next((t[5:] for t in tags.get(a, []) if t in ("kind=terrain", "kind=edge", "kind=body")), None) for a in every}
+    others = [a for a, k in solid.items() if k is None]
+
+    def trace(a, b):
+        hit = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(*a), unreal.Vector(*b), unreal.TraceTypeQuery.ECC_CAMERA, True,
+                                                     others, unreal.DrawDebugTrace.NONE, True)
+        hit = hit.to_tuple() if hit else None
+        return (solid.get(hit[9]), xyz(hit[4])) if hit else (None, None)
+
+    top, low = data["top_cm"] + 10000, -1000000
+    gaps, worst = 0, 0.0
+    for x, y, z in want["inside"]:
+        kind, at = trace((x, y, top), (x, y, low))
+        if kind not in ("terrain", "edge"):
+            gaps += 1
+        else:
+            worst = max(worst, abs(at[2] - z))
+    expect(gaps == 0, "{} of {} places at the edge have no ground".format(gaps, len(want["inside"])))
+    expect(worst < job.get("height_tolerance", 25.0), "the ground at the edge is up to {:.0f} cm off".format(worst))
+    past = sum(1 for x, y in want["outside"] if trace((x, y, top), (x, y, low))[0] is not None)
+    expect(past == 0, "{} of {} places past the edge are solid".format(past, len(want["outside"])))
+    walls = [trace((x0, y0, z), (x1, y1, z)) for x0, y0, x1, y1, z in want["walls"]]
+    soft = sum(1 for kind, _ in walls if kind != "body")
+    expect(soft == 0, "{} of {} walls let things through".format(soft, len(walls)))
+    thin = sum(1 for x, y in want["bottom"] if trace((x, y, low), (x, y, top))[0] != "body")
+    expect(thin == 0, "{} of {} places of the bottom let things through".format(thin, len(want["bottom"])))
+    facts["edge"] = {**{k: len(v) for k, v in want.items()}, "worst_cm": round(worst, 2)}
 
 
 def on_mesh_exact(nav, world, b):

@@ -564,6 +564,18 @@ def _draw_zones(o: _Overlay, b: Built) -> None:
                  width=max(1.5, o.h / 700))
 
 
+def _off_ground(o: _Overlay, b: Built, size: tuple[int, int], visible: set[str]) -> np.ndarray:
+    """0..255 coverage of the floating islands and bridges."""
+    im = Image.new("L", o.img.size, 0)
+    d = ImageDraw.Draw(im)
+    if "islands" in visible:
+        for s in b.volumes.islands.values():
+            d.polygon([o.p(*q) for q in s.ring], fill=255)
+        for deck in b.volumes.bridges.values():
+            d.line([o.p(*q[:2]) for q in deck.line], fill=255, width=max(2, int(o.r(deck.bridge.width))))
+    return np.asarray(im.resize(size, Image.LANCZOS), np.float32)
+
+
 def render(b: Built, opts: RenderOptions | None = None) -> Image.Image:
     opts = opts or RenderOptions()
     doc = b.doc
@@ -641,4 +653,10 @@ def render(b: Built, opts: RenderOptions | None = None) -> Image.Image:
     if opts.lighting:
         glow = np.asarray(o.glow.filter(ImageFilter.GaussianBlur(3)), np.float32) * doc.look.glow
         img = 255 - (255 - np.clip(img, 0, 255)) * (255 - np.clip(glow, 0, 255)) / 255
-    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")
+    rgb = np.clip(img, 0, 255).astype(np.uint8)
+    if b.grid.outside is None:
+        return Image.fromarray(rgb, "RGB")
+    # nothing outside the outline (floating islands and bridges may stick out)
+    d = resample(b.grid.edge, height, width) * scale
+    alpha = np.maximum(np.clip(d + 0.5, 0, 1) * 255, _off_ground(o, b, (width, height), visible))
+    return Image.fromarray(np.dstack([rgb, alpha.astype(np.uint8)]), "RGBA")

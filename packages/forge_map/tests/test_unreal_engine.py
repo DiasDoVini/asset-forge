@@ -14,10 +14,58 @@ import trimesh
 from forge_map.build import build
 from forge_map.doc import Material, Region
 from forge_map.engines import unreal, unreal_run
-from forge_map.engines.common import Package
+from forge_map.engines.common import Package, volumes_for
 from forge_map.engines.unreal_models import Models, read_model
+from forge_map.outline import Body, Outline, Ring, body_of, contains, edge_distance, lines
 from forge_map.templates import TemplateParams, generate
 from PIL import Image
+
+
+HOLED = Outline(shape="custom", rings=[
+    Ring(points=[(0.05, 0.3), (0.35, 0.0), (0.7, 0.12), (1.0, 0.4), (0.85, 0.95), (0.5, 0.8), (0.2, 1.0)]),
+    Ring(points=[(0.45, 0.4), (0.62, 0.45), (0.55, 0.6), (0.4, 0.55)], hole=True)])
+SHAPES = {"circle": ("moba", 300, Outline(shape="circle"), None),
+          "custom": ("open_world", 300, HOLED, Body(kind="floating")),
+          "cube": ("blank", 60, None, Body(kind="block", thickness=60)),
+          "cylinder": ("island", 200, Outline(shape="circle"), Body(kind="block", thickness=100))}
+
+
+def job_for(root: Path, data: dict, doc=None) -> dict:
+    """What unreal_check.py looks for: the ground of the heightmap, the open cells and, of a shaped map, its edge."""
+    ls = data["landscape"]
+    heights = (np.asarray(Image.open(root / "heightmap.png")).astype(float) - 32768) * ls["scale_z"] / 128 + ls["location_z_cm"]
+    closed = np.ones(heights.shape, bool)
+    for x0, y0, x1, y1 in ls["hole_rects"]:
+        closed[max(0, y0 - 2):y1 + 3, max(0, x0 - 2):x1 + 3] = False
+    grid = np.linspace(3, ls["resolution"] - 4, 20).astype(int)
+    job = {"package": str(root), "name": data["name"],
+           "heights": [[x * ls["scale_x"], y * ls["scale_y"], heights[y, x]] for x in grid for y in grid if closed[y, x]],
+           "open": [[(x0 + x1) / 2 * ls["scale_x"], (y0 + y1) / 2 * ls["scale_y"]] for x0, y0, x1, y1 in ls["hole_rects"] if x1 > x0 and y1 > y0]}
+    if doc is None:
+        return job
+    b = build(doc)
+    edge: dict[str, list] = {"inside": [], "outside": [], "walls": [], "bottom": []}
+    for ring in lines(doc):
+        after = np.roll(ring, -1, 0)
+        side = np.hypot(*(after - ring).T)
+        for s in (np.arange(60) + 0.37) / 60 * side.sum():         # off the middle, where a corner may be
+            i = int(np.searchsorted(np.cumsum(side), s))
+            u = (after[i] - ring[i]) / side[i]
+            p, n = ring[i] + u * (s - side[:i].sum()), np.array([-u[1], u[0]])
+            if not contains(doc, *(p + n * 0.4)):
+                n = -n
+            q, o = p + n * 0.4, p - n * 0.4
+            if edge_distance(doc, *q) < 0.3 or edge_distance(doc, *o) > -0.3:      # a sharp corner
+                continue
+            z = b.height_at(*q) * 100
+            edge["inside"].append([*(q * 100), z])
+            edge["outside"].append([*(o * 100)])
+            if body_of(doc).kind != "none":
+                edge["walls"].append([*((p - n * 2) * 100), *((p + n * 2) * 100), z - 40])
+    if body_of(doc).kind != "none":
+        W, H = doc.size
+        edge["bottom"] = [[x * 100, y * 100] for x in np.linspace(0, W, 12) for y in np.linspace(0, H, 12) if contains(doc, x, y, 1)]
+    return {**job, "edge": edge}
 
 
 def package(tmp_path: Path, template: str, size: float = 96, target: str = "auto", edit=None, **params):
@@ -98,6 +146,27 @@ def test_model_of_several_nodes_stays_whole(tmp_path):
     assert v[:, 1].min() == pytest.approx(0) and v[:, 1].max() == pytest.approx(3)
 
 
+def test_outline_hides_the_landscape_and_the_strip_covers_the_cut(tmp_path):
+    doc = generate("blank", TemplateParams(size=60, outline=Outline(shape="circle"), body=Body(kind="block", thickness=60)))
+    b = build(doc)
+    root, data = package(tmp_path, "blank", 60, outline=doc.outline, body=doc.body)
+    n = data["landscape"]["resolution"]
+    hidden = np.asarray(Image.open(root / "weightmaps" / "holes.png")) > 0
+    at = np.linspace(0, 60, n)
+    x, y = np.meshgrid(at, at)
+    outside = np.hypot(x - 30, y - 30) > 30
+    assert hidden[outside].all() and hidden.shape == (n, n)
+    kinds = {v["kind"] for v in data["volumes"]}
+    assert kinds == {"edge", "body"} and all(v["collide"] for v in data["volumes"])
+    strip = next(v for v in volumes_for(b, n, grow=1) if v.kind == "edge").parts[0].vertices
+    cell = 60 / (n - 1)
+    r = np.hypot(strip[:, 0] - 30, strip[:, 2] - 30)
+    assert r.max() < 30.01 and r.min() < 30 - 1.5 * cell                     # to the outline, and under the first shown cells
+    shown = np.hypot(x - 30, y - 30)[~hidden]
+    assert shown.max() < 30 and shown.max() > r.min()
+    assert data["kill_z_cm"] < 0 and (root / "textures" / "ground.png").is_file()
+
+
 def fake_engine(root: Path, minor: int) -> Path:
     exe = root / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe"
     exe.parent.mkdir(parents=True)
@@ -162,17 +231,26 @@ def test_level_matches_the_map(tmp_path, template, size):
     report = unreal_run.import_package(root, project)
     assert report["ok"], report["errors"]
 
-    ls = data["landscape"]
-    heights = (np.asarray(Image.open(root / "heightmap.png")).astype(float) - 32768) * ls["scale_z"] / 128 + ls["location_z_cm"]
-    closed = np.ones(heights.shape, bool)
-    for x0, y0, x1, y1 in ls["hole_rects"]:
-        closed[max(0, y0 - 2):y1 + 3, max(0, x0 - 2):x1 + 3] = False
-    grid = np.linspace(3, ls["resolution"] - 4, 20).astype(int)
+    check(tmp_path, project, job_for(root, data))
+
+
+@pytest.mark.skipif(installed() is None, reason="set FORGE_UNREAL_TEST=1 with Unreal 5.9 or newer installed")
+@pytest.mark.parametrize("shape", list(SHAPES))
+def test_shaped_level_ends_at_the_outline(tmp_path, shape):
+    template, size, outline, body = SHAPES[shape]
+    docs = []
+    root, data = package(tmp_path, template, size, edit=docs.append, outline=outline, body=body)
+    project = tmp_path / "Check"
+    project.mkdir()
+    (project / "Check.uproject").write_text('{"FileVersion": 3}')
+    report = unreal_run.import_package(root, project)
+    assert report["ok"], report["errors"]
+    check(tmp_path, project, job_for(root, data, docs[0]))
+
+
+def check(tmp_path, project, job_data):
     job = tmp_path / "check.json"
-    job.write_text(json.dumps({
-        "package": str(root), "name": data["name"],
-        "heights": [[x * ls["scale_x"], y * ls["scale_y"], heights[y, x]] for x in grid for y in grid if closed[y, x]],
-        "open": [[(x0 + x1) / 2 * ls["scale_x"], (y0 + y1) / 2 * ls["scale_y"]] for x0, y0, x1, y1 in ls["hole_rects"] if x1 > x0 and y1 > y0]}))
+    job.write_text(json.dumps(job_data, default=float))
     log = unreal_run.run_script(Path(__file__).with_name("unreal_check.py"), project / "Check.uproject", installed(), env={"ASSET_FORGE_CHECK": str(job)})
     answer = json.loads(job.read_text())
     assert "failures" in answer, "the engine closed early: " + log[-3000:]
