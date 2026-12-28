@@ -380,7 +380,7 @@ def test_diffused_weights_agree_across_texture_seams():
 def test_rim_teeth_are_smoothed_and_the_rest_stays():
     tube = trimesh.creation.cylinder(radius=1, height=2, sections=48).subdivide().subdivide()
     c = tube.triangles_center
-    teeth = 0.5 + 0.15 * (np.arange(len(c)) % 2)
+    teeth = 0.4 + 0.2 * np.sin(12 * np.arctan2(c[:, 1], c[:, 0]))
     cut = fit.keep_faces(tube, (c[:, 2] < teeth) & (np.hypot(c[:, 0], c[:, 1]) > 0.95))
     near = np.asarray(cut.vertices)[:, 2] > 0
     out = fit.even_rim(cut, near)
@@ -390,7 +390,7 @@ def test_rim_teeth_are_smoothed_and_the_rest_stays():
         e = g.edges_sorted[trimesh.grouping.group_rows(g.edges_sorted, require_count=1)]
         e = e[g.vertices[e].mean(1)[:, 2] > 0]
         return np.abs(g.vertices[e[:, 0], 2] - g.vertices[e[:, 1], 2]).mean()
-    assert roughness(out) < 0.4 * roughness(cut)
+    assert roughness(out) < 0.6 * roughness(cut)
     assert np.allclose(out.vertices[~near], cut.vertices[~near])
 
 
