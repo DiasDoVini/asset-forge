@@ -12,16 +12,17 @@ BACKGROUND = "Plain light gray background."
 
 HEAD = (
     "Close-up portrait of the head. Keep this exact same head, unchanged: same head shape and silhouette, same top of the head, "
-    "same face, eyes, eyebrows, nose, mouth and skin tone, same art style. Only do this: remove {remove}all clothing, armor, "
-    "collar and accessories below the chin, leaving a bare neck{neck}; turn the head to a straight front view, looking at the "
+    "same face, eyes, eyebrows, nose, mouth and skin tone, and everything that grows on the head, cheeks and chin stays exactly as "
+    "it is, same art style. Only do this: remove {remove}all clothing, armor, "
+    "collar and accessories below the chin, so the neck is uncovered{neck}; turn the head to a straight front view, looking at the "
     "camera, with a calm neutral expression and closed lips. Open eyes with a dark pupil and visible white sclera.{notes} " + LIGHT + " " + BACKGROUND +
     " The whole head is visible with a margin around it.")
 
 BODY = (
-    "Turn this into a clean 3D character body reference: one single figure, whole body from the top of the head to the soles, "
+    "Turn this into a clean 3D character body reference: one single figure, whole body from the top of the head to the footwear, "
     "perfectly straight front view, symmetrical A-pose, arms straight and held 40 degrees away from the body, legs straight and "
-    "slightly apart, hands empty, open and relaxed, with separated fingers, covered or bare exactly as in the picture."
-    "{remove}{hair} Keep the same head, face, body proportions, clothes, colors and art style: {outfit}.{notes} "
+    "slightly apart, hands empty, open and relaxed, with separated fingers, wearing exactly what they wear in the picture."
+    "{remove}{hair} Keep the same head, face, body proportions, clothes, footwear, colors and art style: {outfit}.{notes} "
     + LIGHT + " " + BACKGROUND)
 
 HAIR_UP = " The hair is pinned up close to the head, nothing hangs on the neck or shoulders."
@@ -58,7 +59,7 @@ def note(text: str | None) -> str:
 
 def head(remove: list[str] = (), notes: str | None = None) -> str:
     what = listed(list(remove))
-    return HEAD.format(remove=f"the {what}, " if what else "", neck=" that ends in a clean cut, no shoulders", notes=note(notes))
+    return HEAD.format(remove=f"the {what}, " if what else "", neck=" and ends in a clean cut, no shoulders", notes=note(notes))
 
 
 def body(remove: list[str] = (), outfit: str | None = None, notes: str | None = None, hair_up: bool = False) -> str:
