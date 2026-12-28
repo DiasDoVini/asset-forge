@@ -21,6 +21,7 @@ export type Terrain = {
   water_level: number | null
   erosion: number
   ops: TerrainOp[]
+  symmetry?: 'none' | 'point' | 'mirror_x' // of the generated hills
 }
 export type MaterialRule = { height_min?: number | null; height_max?: number | null; slope_min?: number | null; slope_max?: number | null; noise: number; coverage: number }
 export type Material = {
@@ -30,6 +31,7 @@ export type Material = {
   color: string | null
   color2: string | null
   texture: string | null
+  variants?: string[] // other textures made for it, to choose from
   tiling: number
   roughness: number
   rule: MaterialRule | null
@@ -206,6 +208,23 @@ export type VolumesData = {
   holes: [number, number][] // terrain cells (row, column) left out at the tunnel mouths
 }
 export type FillPlan = { rules: ScatterRule[]; look: Partial<Look> | null; notes: string[] }
+type KitJob = { pipeline: string; asset: string; folder: string; category: string; params: Record<string, unknown> }
+/** One 3D model the map needs: a picture to approve first (`concept`), then the model made from it. */
+export type KitItem = {
+  id: string
+  kind: string
+  team: string | null
+  title: string
+  count: number
+  asset: string
+  depends_on: string | null // its picture is an edit of that item's picture
+  concept: KitJob
+  model: KitJob
+  concept_ref: string | null
+  concept_url: string | null
+  model_ref: string | null
+  model_url: string | null
+}
 export type AssetJob = {
   id: string
   kind: string
@@ -255,6 +274,7 @@ export const mapApi = {
     req<{ plan: FillPlan; doc: MapDoc }>('POST', `/api/projects/${enc(project)}/map/fill-plan`, { doc, prompt, replace, use_llm }),
   assetPlan: (project: string, doc: MapDoc, target: 'auto' | '2d' | '3d' = 'auto', kinds?: string[]) =>
     req<{ souls: boolean; needed: Record<string, number>; jobs: AssetJob[] }>('POST', `/api/projects/${enc(project)}/map/asset-plan`, { doc, target, kinds }),
+  kitPlan: (project: string, doc: MapDoc) => req<{ items: KitItem[] }>('POST', `/api/projects/${enc(project)}/map/kit-plan`, { doc }),
   resolve: (project: string, refs: string[]) => req<Record<string, ResolvedRef | null>>('POST', `/api/projects/${enc(project)}/map/resolve`, { refs }),
   swatchUrl: (preset: string, color?: string | null, color2?: string | null) => {
     const q = new URLSearchParams({ size: '64' })

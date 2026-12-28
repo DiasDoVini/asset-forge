@@ -96,6 +96,8 @@ class Material(_M):
     color2: str | None = None      # secondary color: mortar, cracks, dark patches (empty = the preset's)
     texture: str | None = Field(None, description="image asset used as albedo: slug, slug@v003, project:slug or "
                                                   "file:textures/<name>.png")
+    variants: list[str] = Field(default_factory=list, max_length=16, description="other textures made for this material "
+                                "(same kind of references as texture), to choose from")
     tiling: float = Field(4.0, gt=0, description="meters covered by one repeat of the texture")
     roughness: float = Field(0.8, ge=0, le=1)
     rule: MaterialRule | None = None

@@ -130,8 +130,12 @@ def build_router(projects) -> APIRouter:
         from forge_map import fill, kinds, materials, templates, themes
 
         # titles and descriptions are data of forge_map; their translations live in its locales/pt-BR.json
-        def loc(d: dict[str, Any]) -> dict[str, Any]:
-            return {**d, **{k: tr(d[k]) for k in ("title", "description") if d.get(k)}}
+        def loc(d: Any) -> Any:
+            if isinstance(d, list):
+                return [loc(x) for x in d]
+            if not isinstance(d, dict):
+                return d
+            return {k: tr(v) if k in ("title", "description") and isinstance(v, str) and v else loc(v) for k, v in d.items()}
 
         return {"templates": [loc(t.describe()) for t in templates.TEMPLATES.values()],
                 "themes": [loc(t.describe()) for t in themes.THEMES.values()],
@@ -433,6 +437,31 @@ def build_router(projects) -> APIRouter:
         souls = bool(getattr(p.config, "souls", None))
         return {"souls": souls, "needed": dict(asset_plan.needed(d)),
                 "jobs": asset_plan.plan(d, souls=souls, target=body.target, kinds=body.kinds)}
+
+    @r.post("/api/projects/{slug}/map/kit-plan")
+    async def map_kit_plan(slug: str, body: AssetPlanBody) -> dict[str, Any]:
+        """Every kind that still needs its own 3D model, in two steps (picture, then model), with what already exists."""
+        doc_mod = _map()
+        from forge_map import asset_plan
+        from forge_map.assets import AssetResolver
+
+        p = project_or_404(slug)
+        d = _parse(doc_mod, body.doc)
+        root = p.root.parent
+
+        def run() -> list[dict[str, Any]]:
+            res = AssetResolver(p)
+            items = asset_plan.batch(d, souls=bool(getattr(p.config, "souls", None)), kinds=body.kinds)
+            for it in items:
+                it["title"] = tr(it["title"])
+                pic, mesh = res.resolve(it["concept"]["asset"]), res.resolve(it["asset"])
+                it["concept_ref"] = pic.ref if pic else None
+                it["concept_url"] = _file_url(pic.image or pic.preview, root) if pic else None
+                it["model_ref"] = it["asset"] if mesh and mesh.is_3d else None
+                it["model_url"] = _file_url(mesh.preview, root) if mesh and mesh.is_3d else None
+            return items
+
+        return {"items": await asyncio.to_thread(run)}
 
     @r.post("/api/projects/{slug}/map/resolve")
     async def map_resolve(slug: str, body: ResolveBody) -> dict[str, Any]:

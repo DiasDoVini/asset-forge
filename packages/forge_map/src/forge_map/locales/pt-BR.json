@@ -187,5 +187,6 @@
   "no 3D models in the pack": "nenhum modelo 3D no pacote",
   "none of the models could be read: {error}": "nenhum dos modelos pôde ser lido: {error}",
   "unknown model kit: {kit} (use {kits})": "kit de modelos desconhecido: {kit} (use {kits})",
-  "the kit {title} is not installed yet: install it in Setup, under Map models": "o kit {title} ainda não foi instalado: instale em Instalação, na parte Modelos para mapas"
+  "the kit {title} is not installed yet: install it in Setup, under Map models": "o kit {title} ainda não foi instalado: instale em Instalação, na parte Modelos para mapas",
+  "{name}: using variation {n} of {total}": "{name}: usando a variação {n} de {total}"
 }

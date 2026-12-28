@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { tr } from '@/core/i18n'
 import { AssetRefPicker } from './AssetRefPicker'
 import type { Selection } from './draw'
+import { KitBatch } from './KitBatch'
 import { newId, objectTarget } from './geometry'
 import { cellCounts, newTileLayer, nextTerrainId, removeTerrain, renameTerrain, resizeLayer } from './tiles'
 import {
@@ -96,7 +97,7 @@ function MaterialSelect({ doc, value, onChange, empty = tr('(none)') }: { doc: M
 
 // ---------------------------------------------------------------- inspector
 
-export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, commit, onDelete }: {
+export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, commit, onDelete, mapRef, onTextures }: {
   project: Project
   doc: MapDoc
   kinds: Map<string, Kind>
@@ -105,6 +106,8 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
   refs: Refs
   commit: Commit
   onDelete: () => void
+  mapRef?: string | null
+  onTextures?: (variations: number) => void
 }) {
   if (selection?.type === 'object') {
     const o = doc.objects.find((x) => x.id === selection.id)
@@ -269,7 +272,7 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
       </Section>
     )
   }
-  return <MapSettings doc={doc} catalog={catalog} commit={commit} />
+  return <MapSettings project={project} mapRef={mapRef} doc={doc} catalog={catalog} commit={commit} onTextures={onTextures} />
 }
 
 /** A light mix of trees, bushes and rocks for the top of an island. */
@@ -292,7 +295,8 @@ function Check({ label, value, onChange }: { label: string; value: boolean; onCh
   )
 }
 
-function MapSettings({ doc, catalog, commit }: { doc: MapDoc; catalog?: MapCatalog; commit: Commit }) {
+function MapSettings({ project, mapRef, doc, catalog, commit, onTextures }: { project: Project; mapRef?: string | null; doc: MapDoc; catalog?: MapCatalog; commit: Commit; onTextures?: (variations: number) => void }) {
+  const [variations, setVariations] = useState(2)
   const t = doc.terrain
   const upT = (patch: Partial<typeof t>) => commit({ ...doc, terrain: { ...t, ...patch } })
   const upL = (patch: Partial<MapDoc['look']>) => commit({ ...doc, look: { ...doc.look, ...patch } })
@@ -342,8 +346,28 @@ function MapSettings({ doc, catalog, commit }: { doc: MapDoc; catalog?: MapCatal
               <Num value={m.tiling} step={0.5} min={0.1} onChange={(v) => upM(m.id, { tiling: v ?? 4 })} />
             </div>
             {m.texture && <p className="truncate font-mono text-[10px] text-muted-foreground" title={m.texture}>{tr('texture: {ref}', { ref: m.texture })}</p>}
+            {!!m.variants?.length && (
+              <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={tr('Texture variations')}>
+                {m.variants.map((ref) => {
+                  const url = textureUrl(project.slug, mapRef, ref)
+                  return (
+                    <button key={ref} type="button" role="radio" aria-checked={m.texture === ref} title={ref} onClick={() => upM(m.id, { texture: ref })}
+                      className={cn('size-12 overflow-hidden rounded border-2 bg-muted bg-[length:50%]', m.texture === ref ? 'border-primary' : 'border-transparent hover:border-muted-foreground')}
+                      style={url ? { backgroundImage: `url("${url}")` } : undefined} />
+                  )
+                })}
+              </div>
+            )}
           </div>
         ))}
+        {onTextures ? (
+          <div className="flex items-center gap-1">
+            <Button size="xs" variant="outline" className="flex-1" onClick={() => onTextures(variations)}><Sparkles />{' '}{tr('AI textures for all')}</Button>
+            <NativeSelect size="sm" aria-label={tr('Variations per material')} title={tr('Variations per material: the one that repeats best is used, the others stay to choose from')} value={String(variations)} onChange={(e) => setVariations(Number(e.target.value))}>
+              {[1, 2, 4].map((n) => <option key={n} value={n}>{n}×</option>)}
+            </NativeSelect>
+          </div>
+        ) : <p className="text-[11px] text-muted-foreground">{tr('Create the map to make AI textures for its materials.')}</p>}
         {doc.paint.length > 0 && (
           <Button size="xs" variant="ghost" onClick={() => commit({ ...doc, paint: [] })}>{tr('Clear painted strokes ({count})', { count: doc.paint.length })}</Button>
         )}
@@ -621,6 +645,13 @@ function KitSection({ project, getDoc, commit }: { project: Project; getDoc: () 
   )
 }
 
+/** Url of a texture stored inside the map version being edited. */
+function textureUrl(project: string, mapRef: string | null | undefined, ref: string): string | null {
+  if (!mapRef || !ref.startsWith('file:')) return null
+  const [slug, v] = mapRef.split('@v')
+  return `/files/${encodeURIComponent(project)}/assets/${encodeURIComponent(slug)}/v${v}/${ref.slice(5)}`
+}
+
 export function AssetsPanel({ project, doc, kinds, refs, commit, getDoc }: { project: Project; doc: MapDoc; kinds: Map<string, Kind>; refs: Refs; commit: Commit; getDoc: () => MapDoc }) {
   const [target, setTarget] = useState<'auto' | '2d' | '3d'>('auto')
   const plan = useQuery({
@@ -705,7 +736,10 @@ export function AssetsPanel({ project, doc, kinds, refs, commit, getDoc }: { pro
           )
         })}
       </Section>
-      <Section title={tr('Generate the missing assets')}>
+      <Section title={tr('Own 3D models for the map')}>
+        <KitBatch project={project} doc={doc} commit={commit} getDoc={getDoc} />
+      </Section>
+      <Section title={tr('Generate one by one')}>
         <p className="text-[11px] text-muted-foreground">
           {plan.data?.souls
             ? tr('The project has a Creator Soul: props are generated with it (2d.soul).')

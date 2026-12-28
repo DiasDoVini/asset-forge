@@ -550,10 +550,13 @@ def map_get(project: str, ref: str, include_image: bool = True) -> list[Any]:
 
 
 @mcp.tool()
-def map_asset_plan(project: str, ref: str, target: str = "auto", kinds: list[str] | None = None) -> dict[str, Any]:
+def map_asset_plan(project: str, ref: str, target: str = "auto", kinds: list[str] | None = None,
+                   concepts: bool = False) -> dict[str, Any]:
     """Generation jobs (pipeline + params) for the object kinds of a map that still have no asset, in the project
     style (2d.soul when a Creator Soul is attached). target: auto | 2d | 3d. Run each job with run_pipeline, then
-    run_pipeline map.link {input_asset: ref, assets: {kind: new-asset}}."""
+    run_pipeline map.link {input_asset: ref, assets: {kind: new-asset}}. concepts=true plans 3D models in two steps for
+    each kind: run `concept` (a picture; review it, run again if it is wrong), then `model` with input_asset = that
+    picture's asset. An item with depends_on edits that item's picture (input_asset = it)."""
     import forge_map.doc as mdoc
     from forge_map import asset_plan
 
@@ -562,6 +565,8 @@ def map_asset_plan(project: str, ref: str, target: str = "auto", kinds: list[str
     f = next(f for f in av.files if f.path == "map.json")
     d = mdoc.parse(p.store.file_path(av, f).read_text(encoding="utf-8"))
     souls = bool(getattr(p.config, "souls", None))
+    if concepts:
+        return {"souls": souls, "items": asset_plan.batch(d, souls=souls, kinds=kinds)}
     return {"souls": souls, "jobs": asset_plan.plan(d, souls=souls, target=target, kinds=kinds)}  # type: ignore[arg-type]
 
 

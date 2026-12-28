@@ -85,6 +85,8 @@ def moba_vr(p: TemplateParams, th: Theme) -> MapDoc:
     ops("ramp", [(0.165, 0.63), (0.31, 0.81)], 0.034, height_from=BASE, height_to=CANYON)
     # cliffs close the edges of the map
     ops("raise", [(0.5, 0.0), (0.12, 0.02), (0.0, 0.2), (0.0, 0.8), (0.12, 0.98), (0.5, 1.0)], 0.06)
+    # the rim and the soft edge of the base would leave the spawn on a slope
+    ops("ramp", [(0.012, 0.5), (0.13, 0.5)], 0.05, height_from=BASE, height_to=BASE, feather=S * 0.03)
 
     # ---- lanes
     half = {"high": [(0.125, 0.45), (0.165, 0.37), (0.225, 0.285), (0.31, 0.19), (0.41, 0.16), (0.5, 0.15)],

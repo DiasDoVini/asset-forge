@@ -120,6 +120,46 @@ def plan(doc: MapDoc, *, souls: bool = False, target: Target = "auto", kinds: li
     return out
 
 
+def model_height(k: str) -> float | None:
+    """Height of the 3D model of a kind, in meters. None for flat things (a spawn platform), whose generated model has
+    its own proportions: the map fits those by their radius."""
+    kd = kind(k)
+    return kd.height if kd.height >= kd.radius * 0.5 else None
+
+
+def batch(doc: MapDoc, *, souls: bool = False, kinds: list[str] | None = None, folder: str | None = None,
+          style_prompt: str | None = None) -> list[dict[str, Any]]:
+    """The whole set of models in two steps, so the slow one only runs on pictures someone approved: `concept` makes a
+    picture of each kind (the other teams' are edits of the first one, which keeps the shape) and `model` turns that
+    picture into 3D. Items: {id, kind, team, title, count, asset, depends_on, concept: job, model: job}; a job is
+    {pipeline, asset, folder, category, params}. `concept` with depends_on takes that item's concept as input_asset;
+    `model` takes its own item's concept."""
+    out = []
+    masters: dict[str, str] = {}
+    teams = {t.id: t for t in doc.teams}
+    for j in plan(doc, souls=souls, target="3d", kinds=kinds, folder=folder, style_prompt=style_prompt):
+        k, team = j["kind"], j["team"]
+        params: dict[str, Any] = {"prompt": j["params"]["prompt"], "asset_type": ASSET_TYPE_2D.get(k, "object"),
+                                  "transparent": True}
+        concept: dict[str, Any] = {"pipeline": "2d.soul" if souls else "2d.text2d", "params": params}
+        if not souls:
+            style = style_prompt or doc.meta.get("style_prompt") or get_theme(doc.theme_preset).prompt
+            params.update(raw_prompt=bool(style), pixelize=False)
+        master = masters.setdefault(k, j["id"])
+        depends = master if master != j["id"] else None
+        if depends:
+            first = teams[masters[k].split(":", 1)[1]]
+            concept = {"pipeline": "2d.edit", "params": {"transparent": True, "instruction": (
+                f"Change only the team accent color: banners, glass and trims become {teams[team].color} instead of "
+                f"{first.color}. {KEEP}")}}
+        where = {"folder": j["folder"], "category": j["category"]}
+        model = {"pipeline": "3d.image_to_3d", "asset": j["asset"], **where,
+                 "params": {"height": h} if (h := model_height(k)) else {}}
+        out.append({"id": j["id"], "kind": k, "team": team, "title": j["title"], "count": j["count"], "asset": j["asset"],
+                    "depends_on": depends, "concept": {**concept, "asset": f"{j['asset']}-concept", **where}, "model": model})
+    return out
+
+
 def link(doc: MapDoc, mapping: dict[str, str], overwrite: bool = False) -> tuple[MapDoc, int]:
     """Sets `asset` on objects and scatter items. Keys: "kind" (every team) or "kind:team" (that team's objects
     only; wins over "kind"). Base models of a kit are replaced as if there were none. Returns (doc, changes)."""

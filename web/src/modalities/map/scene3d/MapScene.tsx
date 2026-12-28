@@ -14,7 +14,7 @@ import { OrbitControls } from '@react-three/drei'
 import { useQuery } from '@tanstack/react-query'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { Box, Eye, EyeOff, Footprints, Loader2, Mountain, Orbit, RotateCcw, ScanEye, Sun, Trees } from 'lucide-react'
+import { Box, Eye, EyeOff, Footprints, Loader2, Mountain, Orbit, RotateCcw, ScanEye, Sun, Swords, Timer, Trees } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { tr } from '@/core/i18n'
@@ -27,6 +27,8 @@ import {
   buildGeometry, fetchHeights, loadLayers, loadSplat, MAX_LAYERS, paintDab, pickTerrain, refreshGeometry, sampleHeight,
   sculptDab, splatMaterial, type Heights, type SculptMode, type SplatData, type Surface,
 } from './terrain'
+import { HeroControls, TravelOverlay, type HeroInfo } from './hero'
+import { Nav } from './nav'
 import { VolumeMeshes } from './VolumeMeshes'
 import { Volumes } from './volumes'
 import { WalkControls, type Launch, type WalkState } from './walk'
@@ -61,7 +63,7 @@ export type Edit3D = {
 
 const SPAN_TOOLS = ['island', 'bridge', 'tunnel']
 
-type CamMode = 'orbit' | 'top' | 'walk'
+type CamMode = 'orbit' | 'top' | 'walk' | 'hero'
 const enc = encodeURIComponent
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -137,7 +139,7 @@ function CameraRig({ w, h, mode, resetKey, targetRef }: { w: number; h: number; 
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null
   useEffect(() => {
-    if (mode === 'walk') return
+    if (mode === 'walk' || mode === 'hero') return
     const s = Math.max(w, h)
     camera.near = 0.3
     camera.far = s * 10
@@ -152,7 +154,7 @@ function CameraRig({ w, h, mode, resetKey, targetRef }: { w: number; h: number; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera, controls, w, h, mode, resetKey])
   useFrame(() => {
-    if (controls && mode !== 'walk') targetRef.current.copy(controls.target)
+    if (controls && mode !== 'walk' && mode !== 'hero') targetRef.current.copy(controls.target)
   })
   return null
 }
@@ -661,7 +663,9 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
   useEffect(() => {
     if (hm && autoExag == null) setAutoExag(Math.min(3, Math.max(1, Math.round(((S * 0.04) / Math.max(0.5, maxH)) * 2) / 2)))
   }, [hm, autoExag, S, maxH])
-  const exag = mode === 'walk' ? 1 : exagSet ?? autoExag ?? 1
+  const inside = mode === 'walk' || mode === 'hero' // seen from inside: real heights, no editing
+  const [showTimes, setShowTimes] = useState(false)
+  const exag = inside || showTimes ? 1 : exagSet ?? autoExag ?? 1
   const [geometry, setGeometry] = useState<THREE.BufferGeometry | null>(null)
   const [tick, setTick] = useState(0)
   const onPreview = useCallback(() => setTick((t) => (t + 1) % 1e6), [])
@@ -680,6 +684,52 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
     const on = (o.props.target_on as string | undefined) ?? volumes.islandAt(to[0], to[1])
     return [{ x: o.x, y: o.y, h: ground(o.x, o.y, o.on), radius: Math.max(0.8, (o.radius ?? (kinds.get(o.kind)?.radius ?? 1) * o.scale) * 0.8), to: [to[0], to[1], ground(to[0], to[1], on)] as Launch['to'], portal: o.kind === 'portal' }]
   }), [doc.objects, volumes, ground, kinds])
+
+  // the hero camera and the travel times need to know where one can walk (only then: it takes a moment on big maps)
+  const wantNav = (mode === 'hero' || showTimes) && !!hm
+  const nav = useMemo(() => {
+    if (!wantNav || !hm) return null
+    const cell = W / (hm.cols - 1)
+    const walls: [number, number, number, number][] = doc.paths.filter((p) => p.kind === 'wall' || p.kind === 'fence').flatMap((p) => p.points.slice(1).flatMap((b, i) => {
+      const a = p.points[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.6))
+      return Array.from({ length: n + 1 }, (_, k): [number, number, number, number] => {
+        const x = a[0] + ((b[0] - a[0]) * k) / n, y = a[1] + ((b[1] - a[1]) * k) / n
+        return [x, y, p.width / 2, sampleHeight(hm, x, y)]
+      })
+    }))
+    const deep = hm.water == null ? -Infinity : hm.water - 0.9
+    return new Nav({
+      w: W, h: H, blockers: [...blockers([...items, ...scatter], kinds, (x, y, on) => volumes.height(on, x, y) ?? sampleHeight(hm, x, y)), ...walls],
+      floors: (x, y) => volumes.floorsAt(x, y, sampleHeight(hm, x, y), cell).filter((f) => f > deep),
+      jumps: launches.map((l) => ({ x: l.x, y: l.y, h: l.h, to: l.to, portal: l.portal })),
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantNav, hm, volumes, volumes.shifts, items, scatter, kinds, doc.paths, launches, W, H])
+  // where each team starts: its spawn, else its core; without teams, the middle of the map
+  const bases = useMemo(() => {
+    const real = (x: number, y: number, on?: string | null) => (hm ? volumes.height(on, x, y) ?? sampleHeight(hm, x, y) : 0)
+    const out = doc.teams.flatMap((t) => {
+      const o = doc.objects.find((x) => x.team === t.id && x.kind === 'spawn') ?? doc.objects.find((x) => x.team === t.id && x.kind === 'core')
+      return o ? [{ team: t, at: [o.x, o.y, real(o.x, o.y, o.on)] as [number, number, number] }] : []
+    })
+    if (out.length) return out
+    const o = doc.objects.find((x) => x.kind === 'spawn' || x.kind === 'landing')
+    const [x, y] = o ? [o.x, o.y] : [W / 2, H / 2]
+    return [{ team: { id: '', name: tr('Start'), color: '#38bdf8' }, at: [x, y, real(x, y, o?.on)] as [number, number, number] }]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.teams, doc.objects, hm, volumes, volumes.shifts, W, H])
+  const [heroSpeed, setHeroSpeed] = useState(6)
+  const [sight, setSight] = useState(true)
+  const [info, setInfo] = useState<HeroInfo | null>(null)
+  const times = useMemo(() => nav && bases.map((b) => nav.times(...b.at, heroSpeed)), [nav, bases, heroSpeed])
+  const heroNode = nav && info ? nav.nearest(info.x, info.y, info.h) : -1
+  const tall = useMemo(() => (mode === 'hero' ? [...items, ...scatter].flatMap((i): [number, number, number, number, number][] => {
+    const k = kinds.get(i.kind)
+    const top = (k?.height ?? 0) * i.scale
+    return k?.blocks && top > 1.5 ? [[i.x, i.y, Math.max(0.2, (i.radius ?? k.radius * i.scale) * 0.7), ground(i.x, i.y, i.on), top]] : []
+  }) : []), [mode, items, scatter, kinds, ground])
+  const heightAt = useCallback((x: number, y: number) => (hm ? sampleHeight(hm, x, y) : 0), [hm])
+  const teamColors = useMemo(() => bases.map((b) => b.team.color), [bases])
 
   const look = doc.look
   const [daylight, setDaylight] = useState(false)
@@ -731,12 +781,21 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         {mode === 'walk' && hm ? (
           <WalkControls ground={(x, y) => sampleHeight(hm, x, y)} floor={(x, y, feet) => volumes.floor(x, y, feet, sampleHeight(hm, x, y), W / (hm.cols - 1))} launches={launches} w={W} h={H} blockers={walls} start={target.current.clone()}
             onExit={() => setMode('orbit')} onState={setWalk} />
-        ) : (
+        ) : mode === 'hero' && hm ? (nav && (
+          <HeroControls nav={nav} ground={heightAt} floor={(x, y, feet) => volumes.floor(x, y, feet, sampleHeight(hm, x, y), W / (hm.cols - 1))}
+            pick={(rc) => {
+              const hit = pickTerrain(hm, 1, rc.ray)
+              const vol = volumeGroup.current ? rc.intersectObject(volumeGroup.current, true)[0] : undefined
+              return vol && (!hit || hit.distanceTo(rc.ray.origin) > vol.distance - 0.05) ? vol.point : hit
+            }}
+            tall={tall} starts={bases.map((b) => b.at)} color={bases[0].team.color} speed={heroSpeed} sight={24} showSight={sight} onInfo={setInfo} onExit={() => setMode('orbit')} />
+        )) : (
           <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI * 0.49} minDistance={2} maxDistance={S * 3}
             mouseButtons={{ LEFT: brushTool ? (null as unknown as THREE.MOUSE) : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: brushTool ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN }} />
         )}
+        {showTimes && nav && times && geometry && <TravelOverlay nav={nav} times={times} colors={teamColors} geometry={geometry} w={W} h={H} heightAt={heightAt} />}
         <CameraRig w={W} h={H} mode={mode} resetKey={resetKey} targetRef={target} />
-        {edit && hm && mode !== 'walk' && (
+        {edit && hm && !inside && (
           <Editor3D edit={edit} hm={hm} exag={exag} volumes={volumes} volumeGroup={volumeGroup} ground={ground} geometry={geometry} splat={splat} doc={doc} kinds={kinds} objects={items} onPreview={onPreview} />
         )}
       </Canvas>
@@ -751,7 +810,15 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
           title={tr('Walk or fly through the map (first person)')}>
           <Footprints />{' '}{tr('Walk / fly')}
         </Button>
-        <Button size="icon-xs" variant="ghost" title={tr('Reset view')} aria-label={tr('Reset view')} onClick={() => { setMode((m) => (m === 'walk' ? 'orbit' : m)); setResetKey((k) => k + 1) }}><RotateCcw /></Button>
+        <Button size="xs" variant={mode === 'hero' ? 'secondary' : 'ghost'} onClick={() => setMode(mode === 'hero' ? 'orbit' : 'hero')} aria-pressed={mode === 'hero'}
+          title={tr('The camera of a MOBA: click where the hero should go')}>
+          <Swords />{' '}{tr('Hero')}
+        </Button>
+        <Button size="xs" variant={showTimes ? 'secondary' : 'ghost'} onClick={() => setShowTimes(!showTimes)} aria-pressed={showTimes}
+          title={tr('Colors the ground by the team that gets there first; white where both arrive together. A stripe is 5 seconds.')}>
+          <Timer />{' '}{tr('Travel times')}
+        </Button>
+        <Button size="icon-xs" variant="ghost" title={tr('Reset view')} aria-label={tr('Reset view')} onClick={() => { setMode((m) => (m === 'walk' || m === 'hero' ? 'orbit' : m)); setResetKey((k) => k + 1) }}><RotateCcw /></Button>
         <span className="mx-1 h-4 w-px bg-border" />
         <Button size="xs" variant={showObjects ? 'secondary' : 'ghost'} onClick={() => setShowObjects(!showObjects)} aria-pressed={showObjects}>
           {showObjects ? <Eye /> : <EyeOff />}{' '}{tr('Objects')}
@@ -765,7 +832,7 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         <Button size="xs" variant={daylight ? 'secondary' : 'ghost'} onClick={() => setDaylight(!daylight)} aria-pressed={daylight} title={tr('Neutral light to edit dark maps (view only)')}>
           <Sun />{' '}{tr('Daylight')}
         </Button>
-        {mode !== 'walk' && (
+        {!inside && !showTimes && (
           <span className="ml-2 flex items-center gap-1.5" title={tr('Vertical exaggeration of the relief (view only)')}>
             <Mountain className="size-3.5" />
             <Slider className="w-20" min={1} max={6} step={0.5} value={[exag]} onValueChange={(v) => setExag(Array.isArray(v) ? v[0] : (v as number))} />
@@ -782,13 +849,31 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         </div>
       )}
       {mode === 'walk' && <div className="pointer-events-none absolute top-1/2 left-1/2 size-1.5 -translate-1/2 rounded-full bg-white/80" />}
+      {mode === 'hero' && (
+        <div className="absolute right-2 bottom-2 left-2 flex justify-center">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded bg-black/70 px-3 py-1.5 text-[11px] text-white/90">
+            {times && bases.map((b, i) => (
+              <span key={b.team.id} className="flex items-center gap-1 font-mono">
+                <span className="size-2 rounded-full" style={{ background: b.team.color }} />
+                {b.team.name} {heroNode >= 0 && Number.isFinite(times[i][heroNode]) ? `${times[i][heroNode].toFixed(1)} s` : '—'}
+              </span>
+            ))}
+            <label className="flex items-center gap-1">{tr('speed (m/s)')}
+              <input type="number" min={1} max={30} step={0.5} value={heroSpeed} className="h-5 w-12 rounded border border-white/25 bg-transparent px-1"
+                onChange={(e) => { const v = parseFloat(e.target.value); if (v >= 1 && v <= 30) setHeroSpeed(v) }} />
+            </label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={sight} onChange={(e) => setSight(e.target.checked)} />{tr('vision')}</label>
+            <span className="text-white/65">{tr('Click moves the hero · Q/E turn · wheel closer · 1/2 bases · S stops · Esc leaves')}</span>
+          </div>
+        </div>
+      )}
       {(loadingTex || !hm) && !error && (
         <p className="absolute right-2 top-2 flex items-center gap-1 rounded bg-background/80 px-2 py-1 text-[11px] text-muted-foreground">
           <Loader2 className="size-3 animate-spin" />{!hm ? tr('Loading terrain…') : tr('Loading textures…')}
         </p>
       )}
       {error && <p className="absolute right-2 top-2 rounded bg-destructive/90 px-2 py-1 text-[11px] text-white">{error}</p>}
-      {edit && mode !== 'walk' && (
+      {edit && !inside && (
         <p className="pointer-events-none absolute right-2 bottom-2 max-w-[60%] rounded bg-background/75 px-2 py-0.5 text-right text-[10px] text-muted-foreground">
           {edit.tool === 'sculpt' ? tr('Drag to sculpt · Ctrl inverts · Shift smooths · [ ] brush size · right button orbits')
             : edit.tool === 'paint' ? tr('Drag to paint · [ ] brush size · right button orbits')

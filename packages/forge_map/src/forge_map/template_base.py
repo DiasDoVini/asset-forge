@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from .doc import MapDoc, ScatterRule, Terrain
+from .doc import MapDoc, ScatterRule, Terrain, TerrainOp
 from .themes import Theme
 
 
@@ -75,3 +75,28 @@ def _ellipse(cx: float, cy: float, rx: float, ry: float, rot: float = 0.0, n: in
         x, y = rx * math.cos(a) * k, ry * math.sin(a) * k
         out.append((round(cx + x * math.cos(a0) - y * math.sin(a0), 2), round(cy + x * math.sin(a0) + y * math.cos(a0), 2)))
     return out
+
+
+def level_pads(d: MapDoc, kinds: tuple[str, ...] = ("spawn", "core", "tower", "inhibitor", "shop", "building", "vehicle",
+                                                   "supply_drop", "objective", "heal", "artifact",
+                                                   "jump_pad")) -> None:
+    """Levels the ground under every big object that would stand tilted or half buried. Call it last: it looks at the
+    finished terrain."""
+    from .kinds import kind
+    from .terrain import evaluate
+
+    hm, g = evaluate(d)
+    scale = d.terrain.height_scale
+    pads = []
+    for o in d.objects:
+        if o.on or o.kind not in kinds:
+            continue
+        r = (o.radius or kind(o.kind).radius) * o.scale
+        c0, c1 = max(0, int((o.x - r) / g.dx)), min(g.cols, int((o.x + r) / g.dx) + 2)
+        r0, r1 = max(0, int((o.y - r) / g.dy)), min(g.rows, int((o.y + r) / g.dy) + 2)
+        if c1 <= c0 or r1 <= r0 or float(np.ptp(hm[r0:r1, c0:c1])) * scale < 0.15 * r:
+            continue
+        h = min(1.0, max(0.0, float(g.sample(hm, o.x, o.y))))
+        pads.append(TerrainOp(type="ramp", points=[(round(o.x - r, 2), o.y), (round(o.x + r, 2), o.y)], radius=round(r * 1.1, 2),
+                              strength=1.0, height_from=h, height_to=h, feather=round(max(1.5, r), 2)))
+    d.terrain.ops += pads

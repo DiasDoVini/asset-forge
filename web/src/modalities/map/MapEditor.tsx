@@ -115,11 +115,13 @@ const VOLUME_LAYERS: Record<string, string> = { islands: 'Islands', tunnels: 'Tu
 const withLayer = (doc: MapDoc, id: string): MapDoc =>
   doc.layers.some((l) => l.id === id) ? doc : { ...doc, layers: [...doc.layers, { id, name: VOLUME_LAYERS[id], visible: true, locked: false }] }
 
-export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Save version'), extraActions, compact, mapRef }: {
+export function MapEditor({ project, initial, onSave, onTextures, saving, saveLabel = tr('Save version'), extraActions, compact, mapRef }: {
   project: Project
   mapRef?: string | null // the map version being edited (its file: textures, for the 3D view)
   initial: MapDoc
   onSave: (doc: MapDoc) => void
+  /** Saves the map with AI textures for its materials (only for a map that exists). */
+  onTextures?: (doc: MapDoc, variations: number) => void
   saving?: boolean
   saveLabel?: string
   extraActions?: React.ReactNode
@@ -135,7 +137,7 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
     brush: Math.max(3, initial.size[0] / 40), strength: 0.5, material: initial.materials[0]?.id ?? '', snap: 0,
     tileTerrain: tileTerrains(initial)[0]?.id ?? TILE_EMPTY, tileBrush: 1,
     islandAltitude: 0, islandPad: true, bridgeWidth: 3, tunnelWidth: 5, tunnelHeight: 4,
-    symmetry: initial.template?.startsWith('moba') ? 'point' : 'none',
+    symmetry: initial.terrain.symmetry && initial.terrain.symmetry !== 'none' ? initial.terrain.symmetry : initial.template === 'moba' ? 'point' : 'none',
   }))
   const [selection, setSelection] = useState<Selection>(null)
   const [view3d, setView3d] = useState(false)
@@ -840,7 +842,7 @@ export function MapEditor({ project, initial, onSave, saving, saveLabel = tr('Sa
             ))}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            {side === 'inspector' && <InspectorPanel project={project} doc={doc} kinds={kinds} catalog={catalog.data} selection={selection} refs={refs} commit={hist.commit} onDelete={deleteSelection} />}
+            {side === 'inspector' && <InspectorPanel project={project} doc={doc} kinds={kinds} catalog={catalog.data} selection={selection} refs={refs} commit={hist.commit} onDelete={deleteSelection} mapRef={mapRef} onTextures={onTextures && !saving ? (n) => onTextures(hist.value, n) : undefined} />}
             {side === 'scatter' && <ScatterPanel project={project} doc={doc} kinds={kinds} commit={hist.commit} evaluation={evalState.data} />}
             {/* kept mounted: it owns the generation queue and its job events */}
             <div hidden={side !== 'assets'}><AssetsPanel project={project} doc={doc} kinds={kinds} refs={refs} commit={hist.commit} getDoc={() => hist.value} /></div>

@@ -95,6 +95,7 @@ export function MapEditorTab({ asset, project }: PanelProps) {
   return (
     <MapEditor key={asset.ref} project={project} initial={q.data} saving={busy} compact mapRef={asset.ref}
       onSave={(doc) => submit('map.build', { input_asset: asset.ref, doc })}
+      onTextures={(doc, variations) => submit('map.textures', { input_asset: asset.ref, doc, variations }, undefined, tr('Making the textures…'))}
       extraActions={(
         <Button size="icon-sm" variant="ghost" title={tr('Open the editor in full page')} aria-label={tr('Open the editor in full page')} nativeButton={false}
           render={<Link to={fullPageUrl(project.slug, asset)} />}>
@@ -129,7 +130,8 @@ function EditMapInner({ project, asset }: { project: PanelProps['project']; asse
       </div>
       <div className="min-h-0 flex-1">
         <MapEditor key={asset.ref} project={project} initial={q.data} saving={busy} mapRef={asset.ref}
-          onSave={(doc) => submit('map.build', { input_asset: asset.ref, doc })} />
+          onSave={(doc) => submit('map.build', { input_asset: asset.ref, doc })}
+      onTextures={(doc, variations) => submit('map.textures', { input_asset: asset.ref, doc, variations }, undefined, tr('Making the textures…'))} />
       </div>
     </div>
   )

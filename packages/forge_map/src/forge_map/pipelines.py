@@ -370,10 +370,24 @@ def ground_prompt(what: str, style: dict[str, Any], loose: bool = False) -> str:
                            "edge to edge", style, "free")
 
 
+def repeat_score(img: Image.Image) -> float:
+    """How much a texture shows its repetition when tiled, lower is better: big light and dark areas (the eye finds
+    them at once in a floor) and single spots that stand out, against how much fine detail there is."""
+    a = np.asarray(img.convert("L").resize((256, 256), Image.Resampling.LANCZOS), np.float32) / 255
+    big = np.asarray(img.convert("RGB").resize((8, 8), Image.Resampling.BOX), np.float32) / 255
+    detail = float(a.std()) + 1e-3
+    blocks = a.reshape(16, 16, 16, 16).swapaxes(1, 2).reshape(256, -1)
+    spots = float(np.abs(blocks.mean(1) - np.median(blocks.mean(1))).max())
+    return float(big.std((0, 1)).mean()) * 3 + spots - min(detail, 0.2) * 0.5
+
+
 class TexturesParams(PipelineParams):
     input_asset: str = Field(..., description="map whose materials get AI textures")
     materials: list[str] = Field(default_factory=list, description="material ids (empty = every material)")
     size: int = Field(1024, ge=256, le=2048)
+    variations: int = Field(1, ge=1, le=6, description="textures made for each material: the one that repeats best is "
+                                                       "used and the others stay in the map to choose from")
+    doc: dict[str, Any] | None = Field(None, description="the map document with edits not saved yet (empty = as saved)")
     seed: int | None = None
 
 
@@ -401,27 +415,39 @@ class MapTextures(Pipeline):
             def start_image(self, sp: SeamlessParams, seed: int) -> tuple[Image.Image, float] | None:
                 return (ground_noise(average_color(self.material), sp.size, seed), 0.8) if self.loose else None
 
-        d = _input_doc(ctx)
+        d = docmod.parse(p.doc) if p.doc is not None else _input_doc(ctx)
         _carry_textures(ctx)
         tex_dir = ctx.version_dir / "textures"
         tex_dir.mkdir(exist_ok=True)
         todo = [m for m in d.materials if not p.materials or m.id in p.materials]
         for i, m in enumerate(todo):
-            ctx.check_cancelled()
-            ctx.progress(0.05 + 0.6 * i / max(1, len(todo)), tr("texture {name}", name=m.name or m.id))
             what = m.prompt or f"{m.name or m.preset} ground surface"
             seamless = Ground(m)
-            tmp = ctx.version_dir / f".tex-{m.id}"
-            tmp.mkdir(exist_ok=True)
-            sub = Context(project=ctx.project, pipeline=seamless, version_dir=tmp, slug=ctx.slug, version=ctx.version,
-                      comfy_url=ctx.comfy_url, _on_log=ctx._on_log, _cancel=ctx._cancel)
-            outs = seamless.run(sub, SeamlessParams(prompt=what, size=p.size,
-                                                    seed=None if p.seed is None else p.seed + i))
-            src = next(o.path for o in outs if o.role == "primary")
-            dst = tex_dir / f"{docmod_name(m.id)}.png"
-            shutil.move(str(src), dst)
-            shutil.rmtree(tmp, ignore_errors=True)
-            m.texture = f"file:textures/{dst.name}"
+            made: list[tuple[float, Path]] = []
+            for v in range(p.variations):
+                ctx.check_cancelled()
+                ctx.progress(0.05 + 0.6 * (i + v / p.variations) / max(1, len(todo)), tr("texture {name}", name=m.name or m.id))
+                tmp = ctx.version_dir / f".tex-{m.id}-{v}"
+                tmp.mkdir(exist_ok=True)
+                sub = Context(project=ctx.project, pipeline=seamless, version_dir=tmp, slug=ctx.slug, version=ctx.version,
+                              comfy_url=ctx.comfy_url, _on_log=ctx._on_log, _cancel=ctx._cancel)
+                outs = seamless.run(sub, SeamlessParams(prompt=what, size=p.size,
+                                                        seed=None if p.seed is None else p.seed + i + v * 1000))
+                src = next(o.path for o in outs if o.role == "primary")
+                # a name of its own: the textures of earlier versions stay available as variants
+                dst = tex_dir / f"{docmod_name(m.id)}-v{ctx.version}{'abcdef'[v]}.png"
+                shutil.move(str(src), dst)
+                shutil.rmtree(tmp, ignore_errors=True)
+                with Image.open(dst) as im:
+                    made.append((repeat_score(im), dst))
+            made.sort(key=lambda t: t[0])
+            if len(made) > 1:
+                ctx.log(tr("{name}: using variation {n} of {total}", name=m.name or m.id,
+                           n=made[0][1].stem[-1], total=len(made)))
+            refs = [f"file:textures/{f.name}" for _, f in made]
+            old = [r for r in (m.texture, *m.variants) if r and r not in refs]
+            m.texture = refs[0]
+            m.variants = [*refs, *dict.fromkeys(old)][:16] if len(refs) + len(old) > 1 else []
         return write_outputs(ctx, d)
 
 

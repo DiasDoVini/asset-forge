@@ -18,7 +18,7 @@ import re
 
 from .doc import Layer, MapDoc, MapObject, MapPath, MaterialRule, Region, Team, TerrainOp
 from .geometry import catmull_rom, point_along
-from .template_base import Template, TemplateParams, _base_doc, _ellipse, _rule
+from .template_base import Template, TemplateParams, _base_doc, _ellipse, _rule, level_pads
 from .template_battle_royale import OPTIONS as BR_OPTIONS, battle_royale
 from .template_moba_vr import OPTIONS as VR_OPTIONS, moba_vr
 from .themes import Theme, theme as get_theme
@@ -356,4 +356,5 @@ def generate(template: str, params: TemplateParams | None = None) -> MapDoc:
     doc = t.build(p, th)
     doc.name = template
     doc.terrain.noise = "gradient"
+    level_pads(doc)
     return doc

@@ -67,3 +67,19 @@ def test_validator_finds_a_place_that_cannot_be_reached():
 
 def test_same_seed_same_map():
     assert make("battle_royale", seed=9).to_json() == make("battle_royale", seed=9).to_json()
+
+
+@pytest.mark.parametrize("template", ["moba_vr", "battle_royale"])
+def test_big_objects_stand_level(template):
+    import numpy as np
+
+    from forge_map.kinds import kind
+
+    d = generate(template, TemplateParams(size=TEMPLATES[template].default_size, seed=1))
+    b = build(d)
+    y, x = np.mgrid[:b.grid.rows, :b.grid.cols] * b.grid.cell
+    for o in d.objects:
+        if o.kind in ("spawn", "core", "tower", "shop", "building") and not o.on:
+            r = (o.radius or kind(o.kind).radius) * o.scale * 0.8
+            under = b.heights[np.hypot(x - o.x, y - o.y) <= r] * d.terrain.height_scale
+            assert np.ptp(under) < 0.6 * r + 0.2, o.id

@@ -103,3 +103,68 @@ def test_pack_becomes_a_library_project(tmp_path):
     assert {o.asset for o in out.objects if o.kind == "building"} == {f"{kit.project}:building-a-withoutbase"}
     assert all(o.asset for o in out.objects), "the starter kit fills what the pack does not have"
     assert install_zip(kit, archive, root) == 3 and lib.store.version_numbers("bench") == [1]
+
+
+def test_batch_plans_a_picture_and_a_model_for_every_kind(tmp_path):
+    d = generate("moba", TemplateParams(size=100, seed=1, resolution=129))
+    d, _ = apply(d, "starter", tmp_path)
+    items = asset_plan.batch(d)
+    by = {i["id"]: i for i in items}
+    a, b = (t.id for t in d.teams)
+    first, second = by[f"tower:{a}"], by[f"tower:{b}"]
+    assert first["concept"]["pipeline"] == "2d.text2d" and first["depends_on"] is None
+    assert second["concept"]["pipeline"] == "2d.edit" and second["depends_on"] == first["id"]
+    assert first["model"] == {"pipeline": "3d.image_to_3d", "asset": first["asset"], "folder": first["model"]["folder"],
+                              "category": "environment", "params": {"height": kind("tower").height}}
+    assert "height" not in by[f"spawn:{a}"]["model"]["params"], "flat things keep their proportions"
+    assert by["tree"]["concept"]["asset"] == by["tree"]["asset"] + "-concept"
+    from forge_core.pipeline import get_registry
+    from forge_core.runner import validate_params
+
+    for i in items:
+        validate_params(get_registry().get(i["concept"]["pipeline"]), i["concept"]["params"])
+        validate_params(get_registry().get(i["model"]["pipeline"]), i["model"]["params"])
+
+
+def test_repeat_score_prefers_even_textures():
+    import numpy as np
+    from PIL import Image
+
+    from forge_map.pipelines import repeat_score
+
+    rng = np.random.default_rng(0)
+    even = rng.normal(120, 25, (256, 256)).clip(0, 255)
+    patch = even.copy()
+    patch[60:120, 60:120] += 90
+    slope = even + np.linspace(-60, 60, 256)[None]
+    s = [repeat_score(Image.fromarray(a.clip(0, 255).astype(np.uint8))) for a in (even, patch, slope)]
+    assert s[0] < s[1] and s[0] < s[2]
+
+
+def test_texture_variations_stay_in_the_map(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from forge_core.pipeline import OutputFile
+    from forge_core.runner import run_pipeline
+    from forge_2d.surface import Seamless
+
+    n = [0]
+
+    def fake(self, ctx, p):
+        n[0] += 1
+        f = ctx.version_dir / "texture.png"
+        Image.effect_noise((256, 256), 10 + 20 * n[0]).convert("RGB").save(f)
+        return [OutputFile(f, "primary")]
+
+    monkeypatch.setattr(Seamless, "run", fake)
+    p = Project.create(tmp_path / "game")
+    d = generate("blank", TemplateParams(size=60, seed=1, resolution=65))
+    first = run_pipeline(p, "map.build", {"doc": d.model_dump(mode="json")}, asset="m")
+    mat = d.materials[0].id
+    for total in (3, 6):
+        av = run_pipeline(p, "map.textures", {"input_asset": "m", "materials": [mat], "variations": 3})
+        out = json.loads((p.store.version_dir("m", av.version) / "map.json").read_text(encoding="utf-8"))["materials"][0]
+        assert len(out["variants"]) == total and out["texture"] == out["variants"][0]
+        for ref in out["variants"]:
+            assert (p.store.version_dir("m", av.version) / ref[5:]).exists()
+    assert first.version == 1

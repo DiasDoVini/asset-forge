@@ -121,6 +121,29 @@ export class Volumes {
     return null
   }
 
+  /** Every floor at (x, y): the ground (unless a tunnel is dug there), island tops, bridges and tunnel floors. */
+  floorsAt(x: number, y: number, ground: number, cell: number): number[] {
+    const out: number[] = []
+    let dug = false
+    for (const t of this.tunnels.values()) {
+      if (!t.roof) continue
+      const a = along(t, x, y)
+      if (a.d > t.width / 2 || a.s < t.roof[0] - cell * 2 || a.s > t.roof[1] + cell * 2) continue
+      out.push(a.h)
+      if (ground < a.h + t.height && ground > a.h - 2) dug = true
+    }
+    if (!dug) out.push(ground)
+    for (const g of this.islands.values()) {
+      const s = this.shift(g.id)
+      if (pointInPolygon(x - s.dx, y - s.dy, g.ring)) out.push(this.top(g, x, y))
+    }
+    for (const b of this.bridges.values()) {
+      const a = along(b, x, y)
+      if (a.d <= b.width / 2) out.push(a.h)
+    }
+    return out
+  }
+
   /** The highest floor at (x, y) that feet at the height `feet` can stand on or fall to: the ground, an island top, a
    * bridge or a tunnel floor. Null = a wall is in the way (the earth around a tunnel). */
   floor(x: number, y: number, feet: number, ground: number, cell: number, step = 0.7): number | null {
