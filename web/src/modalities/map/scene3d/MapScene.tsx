@@ -888,11 +888,11 @@ export function MapScene({ project, doc, mapRef, scatter, edit, className }: {
         </div>
       )}
       {(loadingTex || !hm) && !error && (
-        <p className="absolute right-2 top-2 flex items-center gap-1 rounded bg-background/80 px-2 py-1 text-[11px] text-muted-foreground">
+        <p role="status" className={hm ? 'absolute right-2 bottom-10 flex items-center gap-1 rounded overlay px-2 py-1 text-xs text-muted-foreground' : 'pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/80'}>
           <Loader2 className="size-3 animate-spin" />{!hm ? tr('Loading terrain…') : tr('Loading textures…')}
         </p>
       )}
-      {error && <p className="absolute right-2 top-2 rounded bg-destructive/90 px-2 py-1 text-[11px] text-white">{error}</p>}
+      {error && <p className="absolute right-2 bottom-10 rounded bg-destructive/90 px-2 py-1 text-[11px] text-white">{error}</p>}
       {edit && !inside && (
         <p className="pointer-events-none absolute right-2 bottom-2 max-w-[60%] rounded bg-background/75 px-2 py-0.5 text-right text-[10px] text-muted-foreground">
           {edit.tool === 'sculpt' ? tr('Drag to sculpt · Ctrl inverts · Shift smooths · [ ] brush size · right button orbits')

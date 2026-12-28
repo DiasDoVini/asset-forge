@@ -86,10 +86,10 @@ function Attention() {
   const health = useQuery({ queryKey: ['health'], queryFn: api.health })
   const setup = useQuery({ queryKey: ['setup'], queryFn: api.setup, staleTime: 60_000 })
   const { warnings } = useGenerators()
-  const missing = (setup.data?.items ?? []).filter((i) => i.required && i.state !== 'ok').map((i) => i.title)
+  const missing = (setup.data?.items ?? []).filter((i) => i.required && i.state !== 'ok')
   const errors = Object.entries(health.data?.modality_errors ?? {}).map(([k, v]) => `${k}: ${v}`)
   const lines = [
-    missing.length > 0 && { text: tr('Essential items missing: {items}.', { items: missing.join(', ') }), to: '/setup', action: tr('Install') },
+    missing.length > 0 && { text: missing.length === 1 ? tr('1 essential item is missing.') : tr('{count} essential items are missing.', { count: missing.length }), to: '/setup', action: tr('Install') },
     ...warnings.map((text) => ({ text, to: '/options?tab=comfy', action: tr('Start') })),
     errors.length > 0 && { text: tr('Modalities with errors: {entries}', { entries: errors.join('; ') }), to: '/options?tab=server', action: tr('See details') },
   ].filter((x) => !!x)

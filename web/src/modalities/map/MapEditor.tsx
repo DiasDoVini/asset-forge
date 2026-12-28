@@ -3,7 +3,7 @@
 // paint material, paint tiles (auto-tiled terrain cells), pan. Symmetric editing mirrors objects and strokes (MOBA maps are point-symmetric).
 // The 3D view (toolbar 2D/3D) edits the same document in place: select and drag objects over the ground, place
 // objects, sculpt and paint with a brush on the terrain, and walk or fly through the map.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useDeferredValue } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Cable, Eye, EyeOff, Grid3x3, Hand, Layers, LayoutGrid, Loader2, Maximize, Mountain, MousePointer2, Paintbrush, PanelRightClose, PanelRightOpen,
@@ -141,6 +141,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
   }))
   const [selection, setSelection] = useState<Selection>(null)
   const [view3d, setView3d] = useState(false)
+  const scene3d = useDeferredValue(view3d)   // the loading message is painted before the heavy 3D scene mounts
   const move3d = useRef<{ ids: string[]; mirror: boolean; doc: MapDoc; sel: NonNullable<Selection>; start: Point } | null>(null)
   const [side, setSide] = useState<SideTab>('inspector')
   const [panel, setPanel] = useState(!compact)
@@ -798,8 +799,9 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
         {/* canvas */}
         <div ref={box} className="relative min-w-0 flex-1 overflow-hidden bg-[#111316]">
           {view3d && (
-            <div className="absolute inset-0 z-10">
-              <MapScene project={project.slug} doc={doc} mapRef={mapRef} scatter={scene3dScatter} edit={edit3d} className="min-h-0" />
+            <div className="absolute inset-0 z-10 bg-[#111316]">
+              {scene3d ? <MapScene project={project.slug} doc={doc} mapRef={mapRef} scatter={scene3dScatter} edit={edit3d} className="min-h-0" />
+                : <p role="status" className="flex h-full items-center justify-center gap-2 text-sm text-white/80"><Loader2 className="size-4 animate-spin" />{tr('Loading terrain…')}</p>}
             </div>
           )}
           <canvas
@@ -824,7 +826,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
             {evalState.error && <span className="text-red-300">{evalState.error}</span>}
           </div>
           {report && (
-            <button type="button" className={cn('absolute top-2 right-2 rounded px-2 py-1 text-xs font-medium', report.ok ? 'bg-emerald-600/90 text-white' : 'bg-destructive/90 text-white')}
+            <button type="button" className={cn('absolute rounded px-2 py-1 text-xs font-medium', view3d ? 'bottom-10 left-2 z-20' : 'top-2 right-2', report.ok ? 'bg-emerald-600/90 text-white' : 'bg-destructive/90 text-white')}
               onClick={() => { setSide('report'); setPanel(true) }}>
               {report.ok ? tr('Validators pass') : tr('{count} validator errors', { count: errors })}
             </button>

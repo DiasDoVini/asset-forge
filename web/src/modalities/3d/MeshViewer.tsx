@@ -87,7 +87,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
             </>
           )}
           {!obj && (
-            <Html center>
+            <Html center zIndexRange={[1, 0]}>
               <span className="text-xs text-muted-foreground">{tr('loading…')}</span>
             </Html>
           )}
@@ -95,7 +95,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
         </Canvas>
       )}
 
-      <div className="absolute top-2 right-2 flex gap-1">
+      <div className="absolute top-2 right-2 z-10 flex gap-1">
         <Toggle on={wireframe} set={setWireframe} label={tr('Wireframe')}><Box /></Toggle>
         <Toggle on={showGrid} set={setShowGrid} label={tr('Grid')}><Grid3x3 /></Toggle>
         <Toggle on={showDims} set={setShowDims} label={tr('Dimensions')}><Ruler /></Toggle>
@@ -121,7 +121,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
 function LookPanel({ look, set }: { look: Look; set: (patch: Partial<Look>) => void }) {
   const custom = look.color.startsWith("#") && !SWATCHES.some((s) => s.color === look.color)
   return (
-    <div className="absolute top-12 right-2 w-60 space-y-3 rounded-lg border overlay p-3 text-xs shadow-lg">
+    <div className="absolute top-12 right-2 z-10 w-60 space-y-3 rounded-lg border overlay p-3 text-xs shadow-lg">
       <div className="space-y-1.5">
         <div className="font-medium">{tr('View color')}</div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -233,13 +233,13 @@ function Dimensions({ stats, units }: { stats: MeshStats; units: string }) {
   return (
     <>
       <primitive object={box} />
-      <Html position={[min.x + size.x / 2, min.y, min.z + size.z]} center>
+      <Html position={[min.x + size.x / 2, min.y, min.z + size.z]} center zIndexRange={[1, 0]}>
         <span className={label}>X {formatLength(size.x, units)}</span>
       </Html>
-      <Html position={[min.x + size.x, min.y + size.y / 2, min.z + size.z]} center>
+      <Html position={[min.x + size.x, min.y + size.y / 2, min.z + size.z]} center zIndexRange={[1, 0]}>
         <span className={label}>Y {formatLength(size.y, units)}</span>
       </Html>
-      <Html position={[min.x + size.x, min.y, min.z + size.z / 2]} center>
+      <Html position={[min.x + size.x, min.y, min.z + size.z / 2]} center zIndexRange={[1, 0]}>
         <span className={label}>Z {formatLength(size.z, units)}</span>
       </Html>
     </>

@@ -94,7 +94,7 @@ export function GeneratePanel({ project }: { project: Project }) {
   const inputFields = Object.entries(allFields()).filter(([n, f]) => f.placement === 'input' && pipeline?.params_schema.properties?.[n])
 
   return (
-    <div className="grid h-full grid-cols-1 content-start overflow-auto xl:content-stretch md:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_340px] xl:overflow-hidden">
+    <div className="grid h-full grid-cols-1 grid-rows-[minmax(100%,auto)_auto] content-start overflow-auto xl:grid-rows-1 xl:content-stretch md:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_340px] xl:overflow-hidden">
       <nav aria-label={tr('Tools')} className="hidden border-r p-3 md:block md:overflow-auto">
         {around && (
           <>

@@ -91,13 +91,15 @@ const PINNED: Record<string, string[]> = {
   vfx: ['vfx.particles_edit', 'vfx.shader_edit'],
   video: ['video.extend', 'video.edit'],
 }
+/** They start from a picture (a concept), so a finished model does not offer them. */
+const FROM_PICTURE = new Set(['3d.image_to_3d', '3d.cloud_image_to_3d', '3d.character'])
 const CROSSINGS: Record<string, string[]> = { '2d': ['3d.image_to_3d', '3d.character', '3d.cloud_image_to_3d', 'video.animate', 'pixel.fit'] }
 
 /** What can be done with an asset: the usual tools first, the rest by purpose. */
 export function transformsFor(asset: Pick<AssetVersion, 'modality' | 'kind'>, all: PipelineInfo[]): { title: string; tools: PipelineInfo[] }[] {
   const mod = asset.modality
   if (asset.kind === 'hdri') return []   // a sky is only looked at and exported
-  const usable = all.filter((p) => p.accepts_input && listed(p) && purposeOf(p) !== 'advanced' && (p.modality === mod || (p.modality === 'library' && asset.kind === 'mesh') || CROSSINGS[mod]?.includes(p.id)))
+  const usable = all.filter((p) => p.accepts_input && listed(p) && purposeOf(p) !== 'advanced' && !(mod === '3d' && FROM_PICTURE.has(p.id)) && (p.modality === mod || (p.modality === 'library' && asset.kind === 'mesh') || CROSSINGS[mod]?.includes(p.id)))
   const pinned = (PINNED[mod] ?? []).flatMap((id) => usable.filter((p) => p.id === id))
   const rest = usable.filter((p) => !pinned.includes(p))
   return [
