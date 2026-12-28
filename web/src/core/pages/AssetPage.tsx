@@ -73,7 +73,7 @@ export default function AssetPage() {
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <DropdownMenu>
+          {actions.length > 0 && (<DropdownMenu>
             <DropdownMenuTrigger render={<Button size="sm"><Play />{' '}{tr('Use as input')}</Button>} />
             <DropdownMenuContent align="end" className="w-56">
               {actions.map((p) => (
@@ -83,7 +83,7 @@ export default function AssetPage() {
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>)}
           <ExportDialog asset={current} project={project.data} trigger={<Button size="sm" variant="outline"><PackageOpen />{' '}{tr('Export')}</Button>} />
           <Button size="icon-sm" variant="ghost" aria-label={tr('Download {path}', { path: file.path })} title={tr('Download {path}', { path: file.path })} render={<a href={file.url} download={`${current.slug}_v${current.version}_${file.path.split('/').pop()}`} />}>
             <Download />

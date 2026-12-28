@@ -16,6 +16,7 @@ and references) and export to engines (Godot, Unity, XNA/tModLoader).
 - [CLI](#cli)
 - [Organization: folders and categories](#organization-folders-and-categories)
 - [Importing external files](#importing-external-files)
+- [Asset library (free ready-made assets)](#asset-library-free-ready-made-assets)
 - [Sprite editor (layers and frames)](#sprite-editor-layers-and-frames)
 - [Project chat (generate by talking)](#project-chat-generate-by-talking)
 - [AI Assistant (failed jobs)](#ai-assistant-failed-jobs)
@@ -304,6 +305,38 @@ uv run forge asset import islands.png -p my-game -O 'mode="auto"'
 
 MCP: `import_file(..., options={...})` and `list_import_formats`. API: `POST /api/projects/{slug}/assets` with the
 `options` field (JSON) and `GET /api/import/formats`.
+
+## Asset library (free ready-made assets)
+
+**Asset library** in the sidebar searches free sources from inside the tool. What you add becomes an ordinary asset of the
+project (editable, versioned, exportable), with its source, author, license, address and date recorded.
+
+| Source | What | License | How |
+| --- | --- | --- | --- |
+| [Poly Haven](https://polyhaven.com) | realistic models, PBR materials, skies (HDRI) | CC0 | search and add |
+| [ambientCG](https://ambientcg.com) | PBR materials, skies | CC0 | search and add |
+| [KayKit](https://github.com/KayKit-Game-Assets) (GitHub) | low-poly packs with one shared look | CC0 | search and add |
+| Kenney, Quaternius, KayKit on itch.io, OpenGameArt, Freesound, Sonniss, Poly Pizza, Smithsonian 3D, Sketchfab, Fab | models, sprites, UI, sounds | varies | open the page, download it yourself, import the file |
+
+The last group has no official way in for programs, needs an account, or limits its API to non-commercial use, so the tool only
+links to it. In **Import a pack**, drop the `.zip` you downloaded: the author and the license are recognised from its files,
+you confirm them, and each model, material, sky, sound or image becomes an asset in a folder (up to 200 at a time).
+
+- **Collections** group pieces that look alike (low-poly fantasy, realistic medieval…). *Use this style in the project* copies
+  the look into the project style, so what you generate with AI for the gaps follows it.
+- **Materials** work wherever a `2d.material` does (terrain layers of the maps, 3D texturing), and
+  `library.apply_material` covers a model without needing UVs. **Skies** can light the 3D viewer (palette button) and open in
+  their own viewer. Both export to Unreal, Unity and Godot with a script or resource that sets them up.
+- Files are downloaded only when you click (or an agent adds an item), from a fixed list of addresses, with a size limit and
+  the hash of the source checked when it publishes one. They are kept in `library-cache` next to the projects folder
+  (`FORGE_LIBRARY_DIR` changes it); **Import a pack** shows its size and clears it.
+- Draco-compressed models are not supported.
+
+**Licenses and credits** lists what each project uses from other people and from AI models, warns about non-commercial or
+unknown licenses, and lets you record the source of a file you imported by hand. It writes `THIRD_PARTY.md` or `CREDITS.txt`,
+and exports that produce a zip or a folder carry the credits of their asset. It is a record, not legal advice.
+
+Agents have `library_search`, `library_add` and `license_report`, and are told to look for a ready asset before generating one.
 
 ## Sprite editor (layers and frames)
 

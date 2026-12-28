@@ -58,8 +58,9 @@ export const libraryApi = {
     req('PUT', `/api/projects/${enc(project)}/licenses/${enc(ref)}`, body),
 }
 
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export const TYPE_LABEL: Record<ItemType, string> = {
-  model: tr('3D model'), material: tr('Material'), hdri: tr('Sky (HDRI)'), pack: tr('Pack'), sound: tr('Sound'), image: tr('Image'),
+  model: capital(tr('3D model')), material: tr('Material'), hdri: tr('Sky (HDRI)'), pack: tr('Pack'), sound: tr('Sound'), image: tr('Image'),
 }
 export const STYLE_LABEL: Record<string, string> = { lowpoly: 'Low poly', realistic: tr('Realistic'), pixel: 'Pixel art', other: tr('Other') }
 

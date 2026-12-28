@@ -92,7 +92,7 @@ export function BrowseTab({ sources, project, params, patch }: {
             {sources.collections.map((c) => (
               <button key={c.id} type="button" onClick={() => patch({ collection: c.id })}
                 className="group flex overflow-hidden rounded-lg border bg-card text-left hover:border-primary focus-visible:ring-2 focus-visible:ring-ring">
-                <Picture src={c.cover} type="pack" className="hidden w-24 shrink-0 sm:flex" />
+                <Picture src={c.cover} type="pack" className="relative hidden w-24 shrink-0 sm:flex [&_img]:absolute [&_img]:inset-0" />
                 <span className="min-w-0 space-y-1 p-3">
                   <span className="block text-sm font-medium">{c.title}</span>
                   <span className="line-clamp-2 block text-xs text-muted-foreground">{c.description}</span>
@@ -129,7 +129,7 @@ export function BrowseTab({ sources, project, params, patch }: {
             <button key={i.id} type="button" onClick={() => setOpen(i)}
               className="overflow-hidden rounded-lg border bg-card text-left hover:border-primary focus-visible:ring-2 focus-visible:ring-ring">
               <div className="relative">
-                <Picture src={i.thumb} type={i.type} className="aspect-square" />
+                <Picture src={i.thumb} type={i.type} className={cn('aspect-square', i.type === 'model' && !i.pack_picture && '[&_img]:object-contain')} />
                 <Badge variant="secondary" className="absolute top-1.5 left-1.5 bg-background/85">{i.type === 'pack' ? tr('Pack · {n} models', { n: i.count }) : TYPE_LABEL[i.type]}</Badge>
               </div>
               <div className="space-y-1 p-2">

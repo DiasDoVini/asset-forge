@@ -181,7 +181,7 @@ function swatchStyle(color: Look["color"]): CSSProperties {
 
 function Toggle({ on, set, label, children }: { on: boolean; set: (v: boolean) => void; label: string; children: ReactNode }) {
   return (
-    <Button size="icon" variant={on ? "secondary" : "ghost"} className="size-8" title={label} aria-label={label} aria-pressed={on} onClick={() => set(!on)}>
+    <Button size="icon" variant={on ? "secondary" : "ghost"} className={cn("size-8", !on && "bg-background/50")} title={label} aria-label={label} aria-pressed={on} onClick={() => set(!on)}>
       {children}
     </Button>
   )

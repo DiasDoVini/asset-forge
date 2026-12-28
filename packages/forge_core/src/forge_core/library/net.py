@@ -85,6 +85,18 @@ def _client(timeout: float = 30) -> httpx.Client:
     return httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=httpx.Timeout(timeout, connect=10), follow_redirects=False)
 
 
+_shared: dict[int, httpx.Client] = {}
+
+
+def _pooled() -> httpx.Client:
+    """One client for the small requests (metadata, pictures): a grid of thumbnails reuses the same few connections."""
+    with _guard:
+        c = _shared.get(os.getpid())
+        if c is None:
+            c = _shared[os.getpid()] = _client()
+        return c
+
+
 class _Open:
     """GET with the redirects followed by hand, each one checked."""
 
@@ -107,10 +119,10 @@ class _Open:
         self.r.close()
 
 
-def _read(url: str, limit: int, timeout: float = 30) -> bytes:
+def _read(url: str, limit: int) -> bytes:
     host = urlsplit(url).hostname
     try:
-        with _client(timeout) as c, _Open(c, url) as r:
+        with _Open(_pooled(), url) as r:
             if r.status_code == 404:
                 raise KeyError(url)
             if r.status_code in (403, 429):

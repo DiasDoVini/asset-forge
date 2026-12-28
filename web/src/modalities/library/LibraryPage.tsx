@@ -67,7 +67,7 @@ export default function LibraryPage() {
       {sources.isLoading && <LoadingState />}
       {sources.data && (
         <Tabs value={tab} onValueChange={(v) => patch({ tab: v === 'browse' ? '' : String(v) })}>
-          <TabsList className="mb-4 max-w-full overflow-x-auto">
+          <TabsList className="mb-4 max-w-full overflow-x-auto overflow-y-hidden">
             <TabsTrigger value="browse">{tr('Browse')}</TabsTrigger>
             <TabsTrigger value="packs">{tr('Import a pack')}</TabsTrigger>
             <TabsTrigger value="licenses">{tr('Licenses and credits')}</TabsTrigger>
