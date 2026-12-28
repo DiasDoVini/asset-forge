@@ -81,6 +81,33 @@ def clip(mesh: trimesh.Trimesh, signed: np.ndarray, only: np.ndarray | None = No
     return rebuild(mesh, v, keep, uv)
 
 
+def even_rim(mesh: trimesh.Trimesh, near: np.ndarray, passes: int = 30) -> trimesh.Trimesh:
+    """Smooth the open borders among the vertices ``near`` (mask): the teeth that cutting whole triangles leaves behind."""
+    _, wf, _ = weld(mesh)
+    wf, f = np.asarray(wf), np.asarray(mesh.faces)
+    n = int(wf.max()) + 1
+    ids = np.zeros(len(mesh.vertices), dtype=np.int64)
+    ids[f.ravel()] = wf.ravel()
+    e = np.sort(np.vstack([wf[:, [0, 1]], wf[:, [1, 2]], wf[:, [2, 0]]]), axis=1)
+    e, count = np.unique(e, axis=0, return_counts=True)
+    e = e[(count == 1) & (e[:, 0] != e[:, 1])]
+    if not len(e):
+        return mesh
+    pos = np.zeros((n, 3))
+    pos[ids] = np.asarray(mesh.vertices)
+    ok = np.zeros(n, bool)
+    ok[ids[near]] = True
+    degree = np.bincount(e.ravel(), minlength=n)
+    move = ok & (degree == 2)
+    x = pos.copy()
+    for _ in range(passes):
+        s = np.stack([np.bincount(e[:, 0], x[e[:, 1], k], n) + np.bincount(e[:, 1], x[e[:, 0], k], n) for k in range(3)], 1)
+        x[move] = 0.5 * x[move] + 0.25 * s[move]
+    out = mesh.copy()
+    out.vertices = np.asarray(mesh.vertices) + (x - pos)[ids]
+    return out
+
+
 def islands(mesh: trimesh.Trimesh, faces: np.ndarray | None = None) -> np.ndarray:
     """Label per face of the pieces joined by shared (welded) edges, among ``faces`` (mask; others get -1)."""
     _, wf, _ = weld(mesh)
@@ -168,6 +195,15 @@ class Tones:
     def is_hair(self, colors: np.ndarray, limit: float = 0.34) -> np.ndarray:
         s, h = self.distances(colors)
         return (h < limit) & (h < s) & self.distinct
+
+
+def same_hue(colors: np.ndarray, tone: np.ndarray, degrees: float = 13.0) -> np.ndarray:
+    """Whether colors are lighter or darker versions of a tone; never for greys, which every metal resembles."""
+    a, b = np.asarray(colors, dtype=np.float64), np.asarray(tone, dtype=np.float64)
+    if b.max() <= 0 or (b.max() - b.min()) / b.max() < 0.35:
+        return np.zeros(len(a), bool)
+    cos = (a @ b) / np.maximum(np.linalg.norm(a, axis=1) * np.linalg.norm(b), 1e-9)
+    return cos > np.cos(np.radians(degrees))
 
 
 def smooth_faces(mesh: trimesh.Trimesh, values: np.ndarray, passes: int = 12) -> np.ndarray:
@@ -411,15 +447,27 @@ def attach_head(head: trimesh.Trimesh, body: trimesh.Trimesh, *, scale: float = 
     bv, bc = body.triangles_center, face_colors(body)
     if btones.distinct:
         away = np.hypot(bv[:, 0] - axis[0], bv[:, 2] - axis[1])
-        strands = (smooth_faces(body, btones.is_hair(bc, 0.3), 3) > 0.5) & (bv[:, 1] > neck - 0.2 * H) & (away < 0.13 * H) & \
-            (np.abs(bv[:, 0] - axis[0]) < 0.085 * H)
+        strands = (smooth_faces(body, btones.is_hair(bc, 0.3), 3) > 0.5) & (bv[:, 1] > neck - 0.2 * H) & \
+            (away < np.where(bv[:, 2] < axis[1], 0.2, 0.13) * H) & (np.abs(bv[:, 0] - axis[0]) < 0.085 * H)
         lab = islands(body, strands)
         if (lab >= 0).any():
-            ids = np.unique(lab[(lab >= 0) & (bv[:, 1] > neck - 0.015 * H) & (away < 0.09 * H)])
+            ids = np.unique(lab[(lab >= 0) & (bv[:, 1] > neck - 0.015 * H) & (away < np.where(bv[:, 2] < axis[1], 0.14, 0.09) * H)])
             big = np.nonzero(np.bincount(lab[lab >= 0]) > 0.0015 * len(bv))[0]
             hanging = np.isin(lab, np.intersect1d(ids, big))   # reached up to the head: hair, not a strap of that color
             if hanging.mean() < 0.3:
                 body = keep_faces(body, ~hanging)
+        # a ponytail or bun behind the neck, in the shade: same hue, much darker
+        bv, bc = body.triangles_center, face_colors(body)
+        away = np.hypot(bv[:, 0] - axis[0], bv[:, 2] - axis[1])
+        back = (bv[:, 2] < axis[1]) & (away > 1.2 * column) & (away < 0.2 * H) & (np.abs(bv[:, 0] - axis[0]) < 0.085 * H) & \
+            (bv[:, 1] > neck - 0.12 * H)
+        tail = back & (smooth_faces(body, same_hue(bc, btones.hair) | same_hue(bc, tones.hair), 3) > 0.5)
+        lab = islands(body, tail)
+        for i in np.unique(lab[lab >= 0]):
+            if np.median(bv[lab == i, 1]) <= neck - 0.03 * H:  # straps and packs of that color hang lower
+                tail &= lab != i
+        if tail.any():
+            body = keep_faces(body, ~tail)
     lab = islands(body)
     count = np.bincount(lab)
     center = body.triangles_center
@@ -428,11 +476,16 @@ def attach_head(head: trimesh.Trimesh, body: trimesh.Trimesh, *, scale: float = 
     small = count < 0.01 * len(body.faces)
     scraps = small & (height > neck - 0.02 * H) & (rad < 0.09 * H)
     scraps |= small & (height > chin) & (rad < 0.17 * H)       # crumbs of the old face, floating in front of the new one
+    behind = np.bincount(lab, center[:, 2]) / np.maximum(count, 1) < axis[1]
+    scraps |= (count < 0.003 * len(body.faces)) & behind & (height > neck - 0.06 * H) & (rad > 0.05 * H) & (rad < 0.17 * H)
     if btones.distinct:
         hairy = np.bincount(lab, btones.is_hair(face_colors(body), 0.3)) / np.maximum(count, 1)
         scraps |= small & (hairy > 0.6) & (height > neck - 0.12 * H) & (rad < 0.13 * H)
     body = keep_faces(body, ~scraps[lab])
     rep.removed_faces = before - len(body.faces)
+    bverts = np.asarray(body.vertices)
+    away = np.hypot(bverts[:, 0] - axis[0], bverts[:, 2] - axis[1])
+    body = even_rim(body, (away < 0.11 * H) & (bverts[:, 1] > neck - 0.03 * H))
 
     # head: its neck goes a little into the collar (or just past a bare seam); shoulders are dropped, hair stays
     tuck = 0.022 * H if collar else 0.004 * H
