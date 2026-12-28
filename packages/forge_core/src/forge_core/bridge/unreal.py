@@ -91,6 +91,7 @@ def run_headless(engine: unreal_find.Engine, uproject: Path, job: Path, *, log: 
         proc = subprocess.Popen(_command(engine, uproject, script), stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         start, seen = time.time(), 0
+        said: set[str] = set()
         while proc.poll() is None:
             if cancel() or time.time() - start > TIMEOUT:
                 proc.kill()             # only the process started here
@@ -105,7 +106,10 @@ def run_headless(engine: unreal_find.Engine, uproject: Path, job: Path, *, log: 
                 seen += last
                 for ln in chunk[:last].decode("utf-8", "replace").splitlines():
                     if "Asset Forge:" in ln:
-                        log(ln.split("Asset Forge:", 1)[1].strip())
+                        text = ln.split("Asset Forge:", 1)[1].strip()
+                        if text not in said:            # Unreal repeats the warnings in the summary at the end
+                            said.add(text)
+                            log(text)
             except OSError:
                 pass
     result = d / "result.json"

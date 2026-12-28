@@ -18,6 +18,7 @@ def load():
         bpy.ops.wm.open_mainfile(filepath=JOB["blend"], use_scripts=False)
         return
     bpy.ops.wm.read_homefile(use_empty=True)
+    bpy.context.scene.render.fps = 30
     ext = Path(JOB["src"]).suffix.lower()
     if ext in (".glb", ".gltf"):
         bpy.ops.import_scene.gltf(filepath=JOB["src"], disable_bone_shape=True)

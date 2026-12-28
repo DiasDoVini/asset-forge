@@ -2,12 +2,13 @@ import { useState } from 'react'
 import { useNsfwBlur } from '../components/Nsfw'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Download, PackageOpen, Play, Trash2 } from 'lucide-react'
+import { ArrowLeft, Download, PackageOpen, Play, Send, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, previewFile, primaryFile, type AssetFile, type AssetVersion, type Project } from '../api'
 import { findViewer, panelsFor } from '../registry'
 import { checker } from '../components/ImageViewer'
 import { ExportDialog } from '../components/ExportDialog'
+import { SendToDialog } from '../components/SendToDialog'
 import { useOrganize } from '../components/FolderTree'
 import { CategorySelect, FolderSelect } from '../components/Organize'
 import { Badge } from '@/components/ui/badge'
@@ -85,6 +86,7 @@ export default function AssetPage() {
             </DropdownMenuContent>
           </DropdownMenu>
           <ExportDialog asset={current} project={project.data} trigger={<Button size="sm" variant="outline"><PackageOpen />{' '}{tr('Export')}</Button>} />
+          <SendToDialog asset={current} project={project.data} trigger={<Button size="sm" variant="outline"><Send />{' '}{tr('Send to')}</Button>} />
           <Button size="icon-sm" variant="ghost" aria-label={tr('Download {path}', { path: file.path })} title={tr('Download {path}', { path: file.path })} render={<a href={file.url} download={`${current.slug}_v${current.version}_${file.path.split('/').pop()}`} />}>
             <Download />
           </Button>

@@ -914,3 +914,10 @@ def map_render(file: Path = typer.Argument(..., help="map document (map.json)"),
     d = mdoc.parse(file.read_text(encoding="utf-8"))
     render(build(d), RenderOptions(size=size, labels=labels)).save(out)
     _out({"file": str(out.resolve())}, as_json, str(out.resolve()))
+
+
+# ---------------------------------------------------------------- connected tools (Unreal, Blender, Mixamo...)
+
+from . import bridge_cli  # noqa: E402
+
+bridge_cli.register(app, _project, _out, _fail, _parse_value, ProjOpt, JsonOpt)

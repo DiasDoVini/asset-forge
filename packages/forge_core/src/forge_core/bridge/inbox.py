@@ -20,7 +20,7 @@ from typing import Any
 
 from .. import user_settings
 from ..assets import slugify
-from ..i18n import tr
+from ..i18n import localize, tr
 from . import BridgeError
 from .unreal import work_dir
 
@@ -83,8 +83,12 @@ def app_path(tool: str) -> str | None:
     return None
 
 
+def _steps(tool: str) -> list[str]:
+    return [localize({"hint": s})["hint"] for s in TOOLS[tool]["steps"]]
+
+
 def tools() -> list[dict[str, Any]]:
-    return [{"id": k, "title": t["title"], "url": t["url"], "description": t["description"], "steps": t["steps"], "app": app_path(k),
+    return [{"id": k, "title": t["title"], "url": t["url"], "description": t["description"], "steps": _steps(k), "app": app_path(k),
              "needs_app": "apps" in t} for k, t in TOOLS.items()]
 
 
@@ -142,7 +146,7 @@ def hand_off(project, ref: str, tool: str, *, launch: bool = True) -> dict[str, 
             subprocess.Popen([app], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
         else:
             webbrowser.open(TOOLS[tool]["url"])
-    return {**row, "title": TOOLS[tool]["title"], "steps": TOOLS[tool]["steps"], "app": app_path(tool)}
+    return {**row, "title": TOOLS[tool]["title"], "steps": _steps(tool), "app": app_path(tool)}
 
 
 def open_handoffs(project_slug: str | None = None) -> list[dict[str, Any]]:
@@ -161,6 +165,10 @@ def close(handoff: str) -> bool:
 def _key(p: Path) -> str:
     st = p.stat()
     return f"{p.resolve().as_posix().lower()}|{st.st_size}|{int(st.st_mtime)}"
+
+
+def _created(st: os.stat_result) -> float:
+    return getattr(st, "st_birthtime", st.st_ctime)
 
 
 def scan(project_slug: str | None = None) -> list[dict[str, Any]]:
@@ -182,7 +190,7 @@ def scan(project_slug: str | None = None) -> list[dict[str, Any]]:
             try:
                 st = p.stat()
                 # a copied or moved file keeps its old modification time: its creation in this folder counts too
-                at = max(st.st_mtime, getattr(st, "st_birthtime", st.st_ctime))
+                at = max(st.st_mtime, _created(st))
                 if at < after - 2 or time.time() - at < 1.0 or not st.st_size or _key(p) in done:
                     continue
             except OSError:

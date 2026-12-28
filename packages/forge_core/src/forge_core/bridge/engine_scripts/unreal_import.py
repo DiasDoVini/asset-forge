@@ -579,6 +579,9 @@ def ik_rig(s, item, folder, base, mesh):
         s.own(rtg, "retargeter")
         wanted = item["options"].get("mannequin_animations") or []
         found = [eal.find_asset_data(p) for p in wanted if eal.does_asset_exist(p)]
+        for p in wanted:
+            if not eal.does_asset_exist(p):
+                s.warn("animation not found in the project: {}".format(p))
         if found:
             made = unreal.IKRetargetBatchOperation.duplicate_and_retarget(
                 found, src_mesh, mesh, rtg, prefix="A_{}_".format(base), target_path=folder + "/Animations/FromMannequin")

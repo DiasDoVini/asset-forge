@@ -576,6 +576,9 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
     from .setup_server import build_router as setup_router
 
     app.include_router(setup_router(setup_tasks))
+    from .bridge_server import build_router as bridge_router
+
+    app.include_router(bridge_router(projects))
     from .options_server import build_router as options_router
 
     app.include_router(options_router(

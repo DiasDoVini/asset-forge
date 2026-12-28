@@ -56,7 +56,8 @@ def _clip_names(f: AnimationFile, src: Path, o: RigImportOptions, used: set[str]
             name = stem
         name = o.prefix + (re.sub(r"[^A-Za-z0-9_\-]+", "_", name).strip("_") or "Clip")
         base, n = name, 2
-        while name in used:
+        taken = {u.lower() for u in used}                   # engines and Windows do not tell "Run" from "run"
+        while name.lower() in taken:
             name, n = f"{base}_{n}", n + 1
         used.add(name)
         out[raw] = name

@@ -14,6 +14,7 @@ const EXPORTERS: Record<string, { title: string; description?: string }> = {
   '3d.print_kit': { title: tr('Print kit'), description: tr('All printable files (model or split parts + dowel pin) and a README with counts and tolerances.') },
   '3d.animation_glb': { title: tr('Animated GLB'), description: tr('glTF binary with the part hierarchy and animation clips (Unity, Godot, Unreal, Blender, three.js).') },
   '3d.animation_media': { title: tr('GIF / video'), description: tr('Turns frames rendered by the web viewer (a sprite sheet) into a GIF, MP4 or WebM.') },
+  '3d.fbx': { title: 'FBX', description: tr('FBX with embedded textures for Mixamo, AccuRIG, Cascadeur and other tools. Converted by the installed Blender.') },
   'audio.file': { title: tr('Audio file'), description: tr('WAV / OGG / MP3 / FLAC with rate, channels and variations; optional loop metadata.') },
   'map.godot': { title: tr('Godot 4 scene'), description: tr('A .tscn with the terrain mesh, water, assets (glTF), placeholders and lights, plus a Terrain3D heightmap and splat maps. Copy the folder into the project.') },
   'map.unity': { title: tr('Unity terrain'), description: tr('RAW 16-bit heightmap, splat maps and terrain layers, with an editor script (Tools > Asset Forge) that builds the Terrain and places assets, placeholders and lights.') },
@@ -28,6 +29,8 @@ const EXPORTERS: Record<string, { title: string; description?: string }> = {
 
 // Field(description=...) of the exporters' params, keyed by the English text.
 const PARAMS: Record<string, string> = {
+  'animated: mesh, skeleton and every animation (Cascadeur, Unity, Maya); auto_rig: only the mesh in its rest pose, what Mixamo and AccuRIG ask for':
+    tr('animated: mesh, skeleton and every animation (Cascadeur, Unity, Maya); auto_rig: only the mesh in its rest pose, what Mixamo and AccuRIG ask for'),
   'OGG/MP3: 1 = best': tr('OGG/MP3: 1 = best'),
   'WAV/FLAC only': tr('WAV/FLAC only'),
   'additive effects: writes color×alpha (use additive blend in the engine)': tr('additive effects: writes color×alpha (use additive blend in the engine)'),
