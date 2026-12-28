@@ -49,6 +49,11 @@ KINDS: dict[str, Kind] = {k.id: k for k in [
     Kind("jump_pad", "Jump pad", "gameplay", 2.0, 0.4, "cylinder", "jump_pad", "#22d3ee", blocks=False),
     Kind("portal", "Portal", "gameplay", 2.0, 4.0, "cylinder", "portal", "#8b5cf6", blocks=False),
     Kind("heal", "Healing fountain", "gameplay", 1.8, 1.5, "cylinder", "heal", "#4ade80", blocks=False),
+    # battle royale
+    Kind("loot", "Loot crate", "gameplay", 0.7, 0.9, "box", "crate", "#f59e0b", blocks=False),
+    Kind("vehicle", "Vehicle", "gameplay", 2.2, 1.8, "box", "crate", "#38bdf8"),
+    Kind("supply_drop", "Supply drop", "gameplay", 1.6, 2.2, "box", "crate", "#f43f5e", blocks=False),
+    Kind("landing", "Landing point", "spawn", 5.0, 0.2, "cylinder", "spawn", "#a5f3fc", blocks=False),
     # environment
     Kind("tree", "Tree", "vegetation", 2.4, 8.0, "cone", "tree", "#2f5d34"),
     Kind("dead_tree", "Dead tree", "vegetation", 1.8, 7.0, "cone", "tree", "#5b4a3a"),

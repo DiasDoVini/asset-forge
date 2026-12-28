@@ -46,7 +46,7 @@ from .templates import TEMPLATES, TemplateParams, generate
 from .themes import THEMES
 from .validate import validate
 
-TemplateId = Literal["blank", "island", "highlands", "river_valley", "town", "arena", "moba"]
+TemplateId = Literal["blank", "island", "highlands", "river_valley", "town", "arena", "moba", "moba_vr", "battle_royale"]
 ThemeId = Literal["gothic_victorian", "verdant_fantasy", "arid_desert", "frozen_north"]
 
 
@@ -155,11 +155,15 @@ def tint_to_palette(d: docmod.MapDoc, palette: list[str], amount: float = 0.45) 
 # ---------------------------------------------------------------- map.generate
 
 class GenerateParams(PipelineParams):
-    template: TemplateId = Field("moba", description="layout: blank, island, highlands, river_valley, town, arena, moba")
+    template: TemplateId = Field("moba", description="layout: blank, island, highlands, river_valley, town, arena, moba, moba_vr, "
+                                         "battle_royale")
     theme: ThemeId = Field("verdant_fantasy", description="look: materials, lighting, scatter, names and asset prompts")
     size: float | None = Field(None, ge=16, le=4096, description="side in meters (empty = the template's)")
     seed: int = 1
-    lanes: int = Field(3, ge=1, le=3, description="moba: number of lanes")
+    lanes: int | None = Field(None, ge=1, le=3, description="moba, moba_vr: number of lanes (empty = the template's)")
+    options: dict[str, str] = Field(default_factory=dict, description="choices of the template: moba_vr center "
+                                    "(island, crater, plateau, temple); battle_royale land (island, inland) and pois "
+                                    "(6, 9, 12); both islands and tunnels (yes, no)")
     density: float = Field(1.0, ge=0, le=4, description="multiplies every scatter density")
     resolution: int | None = Field(None, ge=65, le=2049, description="height samples per side (empty = by size)")
     prompt: str = Field("", description="fill from a prompt after building the layout (see map.fill)")
@@ -172,7 +176,7 @@ class GenerateParams(PipelineParams):
 class GenerateMap(Pipeline):
     id = "map.generate"
     title = "Generate map"
-    description = ("Builds a complete, editable game map from a layout template (MOBA, island, highlands, river "
+    description = ("Builds a complete, editable game map from a layout template (MOBA, MOBA for VR, battle royale, island, highlands, river "
                    "valley, town, arena) and a theme: terrain, materials, paths, regions, objects and rule-based "
                    "scatter, with a top-down render and validators. Runs on CPU.")
     resources = {"cpu"}
@@ -185,7 +189,7 @@ class GenerateMap(Pipeline):
     def run(self, ctx: Context, p: GenerateParams) -> list[OutputFile]:
         t = TEMPLATES[p.template]
         d = generate(p.template, TemplateParams(size=p.size or t.default_size, seed=p.seed, theme=p.theme,
-                                                 lanes=p.lanes, resolution=p.resolution, density=p.density))
+                                                 lanes=p.lanes, resolution=p.resolution, density=p.density, options=p.options))
         d.name = docmod_name(p.name or ctx.slug)
         style = ctx.style("map")
         if style.get("prompt"):

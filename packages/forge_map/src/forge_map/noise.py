@@ -64,9 +64,11 @@ def gradient_noise(shape: tuple[int, int], period: float, rng: np.random.Generat
     return (top * (1 - v) + (corner(0, 1) * (1 - u) + corner(1, 1) * u) * v).astype(np.float32)
 
 
+@functools.lru_cache(maxsize=12)
 def gradient_fbm(shape: tuple[int, int], period: float, seed: int, octaves: int = 5, gain: float = 0.5,
                  ridged: bool = False) -> np.ndarray:
-    """Like `fbm`, from gradient noise: rounder shapes without the square grain, for terrain."""
+    """Like `fbm`, from gradient noise: rounder shapes without the square grain, for terrain. The last results are kept
+    (read-only): editing a map asks for the same hills over and over."""
     rng = np.random.default_rng(seed)
     out = np.zeros(shape, np.float32)
     amp, total, p = 1.0, 0.0, float(period)
@@ -78,7 +80,9 @@ def gradient_fbm(shape: tuple[int, int], period: float, seed: int, octaves: int 
         p /= 2.0
         if p < 2.0:
             break
-    return out / total
+    out /= total
+    out.setflags(write=False)
+    return out
 
 
 def fbm(shape: tuple[int, int], period: float, seed: int, octaves: int = 5, gain: float = 0.5,

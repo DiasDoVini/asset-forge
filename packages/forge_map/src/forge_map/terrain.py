@@ -47,6 +47,15 @@ def _generator(doc: MapDoc, g: Grid) -> np.ndarray:
     return np.full(g.shape, t.base, np.float32)
 
 
+def _symmetric(hm: np.ndarray, how: str) -> np.ndarray:
+    """The same hills on both sides: the average with the mirrored map, with the relief it had."""
+    if how == "none":
+        return hm
+    out = (hm + (hm[::-1, ::-1] if how == "point" else hm[:, ::-1])) / 2
+    mean = float(out.mean())
+    return (out - mean) * (float(hm.std()) / max(float(out.std()), 1e-6)) + mean
+
+
 def _erode(hm: np.ndarray, passes: int, talus: float) -> np.ndarray:
     """Thermal erosion: material slides to lower neighbors where the step exceeds `talus`."""
     h = hm.copy()
@@ -78,7 +87,7 @@ def evaluate(doc: MapDoc, grid: Grid | None = None) -> tuple[np.ndarray, Grid]:
     """Returns (heights 0..1 as float32 rows×cols, grid)."""
     g = grid or Grid(doc)
     t = doc.terrain
-    hm = _generator(doc, g).astype(np.float32)
+    hm = _symmetric(_generator(doc, g), t.symmetry).astype(np.float32)
     if t.erosion:
         hm = _erode(hm, t.erosion, talus=2.0 / max(t.height_scale, 1e-3) * g.cell * 0.6)
     for r in doc.regions:

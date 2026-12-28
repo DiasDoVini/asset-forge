@@ -184,7 +184,7 @@ export type MapDoc = {
 }
 
 export type Kind = { id: string; title: string; category: string; radius: number; height: number; shape: string; icon: string; color: string; blocks: boolean }
-export type TemplateInfo = { id: string; title: string; description: string; default_size: number }
+export type TemplateInfo = { id: string; title: string; description: string; default_size: number; lanes: number[]; options: { id: string; title: string; choices: { id: string; title: string }[] }[] }
 export type ThemeInfo = { id: string; title: string; description: string }
 export type MapCatalog = {
   templates: TemplateInfo[]
@@ -241,7 +241,7 @@ const enc = encodeURIComponent
 
 export const mapApi = {
   catalog: () => req<MapCatalog>('GET', '/api/map/catalog'),
-  template: (project: string, body: { template: string; theme: string; size?: number | null; seed?: number; lanes?: number; density?: number; use_palette?: boolean }) =>
+  template: (project: string, body: { template: string; theme: string; size?: number | null; seed?: number; lanes?: number | null; options?: Record<string, string>; density?: number; use_palette?: boolean }) =>
     req<{ doc: MapDoc }>('POST', `/api/projects/${enc(project)}/map/template`, body),
   evaluate: (project: string, doc: MapDoc, size = 1024, signal?: AbortSignal) =>
     req<Evaluation>('POST', `/api/projects/${enc(project)}/map/evaluate`, { doc, size }, signal),

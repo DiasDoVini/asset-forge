@@ -32,7 +32,8 @@ function NewMapInner({ project }: { project: Project }) {
   const [theme, setTheme] = useState('verdant_fantasy')
   const [size, setSize] = useState<number | ''>('')
   const [seed, setSeed] = useState(1)
-  const [lanes, setLanes] = useState(3)
+  const [lanes, setLanes] = useState<number | null>(null)
+  const [options, setOptions] = useState<Record<string, string>>({})
   const [density, setDensity] = useState(1)
   const [prompt, setPrompt] = useState('')
   const [name, setName] = useState('')
@@ -46,7 +47,7 @@ function NewMapInner({ project }: { project: Project }) {
   const build = async () => {
     setBusy(true)
     try {
-      let d = (await mapApi.template(project.slug, { template, theme, size: size === '' ? null : size, seed, lanes, density })).doc
+      let d = (await mapApi.template(project.slug, { template, theme, size: size === '' ? null : size, seed, lanes: lanes && tpl?.lanes.includes(lanes) ? lanes : null, density, options })).doc
       if (prompt.trim()) {
         const r = await mapApi.fillPlan(project.slug, d, prompt)
         d = r.doc
@@ -102,13 +103,20 @@ function NewMapInner({ project }: { project: Project }) {
         <Input className="h-7 w-20 text-xs" type="number" min={16} max={4096} placeholder={String(tpl?.default_size ?? '')} value={size}
           onChange={(e) => setSize(e.target.value === '' ? '' : Math.max(16, parseFloat(e.target.value)))} />
       </Field>
-      {template === 'moba' && (
+      {tpl && tpl.lanes.length > 0 && (
         <Field label={tr('Lanes')}>
-          <NativeSelect size="sm" value={lanes} onChange={(e) => setLanes(parseInt(e.target.value, 10))}>
-            {[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}
+          <NativeSelect size="sm" value={lanes && tpl.lanes.includes(lanes) ? lanes : tpl.lanes[0]} onChange={(e) => setLanes(parseInt(e.target.value, 10))}>
+            {[...tpl.lanes].sort().map((n) => <option key={n} value={n}>{n}</option>)}
           </NativeSelect>
         </Field>
       )}
+      {tpl?.options.map((o) => (
+        <Field key={o.id} label={o.title}>
+          <NativeSelect size="sm" value={o.choices.some((c) => c.id === options[o.id]) ? options[o.id] : o.choices[0].id} onChange={(e) => setOptions({ ...options, [o.id]: e.target.value })}>
+            {o.choices.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+          </NativeSelect>
+        </Field>
+      ))}
       <Field label={tr('Density')}>
         <Input className="h-7 w-16 text-xs" type="number" step={0.25} min={0} max={4} value={density} onChange={(e) => setDensity(parseFloat(e.target.value) || 0)} />
       </Field>

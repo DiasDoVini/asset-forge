@@ -33,7 +33,8 @@ class TemplateBody(BaseModel):
     theme: str = "verdant_fantasy"
     size: float | None = Field(None, ge=16, le=4096)
     seed: int = 1
-    lanes: int = Field(3, ge=1, le=3)
+    lanes: int | None = Field(None, ge=1, le=3)
+    options: dict[str, str] = {}
     density: float = Field(1.0, ge=0, le=4)
     resolution: int | None = Field(None, ge=65, le=2049)
     use_palette: bool = True
@@ -162,7 +163,8 @@ def build_router(projects) -> APIRouter:
         def make():
             d = generate(body.template, TemplateParams(size=body.size or t.default_size, seed=body.seed,
                                                        theme=body.theme, lanes=body.lanes,
-                                                       resolution=body.resolution, density=body.density))
+                                                       resolution=body.resolution, density=body.density,
+                                                       options=body.options))
             style = p.style_for("map")
             if body.use_palette and style.get("palette"):
                 tint_to_palette(d, style["palette"])

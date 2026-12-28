@@ -3,6 +3,7 @@ MOBA maps, the genre rules (lanes link both bases, towers and inhibitors per lan
 objectives, jungle camps and symmetry)."""
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -240,7 +241,8 @@ def moba(b: Built, rep: Report) -> None:
     rep.add("moba.camps", len(camps) >= 4 and len(camps) % 2 == 0, tr("{n} jungle camps", n=len(camps)))
     rep.add("moba.artifacts", any(o.kind == "artifact" for o in doc.objects),
             tr("{n} artifacts", n=sum(1 for o in doc.objects if o.kind == "artifact")), "warning")
-    # point symmetry: every team-A object has a team-B twin at the mirrored spot
+    # every team-A object has a team-B twin at the mirrored spot
+    flip_y = doc.meta.get("symmetry", "point") == "point"
     W, H = doc.size
     if len(teams) == 2:
         err = []
@@ -249,7 +251,7 @@ def moba(b: Built, rep: Report) -> None:
                 continue
             twin = [c for c in doc.objects if c.team == teams[1] and c.kind == o.kind]
             if twin:
-                err.append(min(np.hypot(W - o.x - c.x, H - o.y - c.y) for c in twin))
+                err.append(min(np.hypot(W - o.x - c.x, (H - o.y if flip_y else o.y) - c.y) for c in twin))
         worst = max(err) if err else 0.0
         rep.add("moba.symmetry", worst < 1.0, tr("mirror symmetry error: {m} m", m=round(float(worst), 2)), "warning")
     rep.stats.update({"lanes": len(lanes), "towers": sum(1 for o in doc.objects if o.kind == "tower"),
@@ -258,9 +260,97 @@ def moba(b: Built, rep: Report) -> None:
                       "objectives": len(objectives)})
 
 
+def cut_ways(b: Built) -> list[str]:
+    """Lanes, roads and trails that run into the open trench of a tunnel, away from its mouth."""
+    out = []
+    ways = [(p, np.asarray(path_points(p))) for p in b.doc.paths if p.kind in ("lane", "road", "trail") and len(p.points) >= 2]
+    for t in b.grid.tunnels.values():
+        s0, s1 = t.roof or (math.inf, math.inf)
+        skip = t.tunnel.width                       # a way may well start at the mouth
+        ends = np.minimum(t.s, t.length - t.s) > skip
+        trench = t.line[((t.s < s0) | (t.s > s1)) & ends & (t.ground - t.floor > 1.0)]
+        if not len(trench):
+            continue
+        for p, pts in ways:
+            run = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
+            at = np.arange(0, run[-1], 1.0)
+            q = np.stack([np.interp(at, run, pts[:, 0]), np.interp(at, run, pts[:, 1])], 1)
+            if len(q) and np.hypot(q[:, None, 0] - trench[None, :, 0], q[:, None, 1] - trench[None, :, 1]).min() < 1.5:
+                out.append(p.name or p.id)
+    return out
+
+
+def vr(b: Built, rep: Report) -> None:
+    """Comfort in a headset: gentle slopes on the ways people walk, room to pass, railings, jumps that are not too long."""
+    doc, g = b.doc, b.grid
+    steep, narrow = [], []
+    for p in doc.paths:
+        if p.kind not in ("lane", "road", "trail") or len(p.points) < 2:
+            continue
+        pts = np.asarray(path_points(p))
+        run = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
+        s = np.arange(0, run[-1], 2.0)
+        if len(s) < 2:
+            continue
+        z = np.array([b.height_at(float(np.interp(q, run, pts[:, 0])), float(np.interp(q, run, pts[:, 1]))) for q in s])
+        slope = float(np.degrees(np.arctan(np.percentile(np.abs(np.diff(z)) / 2.0, 95))))
+        if slope > (22 if p.kind == "lane" else 32):
+            steep.append(f"{p.name or p.id} ({slope:.0f}°)")
+        if p.width < (6 if p.kind == "lane" else 2.5):
+            narrow.append(p.name or p.id)
+    narrow += [t.name or t.id for t in doc.tunnels if t.width < 3 or t.height < 3]
+    rep.add("vr.slopes", not steep, tr("ways are gentle enough for VR") if not steep
+            else tr("ways too steep for comfort in VR: {names}", names=", ".join(steep[:6])), "warning")
+    rep.add("vr.width", not narrow, tr("ways are wide enough for VR") if not narrow
+            else tr("ways too narrow for VR: {names}", names=", ".join(narrow[:6])), "warning")
+    bare = [i.name or i.id for i in doc.bridges if not i.rails]
+    if bare:
+        rep.add("vr.rails", False, tr("bridges without rails (people step off the edge): {names}",
+                                      names=", ".join(bare[:6])), "warning")
+    far = [o.name or o.id for o in doc.objects if o.kind == "jump_pad" and o.target
+           and math.hypot(o.target[0] - o.x, o.target[1] - o.y) > 60]
+    if far:
+        rep.add("vr.jumps", False, tr("jumps longer than 60 m: {names}", names=", ".join(far[:6])), "warning")
+
+
+def battle_royale(b: Built, rep: Report) -> None:
+    doc = b.doc
+    places = {r.id.removeprefix("region-poi-"): r for r in doc.regions if r.id.startswith("region-poi-")}
+    landings = [o for o in doc.objects if o.kind == "landing"]
+    loot = [o for o in doc.objects if o.kind in ("loot", "supply_drop")]
+    rep.add("br.places", len(places) >= 4, tr("{n} named places", n=len(places)))
+    poor = [r.name for k, r in places.items() if sum(o.props.get("poi") == k for o in loot) < 3]
+    rep.add("br.loot", not poor, tr("{n} loot crates, every place has some", n=len(loot)) if not poor
+            else tr("places with little loot: {names}", names=", ".join(poor[:6])), "warning")
+    labels, _ = nav.components(nav.walkable(b))
+    at = [(o, nav.ground_label(b, labels, o.x, o.y)) for o in landings if not o.on]
+    main = max({v for _, v in at}, key=[v for _, v in at].count) if at else 0
+    cut = [o.name or o.id for o, v in at if v == 0 or v != main]
+    rep.add("br.reach", not cut, tr("every place can be walked to from the others") if not cut
+            else tr("places cut off from the rest: {names}", names=", ".join(cut[:6])))
+    z = doc.zones
+    nested = all(math.hypot(q.x - p.x, q.y - p.y) + q.radius <= p.radius + 0.5 for p, q in zip(z, z[1:]))
+    rep.add("br.zones", len(z) >= 2 and nested, tr("{n} safe zone circles, one inside the other", n=len(z))
+            if len(z) >= 2 and nested else tr("safe zone circles must lie one inside the other (at least two)"), "warning")
+    if z:
+        rep.add("br.end", b.height_at(z[-1].x, z[-1].y) > (doc.terrain.water_level or -1) * doc.terrain.height_scale,
+                tr("the last circle is on dry ground"), "warning")
+    rep.stats.update({"places": len(places), "loot": len(loot), "vehicles": sum(o.kind == "vehicle" for o in doc.objects),
+                      "zones": len(z), "round_minutes": round(sum(q.wait + q.shrink for q in z) / 60, 1)})
+
+
 def validate(b: Built) -> Report:
     rep = Report()
     generic(b, rep)
     if b.doc.template == "moba" or any(o.kind == "core" for o in b.doc.objects):
         moba(b, rep)
+    if b.doc.tunnels:
+        cut = cut_ways(b)
+        if cut:
+            rep.add("tunnels.ways", False, tr("the open way down to a tunnel cuts through: {names}",
+                                              names=", ".join(cut[:6])), "warning")
+    if b.doc.meta.get("vr"):
+        vr(b, rep)
+    if b.doc.template == "battle_royale" or b.doc.zones:
+        battle_royale(b, rep)
     return rep

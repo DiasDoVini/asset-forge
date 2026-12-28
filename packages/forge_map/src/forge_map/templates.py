@@ -8,69 +8,20 @@
 - arena        round arena with walls, cover and spawn points
 - moba         three-lane (or one/two-lane) MOBA: bases, cores, towers, inhibitors, jungle with camps, river,
                neutral objectives, artifacts and brush; point-symmetric so both teams get the same map
+- moba_vr      (template_moba_vr.py) lanes at different heights, floating islands and tunnels, for a VR headset
+- battle_royale (template_battle_royale.py) big island with named places, roads, loot and a shrinking safe zone
 """
 from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
-from typing import Any, Callable
 
-import numpy as np
-
-from .doc import (Layer, MapDoc, MapObject, MapPath, Material, MaterialRule, Region, ScatterRule, Team, Terrain,
-                  TerrainOp)
+from .doc import Layer, MapDoc, MapObject, MapPath, MaterialRule, Region, Team, TerrainOp
 from .geometry import catmull_rom, point_along
+from .template_base import Template, TemplateParams, _base_doc, _ellipse, _rule
+from .template_battle_royale import OPTIONS as BR_OPTIONS, battle_royale
+from .template_moba_vr import OPTIONS as VR_OPTIONS, moba_vr
 from .themes import Theme, theme as get_theme
-
-
-@dataclass
-class TemplateParams:
-    size: float = 128.0
-    seed: int = 1
-    theme: str = "verdant_fantasy"
-    lanes: int = 3                                      # moba: 1, 2 or 3
-    resolution: int | None = None
-    density: float = 1.0                                # multiplies every scatter density
-    options: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class Template:
-    id: str
-    title: str
-    description: str
-    build: Callable[[TemplateParams, Theme], MapDoc]
-    default_size: float = 128.0
-
-    def describe(self) -> dict[str, Any]:
-        return {"id": self.id, "title": self.title, "description": self.description, "default_size": self.default_size}
-
-
-def _rule(name: str, items, density: float, min_distance: float, p: TemplateParams, **kw) -> ScatterRule:
-    return ScatterRule(id=f"scatter-{name}", name=name, items=items, density=density * p.density,
-                       min_distance=min_distance, **kw)
-
-
-def _base_doc(p: TemplateParams, th: Theme, template: str, roles: list[str], **terrain: Any) -> MapDoc:
-    res = p.resolution or (257 if p.size <= 96 else 385 if p.size <= 160 else 513)
-    mats = [th.material(r) for r in roles]
-    return MapDoc(name=template, size=(p.size, p.size), seed=p.seed, theme=th.prompt, theme_preset=th.id,
-                  template=template, terrain=Terrain(resolution=res, **terrain), materials=mats,
-                  look=th.look.model_copy(), teams=[t.model_copy() for t in th.teams])
-
-
-def _ellipse(cx: float, cy: float, rx: float, ry: float, rot: float = 0.0, n: int = 14,
-             jitter: float = 0.0, seed: int = 0) -> list[tuple[float, float]]:
-    rng = np.random.default_rng(seed)
-    out = []
-    a0 = math.radians(rot)
-    for i in range(n):
-        a = i * 2 * math.pi / n
-        k = 1 + (rng.uniform(-jitter, jitter) if jitter else 0)
-        x, y = rx * math.cos(a) * k, ry * math.sin(a) * k
-        out.append((round(cx + x * math.cos(a0) - y * math.sin(a0), 2), round(cy + x * math.sin(a0) + y * math.cos(a0), 2)))
-    return out
 
 
 # ---------------------------------------------------------------- simple templates
@@ -196,7 +147,7 @@ def _mirror(pt: tuple[float, float], S: float) -> tuple[float, float]:
 
 def moba(p: TemplateParams, th: Theme) -> MapDoc:
     S = p.size
-    lanes_n = max(1, min(3, p.lanes))
+    lanes_n = max(1, min(3, p.lanes or 3))
     d = _base_doc(p, th, "moba", ["ground", "ground2", "jungle", "rock", "plaza", "lane", "trail", "pit",
                                   "riverbed"], generator="hills", base=0.38, relief=0.14, feature_size=S / 5,
                   height_scale=max(6, S / 20))
@@ -385,7 +336,14 @@ TEMPLATES: dict[str, Template] = {t.id: t for t in [
     Template("town", "Town", "A plaza, a street grid and buildings.", town, 128),
     Template("arena", "Arena", "Round arena with walls, cover and four spawn points.", arena, 96),
     Template("moba", "MOBA (three lanes)", "Two bases with cores, towers and inhibitors, three lanes, a river with "
-             "neutral objectives, four jungle quadrants with camps, artifacts and brush. Point-symmetric.", moba, 160),
+             "neutral objectives, four jungle quadrants with camps, artifacts and brush. Point-symmetric.", moba, 160, lanes=(3, 2, 1)),
+    Template("moba_vr", "MOBA for VR (vertical)", "Two lanes at very different heights, a ridge and a canyon, with a "
+             "center to fight over instead of a middle lane. Floating islands, bridges, jump pads and tunnels link the "
+             "levels; slopes and widths are kept comfortable for a headset. Mirrored left and right.", moba_vr, 200,
+             lanes=(2, 3), options=VR_OPTIONS),
+    Template("battle_royale", "Battle royale", "A big island with named places to land on, roads between them, "
+             "loot, vehicles, forests, a mountain with a tunnel, floating islands and the circles of the shrinking safe "
+             "zone.", battle_royale, 768, options=BR_OPTIONS),
 ]}
 
 

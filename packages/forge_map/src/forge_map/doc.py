@@ -71,6 +71,8 @@ class Terrain(_M):
     water_level: float | None = Field(None, ge=0, le=1, description="height (0..1) under which there is water")
     noise: Literal["value", "gradient"] = Field("value", description="gradient: rounder, more natural hills "
                                                                        "(value: maps made before it existed)")
+    symmetry: Literal["none", "point", "mirror_x"] = Field("none", description="makes the generated hills the same for "
+                                                           "both teams: turned half around, or mirrored left/right")
     erosion: int = Field(0, ge=0, le=60, description="thermal erosion passes (softens slopes)")
     ops: list[TerrainOp] = Field(default_factory=list, max_length=5000)
 

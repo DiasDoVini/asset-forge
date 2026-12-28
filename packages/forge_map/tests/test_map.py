@@ -327,6 +327,8 @@ def test_catalog_titles_have_pt_br():
 
     cat = json.loads((Path(forge_map.__file__).parent / "locales" / "pt-BR.json").read_text(encoding="utf-8"))
     texts = [t.title for t in templates.TEMPLATES.values()] + [t.description for t in templates.TEMPLATES.values()]
+    for o in (o for t in templates.TEMPLATES.values() for o in t.options):
+        texts += [o.title] + [c for c in o.choices.values() if not c.isdigit()]
     texts += [t.describe()["title"] for t in themes.THEMES.values()] + [t.describe()["description"] for t in themes.THEMES.values()]
     texts += [k.title for k in kinds.KINDS.values()] + [p.title for p in materials.PRESETS.values()]
     texts += [p.title for p in fill.PRESETS.values()]
