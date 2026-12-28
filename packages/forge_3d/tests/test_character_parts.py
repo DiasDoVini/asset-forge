@@ -268,13 +268,13 @@ def test_pipeline_runs_stage_by_stage(tmp_path, monkeypatch):
     project = Project.create(tmp_path / "p")
     concept = tmp_path / "concept.png"
     Image.new("RGB", (64, 96), (120, 90, 60)).save(concept)
-    made, broken = [], {"body_3d"}
+    made, broken, version = [], {"body_3d"}, iter(range(1, 99))
 
     def produce(self, ctx, b, p, name, seed, span):
         if name in broken:
             raise RuntimeError("no memory")
         made.append(name)
-        return f"{name}@v{sum(m == name for m in made):03d}"
+        return f"{name}@v{next(version):03d}"
     monkeypatch.setattr(flow.CharacterParts, "_produce", produce)
     monkeypatch.setattr(flow.CharacterParts, "_preview", lambda *a: None)
 
