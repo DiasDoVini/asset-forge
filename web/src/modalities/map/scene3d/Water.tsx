@@ -94,7 +94,7 @@ function Surface({ part, look, info, opacity, speed, color }: {
   const fall = part.role === 'fall', glow = !!info?.glow
   return (
     <mesh geometry={part.geometry} receiveShadow renderOrder={fall ? 2 : 1}>
-      <meshStandardMaterial key={own ? 't' : 'c'} color={own ? '#ffffff' : color} map={own?.map ?? null} normalMap={own?.normalMap ?? null}
+      <meshStandardMaterial key={own ? 't' : 'c'} color={!own ? color : glow ? '#606060' : '#ffffff'} map={own?.map ?? null} normalMap={own?.normalMap ?? null}
         roughness={fall ? 0.5 : info?.roughness ?? 0.1} metalness={fall || glow ? 0 : 0.15} transparent={opacity < 1 || fall} depthWrite={opacity >= 1}
         opacity={fall && !glow ? Math.min(0.92, opacity + 0.1) : opacity} side={THREE.DoubleSide}
         emissive={glow ? '#ffffff' : '#000000'} emissiveMap={glow ? own?.map ?? null : null} emissiveIntensity={glow ? 0.9 : 0} />

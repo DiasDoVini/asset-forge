@@ -44,7 +44,7 @@ function WaterLook({ project, doc, commit, material, opacity, apply }: {
   const upM = (patch: Partial<Material>) => commit({ ...doc, materials: doc.materials.map((x) => (x.id === material ? { ...x, ...patch } : x)) })
   const make = (preset: string, texture: string | null = null) => {
     const mat = { ...waterMaterial(preset, LOOK_NAMES[preset]()), texture }
-    commit(apply({ ...doc, materials: [...doc.materials, mat] }, { water_material: mat.id }))
+    commit(apply({ ...doc, materials: [...doc.materials, mat] }, { water_material: mat.id, ...(preset === 'lava' || preset === 'ice' ? { water_opacity: 1 } : {}) }))
   }
   return (
     <>
@@ -57,7 +57,7 @@ function WaterLook({ project, doc, commit, material, opacity, apply }: {
         </NativeSelect>
       </Row>
       <Row label={tr('Your image')} hint={tr('A seamless texture from any project; empty = the pattern above')}>
-        <AssetRefPicker project={project.slug} value={m?.texture?.startsWith('file:') ? null : m?.texture ?? null} onChange={(v) => (m ? upM({ texture: v }) : v && make('water', v))} />
+        <AssetRefPicker project={project.slug} empty={tr('choose an image')} value={m?.texture?.startsWith('file:') ? null : m?.texture ?? null} onChange={(v) => (m ? upM({ texture: v }) : v && make('water', v))} />
       </Row>
       {m && (
         <Row label={tr('Colors / repeat (m)')}>

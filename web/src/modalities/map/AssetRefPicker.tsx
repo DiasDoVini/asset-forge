@@ -24,12 +24,14 @@ export function refFor(project: string, assetProject: string, slug: string): str
 
 const USABLE = new Set(['2d', '3d', 'pixel'])
 
-export function AssetRefPicker({ project, value, resolved, onChange, compact }: {
+export function AssetRefPicker({ project, value, resolved, onChange, compact, empty }: {
   project: string
   value: string | null
   resolved?: ResolvedRef
   onChange: (v: string | null) => void
   compact?: boolean
+  /** What it says with nothing chosen. */
+  empty?: string
 }) {
   const [open, setOpen] = useState(false)
   const [other, here] = value ? splitRef(value) : [null, '']
@@ -41,7 +43,7 @@ export function AssetRefPicker({ project, value, resolved, onChange, compact }: 
         {resolved?.preview_url ? <img src={resolved.preview_url} alt="" className={cn('shrink-0 rounded object-contain', compact ? 'size-4' : 'size-6')} />
           : value ? <Box className="size-3.5 shrink-0 text-muted-foreground" /> : null}
         <span className={cn('truncate', !value && 'text-muted-foreground')}>
-          {value ? (other ? <><span className="text-muted-foreground">{other}:</span>{here}</> : here) : tr('placeholder shape — choose asset')}
+          {value ? (other ? <><span className="text-muted-foreground">{other}:</span>{here}</> : here) : empty ?? tr('placeholder shape — choose asset')}
         </span>
       </button>
       {value && (

@@ -113,10 +113,13 @@ def _water(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
 
 
 def _lava(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
-    _, edge, _ = worley((n, n), 6, seed, jitter=1.0)
-    crack = smoothstep(0.16, 0.02, edge + (fbm((n, n), n / 6, seed + 1, wrap=True) - 0.5) * 0.12)
-    crust = c2[None, None, :] * (0.7 + 0.6 * fbm((n, n), n / 10, seed + 2, wrap=True))[..., None]
-    return crust * (1 - crack[..., None]) + _mix(c1, np.array([255, 214, 120], np.float32), crack ** 3) * crack[..., None]
+    """Molten rock with plates of dark crust drifting on it: it glows most far from the crust."""
+    _, edge, _ = worley((n, n), 4, seed, jitter=1.0)
+    big, small = fbm((n, n), n / 4, seed + 1, wrap=True), fbm((n, n), n / 14, seed + 2, wrap=True)
+    heat = smoothstep(0.42, -0.12, edge + (big - 0.5) * 0.7 + (small - 0.5) * 0.35)
+    crust = c2[None, None, :] * (0.6 + 0.8 * small)[..., None]
+    melt = _mix(c1 * 0.55, c1, smoothstep(0.3, 0.7, heat)) + (heat ** 6)[..., None] * np.array([0, 70, 10], np.float32)
+    return crust * (1 - heat[..., None]) + melt * heat[..., None]
 
 
 def _swamp(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:

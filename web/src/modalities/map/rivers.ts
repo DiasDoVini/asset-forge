@@ -57,14 +57,14 @@ export function raiseGround(doc: MapDoc, meters: number): MapDoc {
   }
 }
 
-export const WATER_LOOKS: Record<string, { tiling: number; roughness: number; prompt: string }> = {
-  water: { tiling: 6, roughness: 0.08, prompt: 'clear shallow water surface with soft ripples and light caustics' },
-  swamp: { tiling: 6, roughness: 0.3, prompt: 'murky swamp water surface with patches of green algae' },
-  lava: { tiling: 8, roughness: 0.7, prompt: 'molten lava with dark cooled crust and glowing cracks' },
-  ice: { tiling: 8, roughness: 0.12, prompt: 'frozen lake ice with frost and thin white cracks' },
+export const WATER_LOOKS: Record<string, { color: string; color2: string; tiling: number; roughness: number; prompt: string }> = {
+  water: { color: '#2f5f7a', color2: '#1b3a4f', tiling: 6, roughness: 0.08, prompt: 'clear shallow water surface with soft ripples and light caustics' },
+  swamp: { color: '#6f7f34', color2: '#2c3a24', tiling: 6, roughness: 0.3, prompt: 'murky swamp water surface with patches of green algae' },
+  lava: { color: '#ff6a1a', color2: '#2a1a17', tiling: 8, roughness: 0.7, prompt: 'molten lava with dark cooled crust and glowing cracks' },
+  ice: { color: '#d9ecf5', color2: '#8fb8cf', tiling: 8, roughness: 0.12, prompt: 'frozen lake ice with frost and thin white cracks' },
 }
 
 export function waterMaterial(preset: string, name: string): Material {
   const l = WATER_LOOKS[preset] ?? WATER_LOOKS.water
-  return { id: newId('mat-'), name, preset, color: null, color2: null, texture: null, tiling: l.tiling, roughness: l.roughness, rule: null, prompt: l.prompt }
+  return { id: newId('mat-'), name, preset, color: l.color, color2: l.color2, texture: null, tiling: l.tiling, roughness: l.roughness, rule: null, prompt: l.prompt }
 }

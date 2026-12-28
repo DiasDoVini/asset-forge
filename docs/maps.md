@@ -124,9 +124,9 @@ is at the lowest ground across the river, minus `bank`, and it only goes down al
 - **Waterfall:** `drop` in a stretch lowers the water by that many meters where it starts. The bed below stays lower, so
   the rest of the river is dug deeper when the ground does not fall by itself. The 3D view and the engines get the
   falling sheet and foam.
-- **Rocks:** the buttons in the river panel add scatter rules, in the bed (`along_path`) or around the falls (`falls`).
+- **Rocks:** **Put stones in the river** adds scatter rules, in the bed (`along_path`) or around the falls (`falls`).
 - **Texture on the water:** `water_material` draws one of the map's materials on the surface, with `water_opacity`.
-  `flow` moves it, in meters per second. The presets include water, foam, algae and ice. Water regions have the same
+  `flow` moves it, in meters per second. Ready-made looks: water, swamp, lava and ice; an image from any project works too. Water regions have the same
   fields, with `depth` instead of `carve`.
 - **Crossings:** lanes and roads cross on fords. With `fords` off they leave the gap, for a bridge.
 
