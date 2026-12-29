@@ -27,6 +27,9 @@ function summary(j: Job) {
 
 const refLink = (project: string, ref: string) => `/p/${project}/a/${ref.split('@')[0]}/${parseInt(ref.split('@v')[1], 10)}`
 
+/** Written by the job store (jobstore.py), always in English. */
+const INTERRUPTED = 'interrupted (server restarted or process ended)'
+
 export type JobFilter = 'all' | 'failed' | 'done' | 'active'
 
 export function JobList({ project, compact, limit, filter = 'all' }: { project?: string; compact?: boolean; limit?: number; filter?: JobFilter }) {
@@ -105,7 +108,7 @@ function JobCard({ job: j, compact, showProject }: { job: Job; compact?: boolean
         </div>
       )}
       {(j.status === 'running' || j.status === 'cancelled') && j.message && <p className="mt-1 text-xs text-muted-foreground">{j.message}</p>}
-      {j.error && <p className={cn('mt-1 text-xs break-words text-destructive', compact && !open && 'line-clamp-3')}>{j.error}</p>}
+      {j.error && <p className={cn('mt-1 text-xs break-words text-destructive', compact && !open && 'line-clamp-3')}>{j.error === INTERRUPTED ? tr('interrupted (server restarted or process ended)') : j.error}</p>}
       {j.result && (
         <Link to={refLink(j.request.project, j.result)} className="mt-1 inline-block text-xs text-primary underline-offset-2 hover:underline">
           {tr('Open {asset}', { asset: j.result.split('@')[0] })} →

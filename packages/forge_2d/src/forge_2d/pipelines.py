@@ -113,9 +113,10 @@ def _upload(ctx: Context, img: Image.Image, name: str = "in.png") -> str:
 
 
 def _run(ctx: Context, graph: graphs.Graph, want: list[str | None], span: tuple[float, float] = (0.05, 0.9),
-         label: str = "generating") -> dict[str, Image.Image]:
+         label: str | None = None) -> dict[str, Image.Image]:
     ctx.check_cancelled()
     a, b = span
+    label = label or tr("generating")
     ctx.progress(a, label)
     outs = ctx.comfy.run_workflow(graph.to_dict(), on_progress=lambda v, m: ctx.progress(a + (b - a) * v, label))
     result: dict[str, Image.Image] = {}

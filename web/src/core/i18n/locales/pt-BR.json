@@ -3037,5 +3037,13 @@
  "Builds a detailed game character from a concept picture: head, body and items apart, then skeleton, animations and game files.": "Monta um personagem detalhado a partir de uma imagem de conceito: cabeça, corpo e itens separados, depois esqueleto, animações e arquivos do jogo.",
  "Draws a clean picture of one part of a character, ready to become 3D.": "Desenha uma imagem limpa de uma parte do personagem, pronta para virar 3D.",
  "Puts a head, a body and items together in one model.": "Junta cabeça, corpo e itens em um só modelo.",
- "Gives an assembled character its skeleton, animations and lighter versions.": "Dá a um personagem montado o esqueleto, as animações e versões mais leves."
+ "Gives an assembled character its skeleton, animations and lighter versions.": "Dá a um personagem montado o esqueleto, as animações e versões mais leves.",
+ "Map from a layout": "Mapa a partir de um modelo",
+ "Saved map": "Mapa salvo",
+ "Fill a map with AI": "Preencher um mapa com IA",
+ "Use assets in a map": "Usar assets em um mapa",
+ "Use a model kit in a map": "Usar um kit de modelos em um mapa",
+ "Change the shape of a map": "Mudar o formato de um mapa",
+ "AI textures for a map": "Texturas com IA para um mapa",
+ "interrupted (server restarted or process ended)": "interrompido (o servidor reiniciou ou o processo terminou)"
 }
