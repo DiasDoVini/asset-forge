@@ -913,7 +913,7 @@ def map_export(ref: str, engine: list[str] = typer.Option(["all"], "--engine", "
 @map_app.command("unreal")
 def map_unreal(folder: Path = typer.Argument(..., help="exported package (folder with import_map.py)"),
                uproject: Path = typer.Option(..., "--project", "-p", help="the .uproject, closed in the editor"),
-               engine: Optional[str] = typer.Option(None, help="engine folder (empty = the newest installed)"),
+               engine: Optional[str] = typer.Option(None, help="engine folder (empty = the version the project asks for)"),
                as_json: bool = JsonOpt) -> None:
     """Builds an exported map as a level of an Unreal project, without opening the editor."""
     from forge_map.engines.unreal_run import import_package

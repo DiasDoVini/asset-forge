@@ -315,6 +315,8 @@
   "no .uproject file in {path}": "nenhum arquivo .uproject em {path}",
   "Unreal Engine 5 was not found: set {env} to its folder": "Unreal Engine 5 não encontrado: defina {env} com a pasta dele",
   "building the map with {engine}": "montando o mapa com {engine}",
+  "this project uses Unreal {version}, which was not found: set {env} to its folder": "este projeto usa o Unreal {version}, que não foi encontrado: defina {env} com a pasta dele",
+  "{name} is open in Unreal: close it, or run import_map.py inside the editor": "{name} está aberto no Unreal: feche-o ou rode o import_map.py dentro do editor",
   "Unreal closed before the map was ready: {error}": "o Unreal fechou antes de o mapa ficar pronto: {error}",
   "Change the shape of a map": "Mudar o formato de um mapa",
   "Gives a map another outline (circle, triangle, hexagon, ring, a list of points, the silhouette of a picture, a country), a body under the ground (plate, block = cube or cylinder, floating island) or another size. Saves a new version and says what fell outside.": "Dá ao mapa outro contorno (círculo, triângulo, hexágono, anel, uma lista de pontos, a silhueta de uma imagem, um país), um corpo embaixo do chão (placa, bloco = cubo ou cilindro, ilha flutuante) ou outro tamanho. Salva uma nova versão e diz o que ficou de fora.",

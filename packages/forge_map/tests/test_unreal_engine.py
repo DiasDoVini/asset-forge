@@ -13,6 +13,7 @@ import pytest
 import trimesh
 from forge_map.build import build
 from forge_map.doc import Material, Region
+from forge_core.bridge import unreal_find
 from forge_map.engines import unreal, unreal_run
 from forge_map.engines.common import Package, volumes_for
 from forge_map.engines.unreal_models import Models, read_model
@@ -195,19 +196,28 @@ def fake_engine(root: Path, minor: int) -> Path:
 def test_finds_engines(tmp_path, monkeypatch):
     monkeypatch.delenv(unreal_run.ENV, raising=False)
     old, new, own = (fake_engine(tmp_path / n, m) for n, m in (("UE_5.4", 4), ("UE_5.10", 10), ("custom", 6)))
-    dat = tmp_path / "LauncherInstalled.dat"
-    dat.write_text(json.dumps({"InstallationList": [
-        {"AppName": "UE_5.4", "InstallLocation": str(tmp_path / "UE_5.4")}, {"AppName": "UE_5.10", "InstallLocation": str(tmp_path / "UE_5.10")},
-        {"AppName": "SomeGame", "InstallLocation": str(tmp_path)}, {"AppName": "UE_5.3", "InstallLocation": str(tmp_path / "gone")}]}))
-    assert [e["cmd"] for e in unreal_run.engines(dat)] == [str(new), str(old)]
+    known = [unreal_find.read_engine(tmp_path / n, "launcher") for n in ("UE_5.10", "UE_5.4")]
+    monkeypatch.setattr(unreal_find, "engines", lambda: known)
+    assert [e["cmd"] for e in unreal_run.engines()] == [str(new), str(old)]
+
+    project = tmp_path / "Game.uproject"
+    project.write_text('{"EngineAssociation": "5.4"}')
+    assert unreal_run.engine_for(project) == old                 # the version of the project, not the newest
+    project.write_text('{"EngineAssociation": "5.7"}')
+    with pytest.raises(FileNotFoundError):
+        unreal_run.engine_for(project)                           # another version would convert it
+    project.write_text("{}")
+    assert unreal_run.engine_for(project) == new
+
     monkeypatch.setenv(unreal_run.ENV, str(tmp_path / "custom"))
-    assert unreal_run.engines(dat)[0] == {"version": (5, 6), "cmd": str(own)}
-    assert unreal_run.engines(tmp_path / "missing.dat") == [{"version": (5, 6), "cmd": str(own)}]
+    assert unreal_run.engines()[0] == {"version": (5, 6), "cmd": str(own)}
+    assert unreal_run.engine_for(project) == own
 
 
 def test_runner_reads_the_report(tmp_path, monkeypatch):
     root, _ = package(tmp_path, "blank", 40)
     exe = fake_engine(tmp_path / "ue", 9)
+    monkeypatch.setattr(unreal_find, "editor_command_lines", list)
     project = tmp_path / "Game"
     with pytest.raises(FileNotFoundError):
         unreal_run.import_package(root, project, engine=str(exe))
@@ -227,6 +237,9 @@ def test_runner_reads_the_report(tmp_path, monkeypatch):
         unreal_run.import_package(root, project, engine=str(exe))
     with pytest.raises(FileNotFoundError):
         unreal_run.import_package(tmp_path, project, engine=str(exe))
+    monkeypatch.setattr(unreal_find, "editor_command_lines", lambda: [f'UnrealEditor.exe "{project / "Game.uproject"}"'])
+    with pytest.raises(RuntimeError, match="open in Unreal"):
+        unreal_run.import_package(root, project, engine=str(exe))
 
 
 # ---------------------------------------------------------------- in the engine
