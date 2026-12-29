@@ -62,7 +62,7 @@ def job_for(root: Path, data: dict, doc=None) -> dict:
             edge["inside"].append([*(q * 100), z])
             edge["outside"].append([*(o * 100)])
             if body_of(doc).kind != "none":
-                edge["walls"].append([*(o * 100), *((p + n * 2) * 100), z - 40])
+                edge["walls"].append([*(o * 100), *((p + n * 2) * 100), min(z, b.height_at(*p) * 100) - 40])
     if body_of(doc).kind != "none":
         W, H = doc.size
         edge["bottom"] = [[x * 100, y * 100] for x in np.linspace(0, W, 12) for y in np.linspace(0, H, 12) if contains(doc, x, y, 1)]
