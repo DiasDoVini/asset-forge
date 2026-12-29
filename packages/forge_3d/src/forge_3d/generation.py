@@ -63,12 +63,23 @@ def trellis_for(ctx: Context, configured: str | None = None) -> ComfyClient:
                      "then comfy/start_trellis.ps1 (port 8190)")
 
 
+def free_memory(url: str) -> None:
+    """Ask a ComfyUI instance to unload its models."""
+    import httpx
+
+    try:
+        httpx.post(url.rstrip("/") + "/free", json={"unload_models": True, "free_memory": True}, timeout=10)
+    except httpx.HTTPError:
+        pass
+
+
 def trellis_image_to_mesh(image_name: str, seed: int, *, resolution: int = 1024, texture: bool = False,
                           texture_size: int = 2048, max_faces: int = 500_000, steps: int = 12,
-                          guidance: float = 7.5, prefix: str = "forge/3d/trellis") -> tuple[Graph, dict[str, str]]:
+                          guidance: float = 7.5, cascade: bool = False, prefix: str = "forge/3d/trellis") -> tuple[Graph, dict[str, str]]:
     """TRELLIS.2-4B (ComfyUI-Trellis2 nodes): RGBA image -> mesh, optionally textured (PBR baked to a texture).
 
     ``resolution``: 512 (fast), 1024, 1536 (cascade from 512 -> 1024/1536, the high-quality path).
+    ``cascade``: reach 1024 from 512 as well, instead of directly: far less video memory for compact subjects.
     Returns (graph, {"mesh": save node[, "textured": save node]}). The meshes are Y-up GLBs facing +Z.
     """
     g = Graph()
@@ -88,7 +99,7 @@ def trellis_image_to_mesh(image_name: str, seed: int, *, resolution: int = 1024,
     shape_kw = dict(shape_steps=steps, shape_guidance_strength=guidance, shape_guidance_rescale=0.01, shape_rescale_t=3.0,
                     shape_sampler="heun", shape_guidance_interval_start=0.1, shape_guidance_interval_end=1.0,
                     dino_lock=0.0, **sampling)
-    first = 512 if resolution != 1024 else 1024
+    first = 1024 if resolution == 1024 and not cascade else 512
     shape = g("Trellis2ShapeGenerator", pipeline=sparse[2], image_cond=cond[1] if first == 1024 else cond[0],
               coords=sparse[0], resolution=first, **shape_kw)
     slat, res, last = shape[0], shape[1], shape[2]

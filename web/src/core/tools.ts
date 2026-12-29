@@ -18,7 +18,7 @@ export const GOALS: Goal[] = [
     { title: tr('From an image'), pipeline: '3d.image_to_3d' }, { title: tr('From a text'), pipeline: '3d.text_to_3d' },
     { title: tr('Image with Meshy / Tripo'), hub: tr('In the cloud (Meshy / Tripo)'), pipeline: '3d.cloud_image_to_3d' }, { title: tr('Text with Meshy / Tripo'), hub: '', pipeline: '3d.cloud_text_to_3d' }] },
   { id: 'character', mod: '3d', icon: PersonStanding, title: tr('Character'), description: tr('A 3D character with skeleton and animations'), methods: [
-    { title: tr('From a concept'), pipeline: '3d.character' }, { title: tr('I already have the model'), pipeline: '3d.character_rig' }] },
+    { title: tr('Part by part'), pipeline: '3d.character_parts' }, { title: tr('Quick, from a concept'), pipeline: '3d.character' }, { title: tr('I already have the model'), pipeline: '3d.character_rig' }] },
   { id: 'map', mod: 'map', icon: Map, title: tr('Map'), description: tr('Arena, dungeon, open world or VR map, editable'), methods: [
     { title: tr('Choose a layout'), page: 'map/new' }] },
   { id: 'pixel', mod: 'pixel', icon: Grid2x2, title: tr('Sprite and pixel art'), description: tr('Pixel art made by AI or drawn by you'), methods: [
@@ -51,12 +51,24 @@ const IDS: Record<Exclude<Purpose, 'make'>, string[]> = {
   animate: ['2d.animate', '3d.rig', '3d.skeleton', '3d.animate', '3d.character_rig', '3d.retarget', '3d.cloud_rig', 'video.from_animation', 'pixel.poses'],
   game: ['3d.simplify', '3d.lowpoly', '3d.repair', '3d.cloud_remesh', '3d.bake_pbr', '3d.unwrap', '3d.convert', '3d.print', '3d.split',
     '2d.atlas', '2d.normalmap', 'pixel.autotile', 'pixel.slice', 'pixel.parallax'],
-  advanced: ['map.build', 'map.generate', '3d.from_raw', '3d.apply_texture', '2d.anim_frame', 'pixel.map'],
+  advanced: ['map.build', 'map.generate', '3d.from_raw', '3d.apply_texture', '2d.anim_frame', 'pixel.map',
+    '3d.character_ref', '3d.character_assemble', '3d.character_finish'],
 }
 
 /** Tools that have their own page and make no sense as a form. */
 const OWN_PAGE = ['library.add', 'library.import_pack']
 export const listed = (p: PipelineInfo) => !OWN_PAGE.includes(p.id)
+
+/** Tools with a guided screen: a tab of the page of the asset they start from. */
+const GUIDED: Record<string, string> = { '3d.character_parts': 'character-parts' }
+export const isGuided = (id: string) => id in GUIDED
+
+/** Where a tool opens for an asset (slug@v002): its guided screen when it has one, else the form. */
+export function toolUrl(project: string, id: string, ref: string): string {
+  if (!isGuided(id)) return `/p/${project}/generate?pipeline=${id}&input=${ref}`
+  const [slug, version] = ref.split('@v')
+  return `/p/${project}/a/${slug}${version ? `/${Number(version)}` : ''}?tab=${GUIDED[id]}`
+}
 
 const goalOf = (id: string) => GOALS.find((g) => g.methods.some((m) => m.pipeline === id))
 
@@ -92,8 +104,8 @@ const PINNED: Record<string, string[]> = {
   video: ['video.extend', 'video.edit'],
 }
 /** They start from a picture (a concept), so a finished model does not offer them. */
-const FROM_PICTURE = new Set(['3d.image_to_3d', '3d.cloud_image_to_3d', '3d.character'])
-const CROSSINGS: Record<string, string[]> = { '2d': ['3d.image_to_3d', '3d.character', '3d.cloud_image_to_3d', 'video.animate', 'pixel.fit'] }
+const FROM_PICTURE = new Set(['3d.image_to_3d', '3d.cloud_image_to_3d', '3d.character', '3d.character_parts'])
+const CROSSINGS: Record<string, string[]> = { '2d': ['3d.image_to_3d', '3d.character_parts', '3d.character', '3d.cloud_image_to_3d', 'video.animate', 'pixel.fit'] }
 
 /** What can be done with an asset: the usual tools first, the rest by purpose. */
 export function transformsFor(asset: Pick<AssetVersion, 'modality' | 'kind'>, all: PipelineInfo[]): { title: string; tools: PipelineInfo[] }[] {

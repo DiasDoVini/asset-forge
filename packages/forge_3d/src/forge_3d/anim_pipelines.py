@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from . import geometry as g
 from .edit_pipelines import _load_y_up, _mesh_file_of
 from .geometry import skeleton as sk
-from .geometry.anim import (SKIN_KEY, Clip, Clips, Part, Rig, Skin, Track, export_glb, preset_keys, split_by_faces,
+from .geometry.anim import (SKIN_KEY, Clip, Clips, Part, Rig, Skin, Track, export_glb, load_skin, preset_keys, save_skin, split_by_faces,
                             validate_clip)
 from .geometry.bridge import from_manifold, to_manifold
 from .geometry.edit import IDENTITY, Matrix, primitive
@@ -34,7 +34,7 @@ def load_rig(ctx: Context) -> tuple[Rig, Clips, dict[str, trimesh.Trimesh]]:
     vdir = store.version_dir(ctx.input.slug, ctx.input.version)
     meshes = {p.name: g.load_mesh(vdir / p.file) for p in rig.rigid}
     if rig.skin is not None:
-        meshes[SKIN_KEY] = g.load_mesh(vdir / rig.skin.mesh)
+        meshes[SKIN_KEY] = load_skin(vdir / rig.skin.mesh, rig.skin)
     return rig, clips, meshes
 
 
@@ -67,7 +67,7 @@ def write_rig(ctx: Context, rig: Rig, clips: Clips, meshes: dict[str, trimesh.Tr
         if skin is None:
             skin = _input_skin(ctx, rig, mesh)
         (ctx.version_dir / "skin").mkdir(exist_ok=True)
-        out.append(OutputFile(g.save_mesh(mesh, ctx.version_dir / rig.skin.mesh), "part", "model/gltf-binary"))
+        out.append(OutputFile(save_skin(mesh, ctx.version_dir / rig.skin.mesh, rig.skin), "part", "model/gltf-binary"))
         np.savez_compressed(ctx.version_dir / rig.skin.weights, joints=skin[0], weights=skin[1],
                             positions=np.asarray(mesh.vertices), joint_names=np.array([b.name for b in rig.bones]))
         out.append(OutputFile(ctx.version_dir / rig.skin.weights, "source", "application/octet-stream"))

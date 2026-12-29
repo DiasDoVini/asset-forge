@@ -44,10 +44,19 @@ class Part(BaseModel):
         return self.source == "bone"
 
 
+class SkinPiece(BaseModel):
+    """One mesh (with its own material) of a skinned model made of several: head, body, cape..."""
+    name: str
+    vertices: int
+    faces: int
+
+
 class Skin(BaseModel):
     mesh: str = Field("skin/mesh.glb", description="the deforming mesh, in bind (rest) pose")
     weights: str = Field("skin/weights.npz", description="per-vertex joints/weights + the vertex positions they belong to")
     template: str = "custom"
+    pieces: list[SkinPiece] = Field(default_factory=list, description=(
+        "meshes the skin is made of, in file order (empty: a single mesh). The weights cover all their vertices, one after the other"))
 
 
 class Rig(BaseModel):
@@ -295,6 +304,70 @@ def split_by_faces(mesh: trimesh.Trimesh, mask: np.ndarray) -> tuple[trimesh.Tri
 SKIN_KEY = "skin"  # meshes[SKIN_KEY] is the skinned mesh of a skeleton rig
 
 
+def join_pieces(pieces: dict[str, trimesh.Trimesh]) -> trimesh.Trimesh:
+    """One mesh with the geometry of all the pieces (for skinning, posing and checks), colored per vertex; the pieces
+    themselves, with their materials, travel in its metadata and are what gets written."""
+    from .texture import vertex_colors_of
+
+    offset, verts, faces, colors = 0, [], [], []
+    for m in pieces.values():
+        verts.append(np.asarray(m.vertices))
+        faces.append(np.asarray(m.faces) + offset)
+        colors.append(vertex_colors_of(m))
+        offset += len(m.vertices)
+    out = trimesh.Trimesh(np.vstack(verts), np.vstack(faces), vertex_colors=np.vstack(colors), process=False)
+    out.metadata["pieces"] = Pieces(pieces)
+    return out
+
+
+class Pieces(dict):
+    """The pieces of a joined mesh. Copying the mesh does not copy them (they carry big textures)."""
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+def skin_pieces(mesh: trimesh.Trimesh) -> dict[str, trimesh.Trimesh]:
+    """The pieces of a joined mesh, at its current vertex positions; empty for an ordinary mesh or an edited one."""
+    pieces = mesh.metadata.get("pieces") if isinstance(mesh.metadata.get("pieces"), Pieces) else None
+    if not pieces or sum(len(m.vertices) for m in pieces.values()) != len(mesh.vertices) \
+            or sum(len(m.faces) for m in pieces.values()) != len(mesh.faces):
+        return {}
+    return dict(pieces)
+
+
+def load_skin(path: str | Path, skin: Skin) -> trimesh.Trimesh:
+    """The skinned mesh of a rig from its file."""
+    from .io import load_mesh
+
+    if not skin.pieces:
+        return load_mesh(path)
+    scene = trimesh.load(path, force="scene", process=False)
+    found = {}
+    for piece in skin.pieces:
+        if piece.name not in scene.geometry or len(scene.geometry[piece.name].vertices) != piece.vertices:
+            return load_mesh(path)                 # the file was edited elsewhere: weights are matched by position
+        found[piece.name] = scene.geometry[piece.name]
+    return join_pieces(found)
+
+
+def save_skin(mesh: trimesh.Trimesh, path: str | Path, skin: Skin) -> Path:
+    """Write the skinned mesh and record its pieces in ``skin``."""
+    from .io import save_mesh
+
+    pieces = skin_pieces(mesh)
+    skin.pieces = [SkinPiece(name=n, vertices=len(m.vertices), faces=len(m.faces)) for n, m in pieces.items()]
+    if not pieces:
+        return save_mesh(mesh, path)
+    scene = trimesh.Scene()
+    for name, m in pieces.items():
+        scene.add_geometry(m, node_name=name, geom_name=name)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_with_default_material(scene.export(file_type="glb", include_normals=False)))
+    return path
+
+
 def build_scene(rig: Rig, meshes: dict[str, trimesh.Trimesh]) -> trimesh.Scene:
     scene = trimesh.Scene()
     for p in rig.ordered():
@@ -363,15 +436,20 @@ def export_glb(rig: Rig, meshes: dict[str, trimesh.Trimesh], clips: list[Clip], 
         glb = _with_default_material(glb)
     else:
         from .io import shade_smooth_indexed
-        from .skeleton import inject_skin
+        from .skeleton import inject_skins
 
         scene = build_scene(rig, meshes)
-        smooth, orig = shade_smooth_indexed(meshes[SKIN_KEY])
-        scene.add_geometry(smooth, node_name="skin_mesh", geom_name="skin_mesh")
-        glb = _with_default_material(scene.export(file_type="glb", include_normals=True))
         joints, weights = skin
+        bindings, start = {}, 0
+        for name, mesh in (skin_pieces(meshes[SKIN_KEY]) or {"skin_mesh": meshes[SKIN_KEY]}).items():
+            smooth, orig = shade_smooth_indexed(mesh)
+            node = name if name == "skin_mesh" else f"mesh_{name}"
+            scene.add_geometry(smooth, node_name=node, geom_name=node)
+            bindings[node] = (joints[start + orig], weights[start + orig])
+            start += len(mesh.vertices)
+        glb = _with_default_material(scene.export(file_type="glb", include_normals=True))
         bones = [(b.name, b.parent, np.asarray(b.pivot, dtype=np.float64)) for b in rig.bones]
-        glb = inject_skin(glb, "skin_mesh", bones, joints[orig], weights[orig])
+        glb = inject_skins(glb, bindings, bones)
     if clips:
         glb = _add_animations(glb, [(c.name, clip_channels(rig, c, fps)) for c in clips])
     path = Path(path)

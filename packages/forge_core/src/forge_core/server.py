@@ -557,6 +557,12 @@ def create_app(settings: Settings | None = None, isolate_jobs: bool = True, pers
     refine_mgr = RefineManager(projects, jobs)
     app.state.refine = refine_mgr
     app.include_router(build_router(projects, refine_mgr))
+    try:                                             # characters by parts (comes with the 3D modality)
+        from forge_3d.character_parts.server import build_router as characters_router
+
+        app.include_router(characters_router(projects))
+    except ImportError:
+        pass
     from .souls_server import build_router as souls_router
 
     app.include_router(souls_router(projects, jobs))

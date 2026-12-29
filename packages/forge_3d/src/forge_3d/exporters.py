@@ -166,9 +166,9 @@ class AnimationGlbExporter(Exporter):
         if rig.skin is not None:  # skeleton rig: the skinned mesh + its weights
             import numpy as np
 
-            from .geometry.anim import SKIN_KEY
+            from .geometry.anim import SKIN_KEY, load_skin
 
-            meshes[SKIN_KEY] = g.load_mesh(vdir / rig.skin.mesh)
+            meshes[SKIN_KEY] = load_skin(vdir / rig.skin.mesh, rig.skin)
             data = np.load(vdir / rig.skin.weights)
             order = {b.name: i for i, b in enumerate(rig.bones)}
             remap = np.array([order[str(n)] for n in data["joint_names"]], dtype=np.uint16)

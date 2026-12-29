@@ -7,7 +7,7 @@ import { api, type PipelineInfo, type Project } from '../api'
 import { Disclosure, SchemaForm, type Values } from '../SchemaForm'
 import { fieldLabel } from '../fields'
 import { modVars } from '../modality'
-import { essentialFields, siblings } from '../tools'
+import { essentialFields, isGuided, siblings, toolUrl } from '../tools'
 import { AssetThumb } from './AssetThumb'
 import { readableSchema, toolSummary } from '../toolText'
 import { GpuHint } from './CreateHub'
@@ -131,6 +131,16 @@ export function GeneratePanel({ project }: { project: Project }) {
         {pid && modalities.data && !pipelines.some((p) => p.id === pid) && (
           <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             {tr('The pipeline')}{' '}<code className="font-mono">{pid}</code>{' '}{tr('is not available on this server. If it was just added, restart the Asset Forge server (')}<code className="font-mono">{tr('forge serve')}</code>).
+          </div>
+        )}
+        {pipeline && isGuided(pipeline.id) && (
+          <div className="mx-auto mb-4 flex max-w-2xl flex-wrap items-center gap-3 rounded-lg border bg-mod/8 p-3 text-sm" style={modVars(pipeline.modality)}>
+            <p className="min-w-0 flex-1">{values.input_asset
+              ? tr('Build it on the guided screen: you see each part and approve it or ask for another one.')
+              : tr('Choose the concept picture below to open the guided screen, where you see and approve each part.')}</p>
+            {!!values.input_asset && (
+              <Button size="sm" nativeButton={false} render={<Link to={toolUrl(project.slug, pipeline.id, String(values.input_asset))} />}>{tr('Open the guided screen')}</Button>
+            )}
           </div>
         )}
         {pipeline && (

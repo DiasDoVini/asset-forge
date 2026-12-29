@@ -186,3 +186,26 @@ def test_prepare_subject_can_keep_transparency():
     assert out.mode == "RGBA"
     a = np.asarray(out.getchannel("A"))
     assert a[0, 0] == 0 and a[512, 512] == 255
+
+
+def test_trellis_retries_lighter_when_memory_runs_out(project, tmp_path, monkeypatch):
+    import forge_3d.gen_pipelines as gp
+    from forge_core.comfy import ComfyError
+
+    class Tight(_FakeComfy):
+        def run_workflow(self, graph, output_nodes, on_progress=None):
+            out = super().run_workflow(graph, output_nodes, on_progress)
+            if len(self.graphs) < 3:
+                raise ComfyError("Allocation on device: out of memory")
+            return out
+
+    fake = Tight([])
+    freed = []
+    monkeypatch.setattr(gp, "comfy_for", lambda ctx, url=None: fake)
+    monkeypatch.setattr(gp, "trellis_for", lambda *a, **k: fake)
+    monkeypatch.setattr(gp, "free_memory", freed.append)
+    _blob(60, 120).save(tmp_path / "head.png")
+    run_pipeline(project, "3d.image_to_3d", {"input_asset": str(tmp_path / "head.png"), "generator": "trellis2",
+                                             "trellis": {"resolution": 1536, "texture": False}})
+    assert len(fake.graphs) == 3 and len(freed) == 2
+    assert fake.graphs[0] != fake.graphs[1] != fake.graphs[2]

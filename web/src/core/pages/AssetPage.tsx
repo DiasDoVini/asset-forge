@@ -6,7 +6,7 @@ import { ArrowLeft, ChevronDown, Copy, Download, MoreHorizontal, PackageOpen, Se
 import { toast } from 'sonner'
 import { api, previewFile, primaryFile, type AssetFile, type AssetVersion, type Project } from '../api'
 import { modLabel, modVars } from '../modality'
-import { transformsFor } from '../tools'
+import { toolUrl, transformsFor } from '../tools'
 import { Disclosure } from '../SchemaForm'
 import { findViewer, panelsFor } from '../registry'
 import { checker } from '../components/ImageViewer'
@@ -83,7 +83,7 @@ export default function AssetPage() {
                   <DropdownMenuGroup key={g.title}>
                     <DropdownMenuLabel>{g.title}</DropdownMenuLabel>
                     {g.tools.map((p) => (
-                      <DropdownMenuItem key={p.id} style={modVars(p.modality)} title={p.description} onClick={() => nav(`/p/${slug}/generate?pipeline=${p.id}&input=${current.ref}`)}>
+                      <DropdownMenuItem key={p.id} style={modVars(p.modality)} title={p.description} onClick={() => nav(toolUrl(slug, p.id, current.ref))}>
                         <span className="mx-1 size-2 shrink-0 rounded-full bg-mod" />{pipelineTitle(p)}
                       </DropdownMenuItem>
                     ))}

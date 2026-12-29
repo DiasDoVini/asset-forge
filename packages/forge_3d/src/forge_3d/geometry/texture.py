@@ -175,6 +175,22 @@ def texture_image(mesh: trimesh.Trimesh) -> Image.Image | None:
     return _material_image(mesh.visual.material)
 
 
+def vertex_colors_of(mesh: trimesh.Trimesh) -> np.ndarray:
+    """(V, 4) uint8 color of every vertex, sampled from the texture when there is one."""
+    img = texture_image(mesh)
+    uv = getattr(mesh.visual, "uv", None)
+    if img is not None and uv is not None and len(uv) == len(mesh.vertices):
+        px = np.asarray(img.convert("RGBA"))
+        h, w = px.shape[:2]
+        out = px[np.clip(((1 - np.asarray(uv)[:, 1] % 1) * h).astype(int), 0, h - 1),
+                 np.clip((np.asarray(uv)[:, 0] % 1 * w).astype(int), 0, w - 1)].copy()
+        out[:, 3] = 255
+        return out
+    if mesh.visual.kind == "vertex":
+        return np.asarray(mesh.visual.vertex_colors)
+    return np.full((len(mesh.vertices), 4), (180, 180, 184, 255), np.uint8)
+
+
 def has_uv_texture(mesh: trimesh.Trimesh) -> bool:
     return texture_image(mesh) is not None
 
