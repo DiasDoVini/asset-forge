@@ -5,7 +5,7 @@ leave whole pieces behind. A voxel remesh of everything together gives one close
 and the caller carries them over to the detailed meshes.
 
 args: input (npz: vertices, faces, heads (B, 3), tails (B, 3); Y-up), names, parents, output (npz: vertices, weights
-      (V, B)), voxel (fraction of the height)
+      (V, B)), voxels (sizes to try, as fractions of the height)
 """
 import os
 import sys
@@ -63,12 +63,30 @@ def drop_specks(ob, share):
 
 
 def run(args):
+    """A thin gap or a self-touching shell can leave the solver without an answer: a coarser copy closes it."""
+    best = None
+    for voxel in args.get("voxels", (0.005, 0.0065, 0.008, 0.011)):
+        verts, weights = solve(args, voxel)
+        empty = int((weights.sum(1) <= 1e-6).sum())
+        log(f"bone heat on {len(weights)} points (voxel {voxel}), {empty} without weights")
+        if best is None or empty / len(weights) < best[2] / len(best[1]):
+            best = verts, weights, empty
+        if empty < 0.03 * len(weights):
+            break
+    verts, weights, empty = best
+    if empty > 0.5 * len(weights):
+        raise RuntimeError("bone heat found no solution for this body")
+    np.savez(args["output"], vertices=verts, weights=weights)
+    return {"vertices": len(weights), "unweighted": empty}
+
+
+def solve(args, voxel):
     empty_scene()
     data = np.load(args["input"])
     ob = new_mesh("body", data["vertices"], data["faces"])
     height = ob.dimensions.z
     close_holes(ob)
-    v, f = remesh(ob, args.get("voxel", 0.005) * height)
+    v, f = remesh(ob, voxel * height)
     proxy = new_mesh("proxy", v, f)
     drop_specks(proxy, 0.004)
     names, heads, tails = args["names"], to_blender(data["heads"]), to_blender(data["tails"])
@@ -92,13 +110,8 @@ def run(args):
         for g in vert.groups:
             if group.get(g.group) is not None:
                 weights[vert.index, group[g.group]] = g.weight
-    empty = int((weights.sum(1) <= 1e-6).sum())
-    if empty == len(weights):
-        raise RuntimeError("bone heat found no solution for this body")
-    log(f"bone heat on {len(weights)} points, {empty} without weights")
     verts, _ = mesh_arrays(proxy, evaluated=False)
-    np.savez(args["output"], vertices=verts, weights=weights)
-    return {"vertices": len(weights), "unweighted": empty}
+    return verts, weights
 
 
 main(run)

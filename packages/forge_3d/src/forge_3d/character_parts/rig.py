@@ -187,6 +187,59 @@ def _diffuse(mesh: trimesh.Trimesh, values: np.ndarray, steps: int) -> np.ndarra
     return x[ids]
 
 
+def firm_chest(points: np.ndarray, weights: np.ndarray, index: dict[str, int], pos: dict[str, np.ndarray]) -> np.ndarray:
+    """The trunk bends at the waist and the rib cage stays in one piece.
+
+    Heat spreads the bend over the whole trunk, which squeezes a breastplate or an emblem like rubber.
+    """
+    low, top = pos["pelvis"][1], pos["neck_01"][1]
+    share = smoothstep(((points[:, 1] - low) / max(top - low, 1e-6) - 0.2) / 0.25)[:, None]
+    out = weights.copy()
+    below = [index[k] for k in ("pelvis", "spine_01", "spine_02") if k in index]
+    out[:, index["spine_03"]] += (weights[:, below] * share).sum(1)
+    out[:, below] *= 1 - share
+    return out
+
+
+def follow_cover(mesh: trimesh.Trimesh, weights: np.ndarray, pos: dict[str, np.ndarray], H: float) -> tuple[trimesh.Trimesh, np.ndarray]:
+    """(mesh, weights) where the legs under a hanging layer (tabard, apron, coat) do not poke through it.
+
+    What is covered moves more like the cover and is tucked in a little: nobody sees it.
+    """
+    v, n = np.asarray(mesh.vertices), np.asarray(mesh.vertex_normals)
+    hip = max(pos["thigh_l"][1], pos["thigh_r"][1])
+    knee = min(pos["calf_l"][1], pos["calf_r"][1])
+    zone = np.nonzero((v[:, 1] < hip + 0.04 * H) & (v[:, 1] > knee))[0]
+    if len(zone) < 50:
+        return mesh, weights
+    cover, found = np.zeros((len(zone), weights.shape[1])), np.zeros(len(zone), bool)
+    middle = float(np.mean(np.percentile(v[zone, 2], (15, 85))))
+    for way in (1, -1):                                             # seen from the front, then from behind
+        side = np.nonzero((n[zone, 2] * way > 0.25) & ((v[zone, 2] - middle) * way > 0))[0]    # not the inside of the cover
+        if len(side) < 20:
+            continue
+        p, depth = v[zone[side]], v[zone[side], 2] * way
+        gap, k = cKDTree(p[:, :2]).query(p[:, :2], k=min(24, len(side)), distance_upper_bound=0.01 * H)
+        ahead = np.where(np.isfinite(gap), depth[np.minimum(k, len(side) - 1)] - depth[:, None], 0)
+        ahead[(ahead < 0.006 * H) | (ahead > 0.075 * H)] = 0
+        over = ahead.max(1) > 0
+        best = side[k[np.arange(len(side)), ahead.argmax(1)][over]]
+        cover[side[over]], found[side[over]] = weights[zone[best]], True
+    if not found.any():
+        return mesh, weights
+    fade = smoothstep((v[zone, 1] - knee) / (0.35 * max(hip - knee, 1e-6)))
+    share, target = np.zeros((len(v), 1)), weights.copy()
+    share[zone[found], 0] = fade[found]
+    target[zone[found]] = cover[found]
+    mixed = weights * (1 - share) + target * share
+    smooth = _diffuse(mesh, np.hstack([mixed, share, n * share]), 6)
+    count = weights.shape[1]
+    near = np.clip(smooth[:, [count]] * 3, 0, 1)
+    tucked = mesh.copy()
+    tucked.vertices = v - 0.014 * H * smooth[:, count + 1:]
+    return tucked, weights * (1 - near) + smooth[:, :count] * near
+
+
 def _hanging_hair(head: trimesh.Trimesh, pos: dict[str, np.ndarray], H: float, strands: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """(mask, u, t) of hair that falls below the jaw, None when there is not enough of it."""
     v = np.asarray(head.vertices)
@@ -209,6 +262,7 @@ def build(body: trimesh.Trimesh, head: trimesh.Trimesh, skel: sk.Skeleton, items
     index = {j.name: i for i, j in enumerate(skel.joints)}
     parts = [Part(name=j.name, pivot=tuple(map(float, j.position)), parent=j.parent, source="bone", deform=j.deform) for j in skel.joints]
     wb, wh = body_weights([body, head], skel, on_log)
+    body, wb = follow_cover(body, firm_chest(np.asarray(body.vertices), wb, index, pos), pos, H)
 
     # head: neck below, head above, and the body's own weights where the two meet
     hv = np.asarray(head.vertices)
@@ -266,7 +320,11 @@ def build(body: trimesh.Trimesh, head: trimesh.Trimesh, skel: sk.Skeleton, items
         u, t = np.clip(((uv[:, 0] % 0.5) - 0.01) / 0.48, 0, 1), np.clip(1 - (uv[:, 1] - 0.01) / 0.98, 0, 1)
         ch = Chains("cape", "spine_03", _sheet_joints(np.asarray(cape.vertices), u, t, CAPE_COLS, CAPE_ROWS))
         add_chain(ch)
-        dense["cape"] = (cape, sheet(ch, _sheet_weights(u, t, CAPE_COLS, CAPE_ROWS)))
+        # its top lies on the shoulders and moves with them; the rest hangs from the bones
+        _, under = cKDTree(np.asarray(body.vertices)).query(np.asarray(cape.vertices))
+        rests = 1 - smoothstep(t / 0.4)
+        w = {k: x * (1 - rests) for k, x in sheet(ch, _sheet_weights(u, t, CAPE_COLS, CAPE_ROWS)).items()}
+        dense["cape"] = (cape, w | humanoid(_diffuse(cape, wb[under], 12) * rests[:, None]))
     used = {"body", "head", "cape"}
     for it in items:
         key = bone_id(it.name)

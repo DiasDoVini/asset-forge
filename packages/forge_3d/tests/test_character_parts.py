@@ -416,3 +416,36 @@ def test_crumbs_on_the_collar_go_but_its_trim_stays(monkeypatch):
     monkeypatch.setattr(fit, "face_colors", lambda m: colors)
     crumbs = fit.rim_crumbs(tube, np.zeros(2), 0.03, 1.75)
     assert crumbs[speck].all() and not crumbs[~speck].any()
+
+
+def test_rib_cage_stays_in_one_piece():
+    index = {n: i for i, n in enumerate(("pelvis", "spine_01", "spine_02", "spine_03", "upperarm_l"))}
+    pos = {"pelvis": np.array([0, 1.0, 0]), "neck_01": np.array([0, 1.5, 0])}
+    points = np.array([[0, 1.0, 0], [0, 1.4, 0]])
+    w = np.array([[0.7, 0.3, 0, 0, 0], [0, 0.2, 0.3, 0.3, 0.2]])
+    out = rig.firm_chest(points, w, index, pos)
+    assert np.allclose(out[0], w[0]) and np.allclose(out[1], [0, 0, 0, 0.8, 0.2])
+
+
+def test_leg_under_an_apron_moves_with_it_and_is_tucked_in():
+    leg = trimesh.creation.cylinder(radius=0.07, height=0.8, sections=48)
+    for _ in range(3):
+        leg = leg.subdivide()
+    leg.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0]))
+    leg.apply_translation([0, 0.6, 0])
+    gx, gy = np.meshgrid(np.linspace(-0.15, 0.15, 31), np.linspace(0.6, 0.9, 31))
+    grid = np.arange(31 * 31).reshape(31, 31)
+    a, b, c, d = (g.ravel() for g in (grid[:-1, :-1], grid[:-1, 1:], grid[1:, 1:], grid[1:, :-1]))
+    apron = trimesh.Trimesh(np.column_stack([gx.ravel(), gy.ravel(), np.full(gx.size, 0.12)]),
+                            np.vstack([np.column_stack([a, b, c]), np.column_stack([a, c, d])]), process=False)
+    both = trimesh.util.concatenate([leg, apron])
+    w = np.zeros((len(both.vertices), 2))
+    w[:len(leg.vertices), 0], w[len(leg.vertices):, 1] = 1, 1
+    pos = {"thigh_l": np.array([0, 0.95, 0]), "thigh_r": np.array([0, 0.95, 0]), "calf_l": np.array([0, 0.45, 0]), "calf_r": np.array([0, 0.45, 0])}
+    mesh, out = rig.follow_cover(both, w, pos, 1.8)
+    v = np.asarray(both.vertices)[:len(leg.vertices)]
+    front = (v[:, 2] > 0.06) & (np.abs(v[:, 1] - 0.8) < 0.05)
+    back = (v[:, 2] < -0.05)
+    assert out[:len(v)][front, 1].min() > 0.8 and (np.asarray(mesh.vertices)[:len(v)][front, 2] < v[front, 2] - 0.01).all()
+    assert np.allclose(out[:len(v)][back], w[:len(v)][back])
+    assert np.allclose(out[len(v):], w[len(v):])
