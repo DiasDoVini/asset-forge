@@ -18,7 +18,7 @@ const EXPORTERS: Record<string, { title: string; description?: string }> = {
   'audio.file': { title: tr('Audio file'), description: tr('WAV / OGG / MP3 / FLAC with rate, channels and variations; optional loop metadata.') },
   'map.godot': { title: tr('Godot 4 scene'), description: tr('A .tscn with the terrain mesh, water, assets (glTF), placeholders and lights, plus a Terrain3D heightmap and splat maps. Copy the folder into the project.') },
   'map.unity': { title: tr('Unity terrain'), description: tr('RAW 16-bit heightmap, splat maps and terrain layers, with an editor script (Tools > Asset Forge) that builds the Terrain and places assets, placeholders and lights.') },
-  'map.unreal': { title: tr('Unreal Engine 5 landscape'), description: tr('16-bit Landscape heightmap at a recommended size with exact import settings, weightmaps per layer and an editor Python script that imports the assets and spawns actors and lights.') },
+  'map.unreal': { title: tr('Unreal Engine 5 level'), description: tr('A package with one Python script that builds the finished level in the editor: painted Landscape, water, models, spawn points and triggers, light and navigation. On Unreal 5.9 or newer; older versions get the terrain as a mesh.') },
   'map.tiled': { title: tr('Tiled map (2D)'), description: tr('Top-down picture as an image layer plus object layers (objects, scatter, regions, paths) in .tmj.') },
   'map.topdown': { title: tr('Top-down picture'), description: tr('High-resolution top-down render, optionally with object names.') },
   'vfx.shader_code': { title: tr('Engine shader'), description: tr('Generates the shader code for Godot, Unity, XNA/tModLoader, GLSL/WebGL, Shadertoy or plain HLSL.') },

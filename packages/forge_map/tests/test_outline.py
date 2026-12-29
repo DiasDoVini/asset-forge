@@ -338,6 +338,28 @@ def test_unity_package_ends_at_the_outline(tmp_path):
     assert "_earth_cut" not in [la["id"] for la in info["layers"]]
 
 
+@pytest.mark.parametrize("kind", ["plate", "floating"])
+def test_walls_reach_the_coarser_underside(kind):
+    """An engine terrain finer than 257 samples has an underside of its own grid: its edge and the walls' are the same line."""
+    from forge_map.body import body_on
+    from forge_map.outline import border
+
+    d = _shaped_doc()
+    d.body = Body(kind=kind)
+    wall, under = body_on(build(d), 505, 505).parts
+    low: dict[tuple, float] = {}
+    ends = wall.vertices[np.unique(border(wall.faces))]                      # the rows in between are pushed in
+    ends = ends[np.hypot(ends[:, 0] - 150, ends[:, 2] - 150) > 149.99]
+    for x, y, z in ends:
+        low[(round(float(x), 3), round(float(z), 3))] = min(float(y), low.get((round(float(x), 3), round(float(z), 3)), 1e9))
+    at, h = np.array(list(low)), np.array(list(low.values()))
+    turn = lambda p: np.arctan2(p[:, 1] - 150, p[:, 0] - 150)  # noqa: E731
+    v = under.vertices[np.hypot(under.vertices[:, 0] - 150, under.vertices[:, 2] - 150) > 149.9]
+    order = np.argsort(turn(at))
+    found = np.interp(turn(v[:, [0, 2]]), turn(at)[order], h[order])
+    assert len(v) > 300 and np.abs(found - v[:, 1]).max() < 0.15
+
+
 @pytest.mark.parametrize("engine", ["godot", "unreal", "tiled"])
 def test_other_packages_end_at_the_outline(tmp_path, engine):
     import json
@@ -355,7 +377,8 @@ def test_other_packages_end_at_the_outline(tmp_path, engine):
     assert np.hypot(ground[:, 0] - 150, ground[:, 2] - 150).max() < 150.2
     assert any("_body" in n for n in trimesh.load(by["volumes.glb"], force="scene").geometry)
     if engine == "unreal":
-        assert "SPAWN_TERRAIN_MESH = True" in by["import_map.py"].read_text(encoding="utf-8")
+        data = json.loads(next(f for n, f in by.items() if n.endswith(".mapdata.json")).read_text(encoding="utf-8"))
+        assert data["landscape"]["hole_rects"] and {"edge", "body"} <= {v["kind"] for v in data["volumes"]}
     info = json.loads(by["map_info.json"].read_text(encoding="utf-8"))
     assert info["shape"]["shape"] == "circle" and info["water_height_m"] is None
 

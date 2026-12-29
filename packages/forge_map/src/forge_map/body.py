@@ -148,8 +148,24 @@ def _plan(doc: MapDoc, rows: int, cols: int) -> np.ndarray:
     return np.stack([xx * (doc.size[0] / (cols - 1)), yy * (doc.size[1] / (rows - 1))], 1)
 
 
-def body_volume(doc: MapDoc, hm_m: np.ndarray, d: np.ndarray, floors: float | None = None) -> Volume | None:
-    """Walls and bottom of the map, on the same grid as the ground so nothing gapes. None for a map without a body."""
+def _along(at: np.ndarray, xz: np.ndarray, h: np.ndarray, edges: np.ndarray) -> np.ndarray:
+    """Heights at the points `at`, read from the closest place of a border (`edges` between the points `xz`, heights `h`)."""
+    a, s = xz[edges[:, 0]], xz[edges[:, 1]] - xz[edges[:, 0]]
+    h0, h1 = h[edges[:, 0]], h[edges[:, 1]]
+    out = np.empty(len(at))
+    for i in range(0, len(at), 1024):
+        q = at[i:i + 1024, None] - a[None]
+        t = np.clip((q * s).sum(-1) / np.maximum((s * s).sum(1), 1e-12), 0, 1)
+        k = ((q - t[..., None] * s) ** 2).sum(-1).argmin(1)
+        t = t[np.arange(len(k)), k]
+        out[i:i + 1024] = h0[k] * (1 - t) + h1[k] * t
+    return out
+
+
+def body_volume(doc: MapDoc, hm_m: np.ndarray, d: np.ndarray, floors: float | None = None,
+                rough: tuple[np.ndarray, np.ndarray] | None = None) -> Volume | None:
+    """Walls and bottom of the map, on the same grid as the ground so nothing gapes. None for a map without a body.
+    `rough`: heights and distances of a coarser grid for the underside; the walls go down to its edge."""
     b = body_of(doc)
     if b.kind == "none" or not (d >= 0).any():
         return None
@@ -159,6 +175,14 @@ def body_volume(doc: MapDoc, hm_m: np.ndarray, d: np.ndarray, floors: float | No
     top = k.extend(hm_m.ravel().astype(np.float64))
     under = bottom_heights(doc, hm_m, d, floors)
     low = np.minimum(k.extend(under.ravel().astype(np.float64)), top - 0.02)
+    under_faces, under_xz, under_h = k.faces, xz, low
+    if rough is not None and b.kind != "block":
+        k2 = surface_cut(*rough)
+        under_faces, under_xz = k2.faces, k2.extend(_plan(doc, *rough[1].shape))
+        under_h = np.minimum(k2.extend(bottom_heights(doc, *rough, floors).ravel().astype(np.float64)),
+                             k2.extend(rough[0].ravel().astype(np.float64)) - 0.02)
+        rim_ = np.unique(border(k.faces))
+        low[rim_] = np.minimum(_along(xz[rim_], under_xz, under_h, border(k2.faces)), top[rim_] - 0.02)
     tall = float((top - low).max())
     bottom = _pick(doc, b.bottom_material or b.material, max(tall, thickness_of(doc)))
     side = (earth_cut.CUT, None) if earth_cut.is_cut(doc.material(b.material)) else _pick(doc, b.material, tall)
@@ -168,7 +192,7 @@ def body_volume(doc: MapDoc, hm_m: np.ndarray, d: np.ndarray, floors: float | No
         v2 = v2 * (doc.size[0] / (cols - 1), doc.size[1] / (rows - 1))
         v = np.stack([v2[:, 0], np.full(len(v2), float(under.flat[0])), v2[:, 1]], 1)
     else:
-        f, p, h = compact(k.faces, xz, low)
+        f, p, h = compact(under_faces, under_xz, under_h)
         v = np.stack([p[:, 0], h, p[:, 1]], 1)
     f = f[:, ::-1]
     parts.append(Part(bottom[0], "rock", v.astype(np.float32), _normals(v, f).astype(np.float32),
@@ -281,12 +305,12 @@ def water_bodies(doc: MapDoc, found: list[WaterBody], hm_m: np.ndarray, d: np.nd
 GROUND = "_ground"            # material of the edge strip: a picture of the whole ground (mesh.albedo)
 
 
-def engine_meshes(b, rows: int, cols: int) -> list[Volume]:
+def engine_meshes(b, rows: int, cols: int, grow: int = 0) -> list[Volume]:
     """What joins a square engine terrain of rows×cols samples, with `cells_outside` left open, to the outline: the strip
     of ground at the edge, and the walls and bottom of the body. Empty for a map that fills its rectangle without a body."""
     doc, hm = b.doc, resample(b.height_m, rows, cols)
     out = []
-    if (r := rim(doc, hm)) is not None:
+    if (r := rim(doc, hm, grow)) is not None:
         v, f, uv = r
         gy, gx = np.gradient(hm, doc.size[1] / (rows - 1), doc.size[0] / (cols - 1))
         n = np.stack([-sampled(gx, doc.size, v[:, 0], v[:, 2]), np.ones(len(v)), -sampled(gy, doc.size, v[:, 0], v[:, 2])], 1)
@@ -300,13 +324,11 @@ def body_on(b, rows: int, cols: int) -> Volume | None:
     """Walls and bottom that join the ground drawn with rows×cols samples. The underside does not need the detail of the
     walls, which meet it at the edge all the same."""
     doc = b.doc
-    whole = body_volume(doc, resample(b.height_m, rows, cols), distance(doc, rows, cols), b.lowest_floor)
-    k = max(1, math.ceil((max(rows, cols) - 1) / 256))
-    if whole is None or k == 1 or body_of(doc).kind == "block":
-        return whole
-    g = (rows - 1) // k + 1, (cols - 1) // k + 1
-    rough = body_volume(doc, resample(b.height_m, *g), distance(doc, *g), b.lowest_floor)
-    return whole if rough is None else replace(whole, parts=[*whole.parts[:-1], rough.parts[-1]])
+    k, rough = max(1, math.ceil((max(rows, cols) - 1) / 256)), None
+    if k > 1:
+        g = (rows - 1) // k + 1, (cols - 1) // k + 1
+        rough = resample(b.height_m, *g), distance(doc, *g)
+    return body_volume(doc, resample(b.height_m, rows, cols), distance(doc, rows, cols), b.lowest_floor, rough)
 
 
 def cells_outside(doc: MapDoc, rows: int, cols: int) -> np.ndarray | None:
@@ -318,13 +340,21 @@ def cells_outside(doc: MapDoc, rows: int, cols: int) -> np.ndarray | None:
     return out if out.any() else None
 
 
-def rim(doc: MapDoc, hm_m: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+def rim(doc: MapDoc, hm_m: np.ndarray, grow: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """(vertices, faces, shares of the map as uv) of the ground in the cells the outline crosses. With `cells_outside` left
-    out of a square terrain that has the samples of `hm_m`, it closes the steps between the terrain and the outline."""
+    out of a square terrain that has the samples of `hm_m`, it closes the steps between the terrain and the outline.
+    `grow`: cells it goes on under the terrain, 1 cm lower, for an engine that does not cut exactly at the cells."""
     rows, cols = hm_m.shape
     out = cells_outside(doc, rows - 1, cols - 1)
     if out is None:
         return None
+    if grow:
+        c = np.pad(out, 1)
+        touched = c[:-1, :-1] | c[:-1, 1:] | c[1:, :-1] | c[1:, 1:]             # the samples of the open cells
+        hm_m = np.where(touched, hm_m, hm_m - 0.01)
+        for _ in range(grow):
+            c = np.pad(out, 1)
+            out = c[1:-1, 1:-1] | c[:-2, 1:-1] | c[2:, 1:-1] | c[1:-1, :-2] | c[1:-1, 2:] | c[:-2, :-2] | c[:-2, 2:] | c[2:, :-2] | c[2:, 2:]
     k = surface_cut(hm_m, distance(doc, rows, cols), out)
     if not len(k.faces):
         return None

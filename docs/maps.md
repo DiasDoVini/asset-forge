@@ -72,7 +72,7 @@ A map is a square unless it has an `outline` (its shape seen from above) or a `b
   fixed plan (MOBA, arenas, VR...), stand in the largest square inside it and say which size they need when it is too small.
 - **What ends at the outline:** ground, paint, scatter, water, navigation, validators, renders, the 3D view, walking (one
   falls and comes back) and the engine packages. Godot gets the cut mesh. Unity gets a Terrain with holes plus a mesh of
-  the strip at the edge, Unreal the ground as a mesh, Tiled an object layer with the outline.
+  the strip at the edge, Unreal a Landscape with holes and the strip at the edge, Tiled an object layer with the outline.
 
 ```bash
 forge map new battle_royale --project my-project --size 600 --shape circle --body block --thickness 600
@@ -292,14 +292,30 @@ Every export is a folder with a README describing the import steps.
 - Coordinates: Z = height − y. Yaw offset is 180° for glTFast.
 
 **Unreal Engine 5 (`map.unreal`)**
-- The package holds:
-  - a 16-bit PNG heightmap at an Unreal-recommended size, with 8-bit weightmaps per material (`weightmaps/`)
-  - `<name>.mapdata.json` with the placements
-  - `import_map.py`, an editor Python script that spawns actors and placeholders
-  - `map_info.json`, whose `landscape` block gives the exact landscape scale and location
-- Units are centimeters. Z scale = range in cm / 512.
-- Navigation: the script spawns a NavMeshBoundsVolume over the map and its height range and marks blocking objects as
-  affecting navigation.
+- One step: in the editor, **Tools → Execute Python Script** → `import_map.py`. It builds and saves the level
+  `/Game/AssetForgeMaps/<name>/<name>`. Without opening the editor: `forge map unreal <folder> --project <.uproject>`
+  finds the engine (`FORGE_UNREAL_EDITOR`, or the Epic launcher's list), or run
+  `UnrealEditor-Cmd <.uproject> -ExecutePythonScript=<import_map.py> -unattended -RenderOffScreen`. Do not use
+  `-run=pythonscript`: a commandlet runs no frames, so there is no navmesh.
+- The level has:
+  - the Landscape, with one painted layer per material, and holes at the mouths of tunnels
+  - rivers, lakes, falls and sea that flow, with the map's own water materials (lava glows); islands, bridges and
+    tunnels with collision
+  - objects as actors, scatter as instances (one actor per model), models or placeholders in their colors
+  - PlayerStarts, trigger boxes and TargetPoints; every actor has tags with the map's data (`kind=`, `team=`, `id=`,
+    `target_cm=`)
+  - sun, sky and exposure; a NavMeshBoundsVolume, blocked water and the navmesh, already built
+- A map with an outline keeps the painted Landscape: what is outside is hidden (no collision there either), and a strip of
+  ground follows the exact outline, with the walls and the bottom of the body, all solid. A player who falls off is lost
+  30 m under the lowest ground (`KillZ`).
+- Importing again replaces what the script made (tag `AssetForge`) and keeps your own actors.
+- Unreal 5.9 or newer. Older versions cannot make a Landscape from a script: they get the terrain as a mesh (`terrain.glb`,
+  coarser: up to about 1 m off on steep river banks), and the README has the values to import `heightmap.png` and `weightmaps/` by hand.
+- `target`: `vr` (automatic for the VR templates) has a coarser terrain, 1024 px textures, one texture sample per layer,
+  a painted sky (the mobile renderer leaves the Sky Atmosphere black), 8 lamp lights at most, shorter draw distances and
+  PlayerStarts on the floor. The README lists the project settings for a headset.
+- Units are centimeters: X = x, Y = y, Z = height; yaw = rotation. Z scale = range in cm / 512.
+- `<name>.mapdata.json` has everything the script reads; options are at the top of `import_map.py`.
 
 The Godot, Unity and Unreal packages also ship `nav.png`; `include_nav = false` leaves the navigation out.
 
@@ -322,8 +338,14 @@ The asset page also has a **3D view**; see [3D scene, walk and fly](#3d-scene-wa
 the Unreal script asks the engine to reduce each imported mesh; Godot makes its own levels on import.
 
 The Godot scene was checked for structure. The Unity script was compiled with Unity's C# compiler against the Unity
-6 editor assemblies. The Unreal script passes Python compilation. Engine round trips are not part of the automated
-tests.
+6 editor assemblies. The Unreal import was run in Unreal 5.9, where a script compares the level with the map (positions,
+sizes, collision, ground heights, open tunnels, materials, spawns, navmesh):
+
+```
+FORGE_UNREAL_TEST=1 pytest packages/forge_map/tests/test_unreal_engine.py
+```
+
+It takes a few minutes and is skipped by default.
 
 ## Validators
 

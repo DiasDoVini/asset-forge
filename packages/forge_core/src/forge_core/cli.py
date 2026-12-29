@@ -910,6 +910,23 @@ def map_export(ref: str, engine: list[str] = typer.Option(["all"], "--engine", "
     _out(result, as_json, str(Path(out).resolve()))
 
 
+@map_app.command("unreal")
+def map_unreal(folder: Path = typer.Argument(..., help="exported package (folder with import_map.py)"),
+               uproject: Path = typer.Option(..., "--project", "-p", help="the .uproject, closed in the editor"),
+               engine: Optional[str] = typer.Option(None, help="engine folder (empty = the newest installed)"),
+               as_json: bool = JsonOpt) -> None:
+    """Builds an exported map as a level of an Unreal project, without opening the editor."""
+    from forge_map.engines.unreal_run import import_package
+
+    try:
+        r = import_package(folder, uproject, engine=engine, log=lambda s: None if as_json else typer.echo(s))
+    except (OSError, RuntimeError) as e:
+        _fail(str(e), as_json)
+    _out(r, as_json, "\n".join([r["level"], *(f"{n} {k}" for k, n in r["made"].items()), *(f"! {w}" for w in r["warnings"] + r["errors"])]))
+    if not r["ok"]:
+        raise typer.Exit(1)
+
+
 @map_app.command("render")
 def map_render(file: Path = typer.Argument(..., help="map document (map.json)"),
                out: Path = typer.Option(Path("map.png"), "--out", "-o"), size: int = 2048,

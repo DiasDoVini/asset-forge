@@ -167,12 +167,13 @@ def water_height(b: Built) -> float | None:
     return None if outline.shaped(b.doc) else sea_level(b)
 
 
-def volumes_for(b: Built, n: int) -> list[Volume]:
+def volumes_for(b: Built, n: int, grow: int = 0) -> list[Volume]:
     """`Built.volume_meshes` for an engine whose terrain has n×n samples and the holes of `holes_at(b, n - 1)`: the walls
-    of the map meet that terrain, and a strip of ground (material `body.GROUND`) closes the steps along the outline."""
+    of the map meet that terrain, and a strip of ground (material `body.GROUND`) closes the steps along the outline.
+    `grow`: see `body.rim`."""
     if not outline.shaped(b.doc):
         return b.volume_meshes()
-    return [*(v for v in b.volume_meshes() if v.id != body.BODY_ID), *body.engine_meshes(b, n, n)]
+    return [*(v for v in b.volume_meshes() if v.id != body.BODY_ID), *body.engine_meshes(b, n, n, grow)]
 
 
 # ---------------------------------------------------------------- placements
@@ -265,12 +266,13 @@ def write_common(pkg: Package, topdown: Image.Image | None = None, suffix: str =
     pkg.water_height = water_height(pkg.built)
 
 
-def holes_at(b: Built, n: int) -> np.ndarray | None:
+def holes_at(b: Built, n: int, edge: bool = True) -> np.ndarray | None:
     """The terrain cells left out at the tunnel mouths and outside the outline of the map, on a grid of n×n cells (row 0 =
-    map top): a cell is out when it touches one of them. None when there are none."""
-    h, edge = b.grid.holes, body.cells_outside(b.doc, n, n)
+    map top): a cell is out when it touches one of them. None when there are none.
+    `edge` = False leaves the outline out."""
+    h, beyond = b.grid.holes, body.cells_outside(b.doc, n, n) if edge else None
     if h is None or not h.any():
-        return edge
+        return beyond
     # exact shares: an edge that falls on a cell border does not reach into the next cell
     r0, c0 = (np.floor(np.arange(n) * k / n + 1e-6).astype(int) for k in h.shape)
     r1, c1 = (np.clip(np.ceil((np.arange(n) + 1) * k / n - 1e-6).astype(int) - 1, 0, k - 1) for k in h.shape)
@@ -278,7 +280,7 @@ def holes_at(b: Built, n: int) -> np.ndarray | None:
     for r in (r0, r1):
         for c in (c0, c1):
             out |= h[r][:, c]
-    return out if edge is None else out | edge
+    return out if beyond is None else out | beyond
 
 
 def write_nav(pkg: Package, size: tuple[int, int] | None = None) -> dict[str, Any]:
