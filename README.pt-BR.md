@@ -1,15 +1,65 @@
+<div align="center">
+
+<img src="branding/icon.png" width="112" height="112" alt="">
+
 # Asset Forge
 
-*[English](README.md)*
+**Gerador local de assets para jogos: 2D, 3D, áudio, VFX, vídeo e mapas.**
 
-Gerador **local** de assets para jogos, usando [ComfyUI](https://github.com/comfyanonymous/ComfyUI) como motor
-para os modelos de IA. Cobre **2D** (incluindo pixel art e animação de sprites), **3D**, **áudio**, **VFX** e
-**vídeo**, com três interfaces sobre o mesmo núcleo: **CLI**, **MCP** (para agentes de IA, como o Claude Code) e
-**UI web**.
+[English](README.md) · **Português (Brasil)**
 
-Principais recursos: projetos com estilo global herdado por toda geração, assets versionados com linhagem, fila de
-jobs com histórico, geração avançada (o Claude avalia as prévias e pede ajustes), Creator Souls (estilo e referências
-reaproveitáveis) e exportação para engines (Godot, Unity, XNA/tModLoader).
+[![CI](https://github.com/DiasDoVini/asset-forge/actions/workflows/ci.yml/badge.svg)](https://github.com/DiasDoVini/asset-forge/actions/workflows/ci.yml)
+
+<img src="docs/images/pt-BR/gallery.webp" alt="Galeria de um projeto com espadas, escudo, cavaleiros, portal e lampião">
+
+</div>
+
+Usa o [ComfyUI](https://github.com/comfyanonymous/ComfyUI) como motor para os modelos de IA, com três interfaces sobre o
+mesmo núcleo: uma **UI web**, uma **CLI** e um servidor **MCP** para agentes de IA, como o Claude Code.
+
+> **Situação: alfa funcional.** Desenvolvido e testado no Windows 11 com uma GPU NVIDIA de 16 GB. Em outros ambientes,
+> espere arestas.
+
+## Destaques
+
+| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Área | O que faz |
+|---|---|---|
+| <img src="docs/images/icons/layers.svg" width="40" height="40" alt=""> | **Projetos com estilo** | Um estilo global herdado por toda geração, assets versionados com linhagem, pastas e categorias |
+| <img src="docs/images/icons/image.svg" width="40" height="40" alt=""> | **2D** | Texto/imagem → 2D, edição, upscale, remoção de fundo, sprite sheets, tiles, texturas sem emenda, normal maps e atlas |
+| <img src="docs/images/icons/grid-2x2.svg" width="40" height="40" alt=""> | **Sprites e pixel art** | Editor de sprite com camadas, quadros, paletas, tilemaps e efeitos, que abre `.aseprite`, `.pxo`, PSD e KRA; e o Pixel Studio: pixel art determinística (sem IA), com canvas, pivô e paleta travados e validadores de aceite |
+| <img src="docs/images/icons/box.svg" width="40" height="40" alt=""> | **3D** | Texto/imagem → 3D (Hunyuan3D 2.1, TRELLIS.2), edição de malha, UVs, texturas PBR e rig |
+| <img src="docs/images/icons/person-standing.svg" width="40" height="40" alt=""> | **Personagens** | Cabeça, corpo e objetos feitos separados, aprovados etapa por etapa e montados com esqueleto, animações e níveis de detalhe |
+| <img src="docs/images/icons/map.svg" width="40" height="40" alt=""> | **Mapas** | Gerador e editor de mapas (terreno, caminhos, regiões, espalhamento por regras, qualquer contorno) que exporta para Unreal, Unity, Godot e Tiled. Veja [docs/maps.md](docs/maps.md) |
+| <img src="docs/images/icons/volume-2.svg" width="40" height="40" alt=""> | **Áudio** | Efeitos sonoros, música, sons retrô (sfxr), edição e mixagem |
+| <img src="docs/images/icons/flame.svg" width="40" height="40" alt=""> | **VFX** | Shaders GLSL portáveis e sistemas de partículas, exportados para Godot, Unity e XNA/tModLoader |
+| <img src="docs/images/icons/clapperboard.svg" width="40" height="40" alt=""> | **Vídeo** | Texto/imagem → vídeo (Wan 2.2), extensão, regeneração de trechos e edição |
+| <img src="docs/images/icons/library.svg" width="40" height="40" alt=""> | **Biblioteca de assets** | Modelos, materiais e céus grátis do Poly Haven, ambientCG e KayKit, com fonte e licença registradas |
+| <img src="docs/images/icons/send.svg" width="40" height="40" alt=""> | **Ferramentas conectadas** | Um clique para importar num projeto da Unreal Engine 5, editar no Blender e trazer de volta, ou fazer o rig no Mixamo e no AccuRIG. Veja [docs/connected-tools.md](docs/connected-tools.md) |
+| <img src="docs/images/icons/wand-sparkles.svg" width="40" height="40" alt=""> | **Geração guiada** | O Claude avalia as prévias e pede ajustes até o resultado atender ao pedido |
+| <img src="docs/images/icons/sparkles.svg" width="40" height="40" alt=""> | **Creator Souls** | Estilo e referências reaproveitáveis, tirados de uma coleção |
+| <img src="docs/images/icons/bot.svg" width="40" height="40" alt=""> | **Agentes (MCP)** | O Claude Code e outros agentes criam projetos, rodam qualquer pipeline e exportam assets |
+| <img src="docs/images/icons/activity.svg" width="40" height="40" alt=""> | **Fila de jobs** | Histórico, repetição e um assistente que diagnostica jobs que falharam |
+
+## Telas
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/pt-BR/create.webp"><img src="docs/images/pt-BR/create.webp" alt="Página Criar"></a><br><b>Criar</b><br>Comece pelo que você quer fazer</td>
+<td width="50%" valign="top"><a href="docs/images/pt-BR/character.webp"><img src="docs/images/pt-BR/character.webp" alt="Cavaleira 3D com animações"></a><br><b>Personagens</b><br>Com esqueleto, animações e prontos para o jogo</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/pt-BR/sprite.webp"><img src="docs/images/pt-BR/sprite.webp" alt="Animação de um cavaleiro andando"></a><br><b>Animação de sprites</b><br>Quadro a quadro, com correção por IA de um só quadro</td>
+<td width="50%" valign="top"><a href="docs/images/pt-BR/effect.webp"><img src="docs/images/pt-BR/effect.webp" alt="Shader de portal roxo"></a><br><b>Efeitos visuais</b><br>Shaders e partículas com controles ao vivo</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/pt-BR/map-arena.webp"><img src="docs/images/pt-BR/map-arena.webp" alt="Arena redonda de três rotas em 3D"></a><br><b>Mapas</b><br>Gerados a partir de um layout e editáveis em 2D e 3D</td>
+<td width="50%" valign="top"><a href="docs/images/pt-BR/map-shape.webp"><img src="docs/images/pt-BR/map-shape.webp" alt="Mapa no formato do Brasil"></a><br><b>Qualquer formato</b><br>Círculos, anéis, desenhos ou um país de verdade</td>
+</tr>
+</table>
+
+<img src="docs/images/pt-BR/library.webp" alt="Biblioteca com modelos, materiais e céus">
+
+A biblioteca de assets: modelos, materiais e céus grátis que viram assets comuns do projeto.
 
 ## Estrutura do repositório
 

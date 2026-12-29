@@ -1,6 +1,18 @@
+<div align="center">
+
+<img src="branding/icon.png" width="112" height="112" alt="">
+
 # Asset Forge
 
-*[Português (Brasil)](README.pt-BR.md)*
+**A local generator of game assets: 2D, 3D, audio, VFX, video and maps.**
+
+**English** · [Português (Brasil)](README.pt-BR.md)
+
+[![CI](https://github.com/DiasDoVini/asset-forge/actions/workflows/ci.yml/badge.svg)](https://github.com/DiasDoVini/asset-forge/actions/workflows/ci.yml)
+
+<img src="docs/images/en/gallery.webp" alt="Gallery of a project with swords, a shield, knights, a portal and a lantern">
+
+</div>
 
 A **local** game asset generator built on [ComfyUI](https://github.com/comfyanonymous/ComfyUI). It covers **2D** (including
 pixel art and sprite animation), **3D**, **audio**, **VFX** and **video**, with three interfaces over the same core: a
@@ -10,21 +22,44 @@ pixel art and sprite animation), **3D**, **audio**, **VFX** and **video**, with 
 
 ## Highlights
 
-- **Projects with a global style** that every generation inherits, versioned assets with lineage, folders and categories.
-- **2D:** text/image → 2D, editing, upscaling, background removal, sprite sheets, tiles, seamless textures, normal maps, atlases.
-- **Sprite editor** with layers, frames, palettes, tilemaps, selections and effects; opens `.aseprite`, `.pxo`, PSD and KRA.
-- **Pixel Studio:** deterministic pixel art (no AI) with a locked canvas, pivot and palette, plus acceptance validators.
-- **Maps:** a top-down map generator and editor (terrain, paths, regions, rule-based scatter, fill from a prompt) that
-  exports to Godot, Unity, Unreal and Tiled. See [docs/maps.md](docs/maps.md).
-- **3D:** text/image → 3D (Hunyuan3D 2.1, TRELLIS.2), mesh editing, UVs, PBR textures, rigging and animatable characters.
-- **Audio:** sound effects, music, retro sounds (sfxr), editing and mixing.
-- **VFX:** portable GLSL shaders and particle systems, exported to Godot, Unity and XNA/tModLoader.
-- **Video:** text/image → video (Wan 2.2), extending, regenerating sections and editing.
-- **Advanced generation:** Claude reviews the previews and asks for adjustments until the result meets the brief.
-- **Creator Souls:** reusable style and references drawn from a collection.
-- **Connected tools:** one click to import into an Unreal Engine 5 project, edit in Blender and bring back, or rig in Mixamo and AccuRIG.
-  See [docs/connected-tools.md](docs/connected-tools.md).
-- A job queue with history, retries and an assistant that diagnoses failed jobs.
+| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Area | What it does |
+|---|---|---|
+| <img src="docs/images/icons/layers.svg" width="40" height="40" alt=""> | **Projects with a style** | A global style that every generation inherits, versioned assets with lineage, folders and categories |
+| <img src="docs/images/icons/image.svg" width="40" height="40" alt=""> | **2D** | Text/image → 2D, editing, upscaling, background removal, sprite sheets, tiles, seamless textures, normal maps, atlases |
+| <img src="docs/images/icons/grid-2x2.svg" width="40" height="40" alt=""> | **Sprites and pixel art** | A sprite editor with layers, frames, palettes, tilemaps and effects that opens `.aseprite`, `.pxo`, PSD and KRA; and Pixel Studio: deterministic pixel art (no AI) with a locked canvas, pivot and palette, plus acceptance validators |
+| <img src="docs/images/icons/box.svg" width="40" height="40" alt=""> | **3D** | Text/image → 3D (Hunyuan3D 2.1, TRELLIS.2), mesh editing, UVs, PBR textures and rigging |
+| <img src="docs/images/icons/person-standing.svg" width="40" height="40" alt=""> | **Characters** | Head, body and props made separately, approved stage by stage, then assembled with a skeleton, animations and levels of detail |
+| <img src="docs/images/icons/map.svg" width="40" height="40" alt=""> | **Maps** | A map generator and editor (terrain, paths, regions, rule-based scatter, any outline) that exports to Unreal, Unity, Godot and Tiled. See [docs/maps.md](docs/maps.md) |
+| <img src="docs/images/icons/volume-2.svg" width="40" height="40" alt=""> | **Audio** | Sound effects, music, retro sounds (sfxr), editing and mixing |
+| <img src="docs/images/icons/flame.svg" width="40" height="40" alt=""> | **VFX** | Portable GLSL shaders and particle systems, exported to Godot, Unity and XNA/tModLoader |
+| <img src="docs/images/icons/clapperboard.svg" width="40" height="40" alt=""> | **Video** | Text/image → video (Wan 2.2), extending, regenerating sections and editing |
+| <img src="docs/images/icons/library.svg" width="40" height="40" alt=""> | **Asset library** | Free models, materials and skies from Poly Haven, ambientCG and KayKit, with source and license recorded |
+| <img src="docs/images/icons/send.svg" width="40" height="40" alt=""> | **Connected tools** | One click to import into an Unreal Engine 5 project, edit in Blender and bring back, or rig in Mixamo and AccuRIG. See [docs/connected-tools.md](docs/connected-tools.md) |
+| <img src="docs/images/icons/wand-sparkles.svg" width="40" height="40" alt=""> | **Guided generation** | Claude reviews the previews and asks for adjustments until the result meets the brief |
+| <img src="docs/images/icons/sparkles.svg" width="40" height="40" alt=""> | **Creator Souls** | Reusable style and references drawn from a collection |
+| <img src="docs/images/icons/bot.svg" width="40" height="40" alt=""> | **Agents (MCP)** | Claude Code and other agents can create projects, run any pipeline and export assets |
+| <img src="docs/images/icons/activity.svg" width="40" height="40" alt=""> | **Job queue** | History, retries and an assistant that diagnoses failed jobs |
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/en/create.webp"><img src="docs/images/en/create.webp" alt="Create page"></a><br><b>Create</b><br>Start from what you want to make</td>
+<td width="50%" valign="top"><a href="docs/images/en/character.webp"><img src="docs/images/en/character.webp" alt="3D knight with animations"></a><br><b>Characters</b><br>Rigged, animated and ready for the game</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/en/sprite.webp"><img src="docs/images/en/sprite.webp" alt="Sprite animation of a knight walking"></a><br><b>Sprite animation</b><br>Frame by frame, with AI fixes for a single frame</td>
+<td width="50%" valign="top"><a href="docs/images/en/effect.webp"><img src="docs/images/en/effect.webp" alt="Purple portal shader"></a><br><b>Visual effects</b><br>Shaders and particles with live controls</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/en/map-arena.webp"><img src="docs/images/en/map-arena.webp" alt="Round three-lane arena in 3D"></a><br><b>Maps</b><br>Generated from a layout, fully editable in 2D and 3D</td>
+<td width="50%" valign="top"><a href="docs/images/en/map-shape.webp"><img src="docs/images/en/map-shape.webp" alt="Map in the shape of Brazil"></a><br><b>Any shape</b><br>Circles, rings, drawings, or a real country</td>
+</tr>
+</table>
+
+<img src="docs/images/en/library.webp" alt="Asset library with models, materials and skies">
+
+The asset library: free models, materials and skies that become ordinary assets of the project.
 
 The [guide](docs/guide.md) covers every feature in detail.
 
