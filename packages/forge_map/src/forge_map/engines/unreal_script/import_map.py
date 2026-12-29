@@ -545,6 +545,8 @@ def place(items, meshes):
         collide(a.static_mesh_component, it["collide"])
         if it["folder"] == "water":
             a.static_mesh_component.set_cast_shadow(False)
+        if it["kind"] == "body":              # a hollow shell: its distance field makes Lumen put black stains on the walls
+            a.static_mesh_component.set_editor_property("affect_distance_field_lighting", False)
         keep(a, it["label"], it["folder"], ("kind=" + it["kind"], "id=" + it["id"]))
         report["made"][it["folder"]] = report["made"].get(it["folder"], 0) + 1
 
