@@ -11,7 +11,8 @@ Logs in <root>/.logs/comfy-<name>.log. Ctrl+C stops only the instances this supe
 
 Control from the Options screen (the web server is another process): `.logs/comfy-control.json` says which instances the
 supervisor must leave stopped (`autostart: false`) and until when not to touch one the server is (re)starting
-(`hold_until`). The supervisor writes `.logs/comfy-supervisor.json` (pid and state of each instance) on every loop.
+(`hold_until`). `port` in the same file moves an instance to another port: a process killed while the graphics driver was
+stuck can keep its port until the computer restarts. The supervisor writes `.logs/comfy-supervisor.json` (pid and state of each instance) on every loop.
 """
 from __future__ import annotations
 
@@ -37,11 +38,17 @@ ROOT = Path(__file__).resolve().parents[4]
 @dataclass
 class Instance:
     name: str
-    port: int
+    default_port: int
     script: str           # relative to the repository root
     title: str
     installed_check: str | None = None  # path that must exist (installation done)
     install_hint: str = ""
+
+    @property
+    def port(self) -> int:
+        """`port` of the control file when set (see its description above), otherwise the default."""
+        value = read_control().get(self.name, {}).get("port")
+        return value if isinstance(value, int) and 0 < value < 65536 else self.default_port
 
     @property
     def script_path(self) -> Path:

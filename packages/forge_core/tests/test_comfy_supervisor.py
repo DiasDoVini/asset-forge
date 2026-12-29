@@ -127,3 +127,15 @@ def test_options_routes(tmp_path, monkeypatch):
         assert c.get("/api/comfy/instances/nothing").status_code == 404
     finally:
         cs.stop(inst)
+
+
+def test_control_file_moves_an_instance_to_another_port(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "ROOT", tmp_path)
+    inst = cs.Instance("fake", 8190, "x.ps1", "fake one")
+    assert inst.port == 8190
+    cs.update_control("fake", port=8196)
+    assert inst.port == 8196 and inst.url == "http://127.0.0.1:8196"
+    cs.update_control("fake", autostart=False)      # other settings keep the port
+    assert inst.port == 8196
+    cs.update_control("fake", port=None)
+    assert inst.port == 8190

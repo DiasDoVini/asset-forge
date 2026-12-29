@@ -11,7 +11,7 @@ import threading
 
 import numpy as np
 from forge_2d.graphs import Graph
-from forge_core import ComfyClient, ComfyError, Context
+from forge_core import ComfyClient, ComfyError, Context, comfy_supervisor
 from PIL import Image
 
 DEFAULT_MODELS = {
@@ -45,7 +45,7 @@ TRELLIS_MODELS = Path(__file__).resolve().parents[4] / "comfy" / "instance-trell
 
 
 def trellis_for(ctx: Context, configured: str | None = None) -> ComfyClient:
-    """The TRELLIS.2 ComfyUI instance: project 3d.trellis_url, FORGE_COMFY_URL_TRELLIS, then :8190.
+    """The TRELLIS.2 ComfyUI instance: project 3d.trellis_url, FORGE_COMFY_URL_TRELLIS, then the supervised one (:8190).
 
     For the local instance, the official DINOv3 weights must be in place: otherwise ComfyUI-Trellis2 would
     download an unofficial mirror of that gated model on its own."""
@@ -55,7 +55,9 @@ def trellis_for(ctx: Context, configured: str | None = None) -> ComfyClient:
         raise ComfyError("TRELLIS.2 needs the DINOv3 weights (gated on HuggingFace): accept the license at "
                          "https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m, run `hf auth login`, then "
                          "comfy/download_trellis_models.py with the TRELLIS instance's Python")
-    for url in dict.fromkeys(u.rstrip("/") for u in (configured, os.environ.get("FORGE_COMFY_URL_TRELLIS"), TRELLIS_URL) if u):
+    supervised = comfy_supervisor.get("trellis").url  # differs from TRELLIS_URL when moved to another port
+    candidates = (configured, os.environ.get("FORGE_COMFY_URL_TRELLIS"), supervised, TRELLIS_URL)
+    for url in dict.fromkeys(u.rstrip("/") for u in candidates if u):
         client = ComfyClient(url, timeout=1800, cancel_event=getattr(ctx, "_cancel", threading.Event()))
         if client.ping():
             return client
