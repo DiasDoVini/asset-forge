@@ -148,13 +148,13 @@ export function RigEditor({ asset, project }: PanelProps) {
           ))}
           <OrbitControls makeDefault />
         </Canvas>
-        <div className="absolute top-2 left-2 flex gap-1 rounded-md bg-background/80 p-1 text-xs backdrop-blur">
+        <div className="absolute top-2 left-2 flex gap-1 rounded-md overlay p-1 text-xs">
           {(["translate", "rotate", "scale"] as const).map((m) => (
             <Button key={m} size="sm" variant={gizmo === m ? "secondary" : "ghost"} onClick={() => setGizmo(m)}>{{ translate: tr('Move'), rotate: tr('Rotate'), scale: tr('Scale') }[m]}</Button>
           ))}
         </div>
         {busy && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm">
+          <div className="absolute inset-0 flex items-center justify-center bg-background/70">
             <span className="flex items-center gap-2 rounded-md bg-background px-3 py-2 text-sm shadow"><Loader2 className="size-4 animate-spin" />{tr('Splitting parts…')}</span>
           </div>
         )}

@@ -172,7 +172,7 @@ export function MeshEditor({ asset, project }: PanelProps) {
           <OrbitControls makeDefault />
         </Canvas>
         {mode === "edit" && (
-          <div className="absolute top-2 left-2 flex gap-1 rounded-md bg-background/80 p-1 backdrop-blur">
+          <div className="absolute top-2 left-2 flex gap-1 rounded-md overlay p-1">
             <IconToggle on={gizmo === "translate"} onClick={() => setGizmo("translate")} label={tr('Move (W)')}><Move3d /></IconToggle>
             <IconToggle on={gizmo === "rotate"} onClick={() => setGizmo("rotate")} label={tr('Rotate (E)')}><Rotate3d /></IconToggle>
             <IconToggle on={gizmo === "scale"} onClick={() => setGizmo("scale")} label={tr('Scale (R)')}><Scale3d /></IconToggle>
@@ -198,7 +198,7 @@ export function MeshEditor({ asset, project }: PanelProps) {
             }} />
         )}
         {busy && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm">
+          <div className="absolute inset-0 flex items-center justify-center bg-background/70">
             <span className="flex items-center gap-2 rounded-md bg-background px-3 py-2 text-sm shadow"><Loader2 className="size-4 animate-spin" />{busy}</span>
           </div>
         )}
@@ -507,7 +507,7 @@ function SculptControls({ brush, setBrush, canUndo, canSave, saving, onUndo, onS
 }) {
   const val = (v: number | readonly number[]) => (Array.isArray(v) ? v[0] : (v as number))
   return (
-    <div className="absolute bottom-2 left-1/2 z-10 -translate-x-1/2 space-y-2 rounded-lg border bg-background/90 p-2 shadow-lg backdrop-blur">
+    <div className="absolute bottom-2 left-1/2 z-10 -translate-x-1/2 space-y-2 rounded-lg border overlay p-2 shadow-lg">
       <div className="flex flex-wrap items-center gap-1">
         {BRUSHES.map((b) => (
           <Button key={b.id} size="sm" variant={brush.mode === b.id ? "secondary" : "ghost"} onClick={() => setBrush({ ...brush, mode: b.id })}>{b.label}</Button>

@@ -1,16 +1,18 @@
 import { Grid, Html, OrbitControls } from "@react-three/drei"
 import { Canvas, useThree } from "@react-three/fiber"
 import { Box, FlipVertical2, Grid3x3, Palette, Printer, Rotate3d, Ruler } from "lucide-react"
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react"
 import * as THREE from "three"
 
 import { Button } from "@/components/ui/button"
+import { NativeSelect } from "@/components/ui/native-select"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 
 import { Z_UP, extOf, formatLength, loadMesh, meshStats, project3d, type MeshStats } from "./mesh"
 import { LIGHTS, SWATCHES, ViewerLights, applyLook, useLook, type Look } from "./look"
+import { useProjectSky, type ProjectSky } from "./sky"
 import { language, tr } from '@/core/i18n'
 
 export interface MeshViewerProps {
@@ -21,6 +23,10 @@ export interface MeshViewerProps {
   asset?: { kind?: string }
   className?: string
 }
+
+// Labels go into the viewer's own element: by default <Html> follows the event target of the canvas, which changes
+// while it starts, and drei then mounts a second React root over the first (removeChild error).
+const NO_POINTER = { pointerEvents: 'none' } as const
 
 export function MeshViewer({ url, file, project, asset, className }: MeshViewerProps) {
   const ext = extOf(file.path)
@@ -35,6 +41,8 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
   const [flipped, setFlipped] = useState(false)
   const [look, setLook] = useLook()
   const [lookOpen, setLookOpen] = useState(false)
+  const overlay = useRef<HTMLDivElement>(null!)
+  const sky = useProjectSky((project as { slug?: string } | undefined)?.slug)
 
   useEffect(() => {
     let alive = true
@@ -71,23 +79,23 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
   const volume = units === "mm" ? cfg.printer?.build_volume_mm : undefined
 
   return (
-    <div className={cn("relative h-full min-h-[320px] w-full overflow-hidden rounded-lg bg-muted/40", className)}>
+    <div ref={overlay} className={cn("relative h-full min-h-[320px] w-full overflow-hidden rounded-lg bg-muted/40", className)}>
       {error ? (
         <div className="flex h-full items-center justify-center p-6 text-sm text-destructive">{tr('Could not open the model: {error}', { error })}</div>
       ) : (
         <Canvas shadows dpr={[1, 2]} camera={{ position: [2.5, 1.8, 3], fov: 40, near: 0.001, far: 1e6 }}>
-          <ViewerLights look={look} stats={stats} />
+          <ViewerLights look={look} stats={stats} sky={sky.url} />
           {obj && stats && (
             <>
               <primitive object={obj} />
               <FitCamera stats={stats} />
               {showGrid && <FloorGrid stats={stats} />}
-              {showDims && <Dimensions stats={stats} units={units} />}
+              {showDims && <Dimensions stats={stats} units={units} overlay={overlay} />}
               {showVolume && volume && <PrintVolume size={volume} />}
             </>
           )}
           {!obj && (
-            <Html center>
+            <Html center portal={overlay} style={NO_POINTER} zIndexRange={[1, 0]}>
               <span className="text-xs text-muted-foreground">{tr('loading…')}</span>
             </Html>
           )}
@@ -95,7 +103,7 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
         </Canvas>
       )}
 
-      <div className="absolute top-2 right-2 flex gap-1">
+      <div className="absolute top-2 right-2 z-10 flex gap-1">
         <Toggle on={wireframe} set={setWireframe} label={tr('Wireframe')}><Box /></Toggle>
         <Toggle on={showGrid} set={setShowGrid} label={tr('Grid')}><Grid3x3 /></Toggle>
         <Toggle on={showDims} set={setShowDims} label={tr('Dimensions')}><Ruler /></Toggle>
@@ -104,10 +112,10 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
         <Toggle on={autoRotate} set={setAutoRotate} label={tr('Rotate')}><Rotate3d /></Toggle>
         <Toggle on={lookOpen} set={setLookOpen} label={tr('Lighting and color of the view')}><Palette /></Toggle>
       </div>
-      {lookOpen && <LookPanel look={look} set={setLook} />}
+      {lookOpen && <LookPanel look={look} set={setLook} sky={sky} />}
 
       {stats && (
-        <div className="absolute bottom-2 left-2 rounded-md bg-background/80 px-2 py-1 font-mono text-[11px] leading-tight text-muted-foreground backdrop-blur">
+        <div className="absolute bottom-2 left-2 z-10 rounded-md overlay px-2 py-1 font-mono text-[11px] leading-tight text-muted-foreground">
           <div>{tr('{triangles} tris · {vertices} verts', { triangles: stats.triangles.toLocaleString(language()), vertices: stats.vertices.toLocaleString(language()) })}</div>
           <div>
             {formatLength(stats.size.x, units)} × {formatLength(stats.size.y, units)} × {formatLength(stats.size.z, units)}
@@ -118,10 +126,10 @@ export function MeshViewer({ url, file, project, asset, className }: MeshViewerP
   )
 }
 
-function LookPanel({ look, set }: { look: Look; set: (patch: Partial<Look>) => void }) {
+function LookPanel({ look, set, sky }: { look: Look; set: (patch: Partial<Look>) => void; sky: ProjectSky }) {
   const custom = look.color.startsWith("#") && !SWATCHES.some((s) => s.color === look.color)
   return (
-    <div className="absolute top-12 right-2 w-60 space-y-3 rounded-lg border bg-background/95 p-3 text-xs shadow-lg backdrop-blur">
+    <div className="absolute top-12 right-2 z-10 w-60 space-y-3 rounded-lg border overlay p-3 text-xs shadow-lg">
       <div className="space-y-1.5">
         <div className="font-medium">{tr('View color')}</div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -149,6 +157,12 @@ function LookPanel({ look, set }: { look: Look; set: (patch: Partial<Look>) => v
             </Button>
           ))}
         </div>
+        {sky.options.length > 0 && (
+          <NativeSelect size="sm" wrapperClassName="w-full" aria-label={tr('Sky (HDRI) of the project')} value={sky.slug} onChange={(e) => sky.choose(e.target.value)}>
+            <option value="">{tr('No sky (preset above)')}</option>
+            {sky.options.map((s) => <option key={s.slug} value={s.slug}>{s.name || s.slug}</option>)}
+          </NativeSelect>
+        )}
         <label className="flex items-center justify-between pt-1">
           <span>{tr('Shadows')}</span>
           <Switch checked={look.shadows} disabled={look.light === "flat"} onCheckedChange={(v: boolean) => set({ shadows: v })} />
@@ -172,7 +186,7 @@ function swatchStyle(color: Look["color"]): CSSProperties {
 
 function Toggle({ on, set, label, children }: { on: boolean; set: (v: boolean) => void; label: string; children: ReactNode }) {
   return (
-    <Button size="icon" variant={on ? "secondary" : "ghost"} className="size-8" title={label} aria-label={label} aria-pressed={on} onClick={() => set(!on)}>
+    <Button size="icon" variant={on ? "secondary" : "ghost"} className={cn("size-8", !on && "bg-background/50")} title={label} aria-label={label} aria-pressed={on} onClick={() => set(!on)}>
       {children}
     </Button>
   )
@@ -223,7 +237,7 @@ export function FloorGrid({ stats }: { stats: MeshStats }) {
   )
 }
 
-function Dimensions({ stats, units }: { stats: MeshStats; units: string }) {
+function Dimensions({ stats, units, overlay }: { stats: MeshStats; units: string; overlay: RefObject<HTMLDivElement> }) {
   const box = useMemo(() => {
     const b = new THREE.Box3(stats.min.clone(), stats.min.clone().add(stats.size))
     return new THREE.Box3Helper(b, new THREE.Color("#f59e0b"))
@@ -233,13 +247,13 @@ function Dimensions({ stats, units }: { stats: MeshStats; units: string }) {
   return (
     <>
       <primitive object={box} />
-      <Html position={[min.x + size.x / 2, min.y, min.z + size.z]} center>
+      <Html position={[min.x + size.x / 2, min.y, min.z + size.z]} center portal={overlay} style={NO_POINTER} zIndexRange={[1, 0]}>
         <span className={label}>X {formatLength(size.x, units)}</span>
       </Html>
-      <Html position={[min.x + size.x, min.y + size.y / 2, min.z + size.z]} center>
+      <Html position={[min.x + size.x, min.y + size.y / 2, min.z + size.z]} center portal={overlay} style={NO_POINTER} zIndexRange={[1, 0]}>
         <span className={label}>Y {formatLength(size.y, units)}</span>
       </Html>
-      <Html position={[min.x + size.x, min.y, min.z + size.z / 2]} center>
+      <Html position={[min.x + size.x, min.y, min.z + size.z / 2]} center portal={overlay} style={NO_POINTER} zIndexRange={[1, 0]}>
         <span className={label}>Z {formatLength(size.z, units)}</span>
       </Html>
     </>

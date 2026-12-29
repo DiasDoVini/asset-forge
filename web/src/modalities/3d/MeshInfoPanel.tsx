@@ -11,6 +11,7 @@ import type { PanelProps } from "@/core/registry"
 
 import { runJob, splitRef } from "./editor/jobs"
 import { language, tr } from '@/core/i18n'
+import { fileRole } from "@/core/fileRole"
 
 
 interface Stats {
@@ -63,7 +64,7 @@ export function MeshInfoPanel({ asset, project }: PanelProps) {
           )}
           {textured && (
             <Button size="sm" variant="outline" className="w-full justify-start" nativeButton={false} render={<Link to={action("3d.bake_pbr")} />}>
-              <Layers />{tr('PBR maps (color, metallic, roughness, normal)')}
+              <Layers />{tr('Relief, metal and roughness maps')}
             </Button>
           )}
         </Section>
@@ -143,7 +144,7 @@ export function MeshInfoPanel({ asset, project }: PanelProps) {
       <Section title={tr('Files')}>
         {asset.files.map((f) => (
           <div key={f.path} className="flex items-center gap-2">
-            <Badge variant="outline" className="font-mono text-[10px]">{f.role}</Badge>
+            <Badge variant="outline" className="font-mono text-[10px]">{fileRole(f.role)}</Badge>
             <span className="truncate font-mono text-xs">{f.path}</span>
             <DownloadButton href={f.url} />
           </div>

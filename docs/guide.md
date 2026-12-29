@@ -16,6 +16,7 @@ and references) and export to engines (Godot, Unity, XNA/tModLoader).
 - [CLI](#cli)
 - [Organization: folders and categories](#organization-folders-and-categories)
 - [Importing external files](#importing-external-files)
+- [Asset library (free ready-made assets)](#asset-library-free-ready-made-assets)
 - [Sprite editor (layers and frames)](#sprite-editor-layers-and-frames)
 - [Project chat (generate by talking)](#project-chat-generate-by-talking)
 - [AI Assistant (failed jobs)](#ai-assistant-failed-jobs)
@@ -24,6 +25,7 @@ and references) and export to engines (Godot, Unity, XNA/tModLoader).
 - [Slicing sprites from a sheet (`2d.slice`)](#slicing-sprites-from-a-sheet-2dslice)
 - [Sprite animation (2D)](#sprite-animation-2d)
 - [Animatable 3D characters](#animatable-3d-characters)
+- [Characters by parts](#characters-by-parts)
 - [Advanced generation (generate → Claude reviews → adjust)](#advanced-generation-generate--claude-reviews--adjust)
 - [Audio (`forge_audio`)](#audio-forge_audio)
 - [VFX (`forge_vfx`)](#vfx-forge_vfx)
@@ -33,6 +35,7 @@ and references) and export to engines (Godot, Unity, XNA/tModLoader).
 - [Adult content (18+)](#adult-content-18)
 - [Creator Souls (references reusable across projects)](#creator-souls-references-reusable-across-projects)
 - [Job history](#job-history)
+- [Connected tools (Unreal, Blender, Mixamo)](#connected-tools-unreal-blender-mixamo)
 - [Agents (MCP)](#agents-mcp)
 - [Desktop shortcut](#desktop-shortcut)
 - [Web UI](#web-ui)
@@ -285,6 +288,7 @@ pipelines, so the viewer, editors and exporters work the same. The original file
 | `2d.pixelorama` | `.pxo` (Pixelorama 1.x) | flattened animation (layers, opacity, modes, clipping mask, frames, tags) |
 | `2d.krita` | `.kra` | image (the file's `mergedimage.png`) |
 | `3d.mesh` | GLB, glTF, OBJ, STL, PLY, OFF, 3MF | `model.glb` + topology in `extra.mesh` |
+| `3d.rigged` | FBX, BVH, DAE, USD, BLEND | character, animations for an existing character, or mesh (needs Blender; see [connected-tools.md](connected-tools.md)) |
 | `audio.import` | WAV, FLAC, OGG, MP3, Opus, AIFF | 24-bit `audio.wav` + waveform + spectrogram |
 | `video.import` | MP4, WebM, MOV, MKV, M4V | H.264 MP4 + poster (needs ffmpeg) |
 | `vfx.shader_import` | `.glsl`/`.frag` with `vec4 effect(vec2 uv)`, `shader.json` | compiled shader + preview |
@@ -304,6 +308,38 @@ uv run forge asset import islands.png -p my-game -O 'mode="auto"'
 
 MCP: `import_file(..., options={...})` and `list_import_formats`. API: `POST /api/projects/{slug}/assets` with the
 `options` field (JSON) and `GET /api/import/formats`.
+
+## Asset library (free ready-made assets)
+
+**Asset library** in the sidebar searches free sources from inside the tool. What you add becomes an ordinary asset of the
+project (editable, versioned, exportable), with its source, author, license, address and date recorded.
+
+| Source | What | License | How |
+| --- | --- | --- | --- |
+| [Poly Haven](https://polyhaven.com) | realistic models, PBR materials, skies (HDRI) | CC0 | search and add |
+| [ambientCG](https://ambientcg.com) | PBR materials, skies | CC0 | search and add |
+| [KayKit](https://github.com/KayKit-Game-Assets) (GitHub) | low-poly packs with one shared look | CC0 | search and add |
+| Kenney, Quaternius, KayKit on itch.io, OpenGameArt, Freesound, Sonniss, Poly Pizza, Smithsonian 3D, Sketchfab, Fab | models, sprites, UI, sounds | varies | open the page, download it yourself, import the file |
+
+The last group has no official way in for programs, needs an account, or limits its API to non-commercial use, so the tool only
+links to it. In **Import a pack**, drop the `.zip` you downloaded: the author and the license are recognised from its files,
+you confirm them, and each model, material, sky, sound or image becomes an asset in a folder (up to 200 at a time).
+
+- **Collections** group pieces that look alike (low-poly fantasy, realistic medieval…). *Use this style in the project* copies
+  the look into the project style, so what you generate with AI for the gaps follows it.
+- **Materials** work wherever a `2d.material` does (terrain layers of the maps, 3D texturing), and
+  `library.apply_material` covers a model without needing UVs. **Skies** can light the 3D viewer (palette button) and open in
+  their own viewer. Both export to Unreal, Unity and Godot with a script or resource that sets them up.
+- Files are downloaded only when you click (or an agent adds an item), from a fixed list of addresses, with a size limit and
+  the hash of the source checked when it publishes one. They are kept in `library-cache` next to the projects folder
+  (`FORGE_LIBRARY_DIR` changes it); **Import a pack** shows its size and clears it.
+- Draco-compressed models are not supported.
+
+**Licenses and credits** lists what each project uses from other people and from AI models, warns about non-commercial or
+unknown licenses, and lets you record the source of a file you imported by hand. It writes `THIRD_PARTY.md` or `CREDITS.txt`,
+and exports that produce a zip or a folder carry the credits of their asset. It is a record, not legal advice.
+
+Agents have `library_search`, `library_add` and `license_report`, and are told to look for a ready asset before generating one.
 
 ## Sprite editor (layers and frames)
 
@@ -502,6 +538,42 @@ Turns a character concept (image or 3D model) into an asset ready to animate, th
 The library is configured in Options › 3D animations: folders with skeleton GLBs + clips, such as Quaternius's Universal Animation
 Library 1 and 2 (CC0, `Unreal-Godot` folder; `_RM` files are the root motion versions).
 
+## Characters by parts
+
+The route for a **main character**: `3d.character_parts` (tab **Character by parts** on a concept image) generates the
+head and the body apart, so the face gets the detail of a whole model, and joins them into one rigged game character.
+
+| Stage | Steps | What to look at before approving |
+|---|---|---|
+| References | `head_ref`, `body_ref`, `item_ref:<name>` | same face as the concept, bare neck; empty hands with separate fingers, nothing of the items left on the body |
+| 3D parts | `head_3d`, `body_3d`, `item_3d:<name>` | eyes, mouth and ears; hands; the back |
+| Assembly | `assembly` | size of the head, neck seam, place and size of each item |
+| Finish | `finish` | `poses.png`, `turntable.png`, `face.png` and `report.json` (tears and clipping per clip) |
+
+- The build is known by its asset name and **continues where it stopped**, also after an error. In `review` mode it stops after
+  each stage; `approve` the good steps and `redo` the others (another seed). Redoing the head does not touch the body, and
+  moving an item only assembles again. `mode: one_shot` goes to the end.
+- Every intermediate is an ordinary asset in a folder with the build's name: `<name>-head-ref`, `<name>-body`,
+  `<name>-assembled`... The result is `<name>-character`.
+- **Items** are only what is held, floats, hangs or sits on top (`hand_r`, `head_top`, `back`, `floating`...). Clothes that hug the
+  body come out better as part of it. Each one is generated, skipped, or taken from an existing asset (`asset`).
+- **`cape`** is not generated: it is cut to the body and dropped on it with a cloth simulation.
+- **Long hair**: set `body.hair_up`, so the hair of the body reference does not melt into the shoulders. The reference instructions
+  do not name hair, beard or gloves on purpose: the image editor adds what it reads. Use `notes` when one gets lost.
+- **Memory**: both ComfyUI instances together can take the whole memory of a 64 GB PC. If TRELLIS.2 goes down during a build,
+  close what is not needed and run the same build again.
+- **Rig**: Unreal mannequin bone names and fingers, `weapon_r`/`weapon_l` in the hands, chains of bones for cape, skirt and long
+  hair, whose motion is baked into the clips. Files: `SK_<Name>.glb` and `SK_<Name>_LOD1.glb`... in meters.
+- **Blender** 4.2 or newer (optional, found by itself or through `FORGE_BLENDER`) does the cloth simulation, the skin weights and the
+  previews. Without it the cape has a simpler shape, the weights are computed in Python and there are no renders.
+
+```bash
+uv run forge run 3d.character_parts -p my-game -a royal-knight -i knight-concept --params '{"cape": {"color": "#8a1f2b"}, "items": [{"name": "sword", "slot": "hand_r"}]}'
+uv run forge run 3d.character_parts -p my-game -a royal-knight --params '{"approve": ["body_ref"], "redo": ["head_ref"]}'
+```
+
+The stages are also pipelines of their own: `3d.character_ref`, `3d.character_assemble` and `3d.character_finish`.
+
 ## Advanced generation (generate → Claude reviews → adjust)
 
 An iterative loop for demanding results:
@@ -692,6 +764,11 @@ CLI/MCP jobs whose process is gone (or, without a recorded process, that are mor
 - MCP: `list_jobs(failed_only=True)` and `retry_job(job_id, params, new_seed)`.
 - API: `GET /api/jobs?status=error,cancelled&project=…`, `POST /api/jobs/{id}/retry`, `DELETE /api/jobs/{id}`.
 
+## Connected tools (Unreal, Blender, Mixamo)
+
+**Send to** on an asset's page imports it into an Unreal project, opens it in Blender, or starts the loop with Mixamo, AccuRIG or
+Cascadeur. See [connected-tools.md](connected-tools.md).
+
 ## Agents (MCP)
 
 Registered globally for Claude Code (user scope, in `~/.claude.json`). To register on another machine:
@@ -704,7 +781,8 @@ Tools: `list_projects`, `create_project`, `get_project`, `update_project`, `add_
 `list_pipelines`, `run_pipeline`, `list_assets`, `get_asset`, `import_file`, `tag_asset`, `export_asset`,
 `list_folders`, `organize_assets`, `list_jobs`, `retry_job`, `list_souls`, `soul_search`, `attach_soul`,
 `list_refiners`, `refine_start`, `refine_review`, `refine_status`, `refine_list`, `refine_cancel`,
-`pixel_config`, `pixel_validate`.
+`pixel_config`, `pixel_validate`, `engine_status`, `send_to_engine`, `open_in_blender`, `rig_hand_off`,
+`character_build`.
 `run_pipeline` and `get_asset` return a thumbnail of the image.
 
 ## Desktop shortcut

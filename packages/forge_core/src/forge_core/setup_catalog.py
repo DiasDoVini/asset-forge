@@ -16,6 +16,7 @@ from typing import Any, Callable
 
 from .i18n import tr
 from . import comfy_supervisor as cs
+from .map_shape import map_outline_items
 from .setup_tasks import TaskManager, hf_token
 
 ROOT = cs.ROOT
@@ -479,7 +480,7 @@ def _kit_items() -> list[Item]:
 
 
 def items() -> list[Item]:
-    return ITEMS + _llm_items() + _kit_items()
+    return ITEMS + _llm_items() + _kit_items() + map_outline_items(Item)
 
 
 def get(item_id: str) -> Item:

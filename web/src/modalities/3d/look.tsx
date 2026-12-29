@@ -4,7 +4,7 @@ import { useThree } from "@react-three/fiber"
 import { useEffect, useMemo, useState } from "react"
 import * as THREE from "three"
 
-import { StudioEnvironment } from "./environment"
+import { SkyEnvironment, StudioEnvironment } from "./environment"
 import type { MeshStats } from "./mesh"
 import { tr } from '@/core/i18n'
 
@@ -101,7 +101,7 @@ export function applyLook(obj: THREE.Object3D, look: Look, wireframe: boolean): 
 }
 
 /** Lights for a preset, sized to the model: a shadow-casting key light, fill/rim, and a ground shadow catcher. */
-export function ViewerLights({ look, stats }: { look: Look; stats: MeshStats | null }) {
+export function ViewerLights({ look, stats, sky }: { look: Look; stats: MeshStats | null; sky?: string }) {
   const gl = useThree((s) => s.gl)
   useEffect(() => {
     gl.toneMappingExposure = look.exposure
@@ -113,6 +113,7 @@ export function ViewerLights({ look, stats }: { look: Look; stats: MeshStats | n
   const at = (x: number, y: number, z: number) => center.clone().add(new THREE.Vector3(x, y, z).multiplyScalar(radius * 4))
   const shadows = look.shadows && look.light !== "flat" && !!stats
 
+  if (sky) return <SkyEnvironment url={sky} background />
   if (look.light === "flat") {
     return (
       <>

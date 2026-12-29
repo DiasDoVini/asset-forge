@@ -1,6 +1,6 @@
 // Tile layer editing (pure): creating the layer, painting cells with a brush (with symmetry), resizing the grid and
 // managing terrains. The server auto-tiles the cells (see packages/forge_map/src/forge_map/tiles.py).
-import { mirrorPoint, type Symmetry } from './geometry'
+import { mirrorFrame, mirrorPoint, type Symmetry } from './geometry'
 import type { MapDoc, Point, TileLayer, TileTerrain } from './types'
 
 export const TILE_EMPTY = '.'
@@ -91,7 +91,7 @@ export function paintTiles(doc: MapDoc, from: Point | null, to: Point, terrain: 
   const cells: [number, number][] = []
   for (const p of strokeSamples(from, to, layer.cell)) {
     cells.push(...brushCells(p, layer.cell, brush, rows, cols))
-    const m = mirrorPoint(p, doc.size, symmetry)
+    const m = mirrorPoint(p, mirrorFrame(doc), symmetry)
     if (m) cells.push(...brushCells(m, layer.cell, brush, rows, cols))
   }
   const grid = setCells(layer.grid, rows, cols, cells, terrain)

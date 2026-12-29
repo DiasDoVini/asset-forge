@@ -135,7 +135,6 @@ export function SoulsPage() {
             </div>
           </Link>
         ))}
-        {q.data?.length === 0 && <p className="text-sm text-muted-foreground">{tr('No Souls yet — create one from a reference folder.')}</p>}
       </div>
       <CreateSoulDialog open={creating} onOpenChange={setCreating} />
     </div>

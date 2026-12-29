@@ -115,7 +115,7 @@ def run_pipeline(
             extra.setdefault("base", input_av.ref)  # derived variation written as a separate asset
         av = store.finalize(
             slug, version, [(o.path, o.role, o.mime) for o in outputs],
-            modality=pipeline.modality, kind=meta.pop("kind", pipeline.kind), pipeline=pipeline.id,
+            modality=meta.pop("modality", pipeline.modality), kind=meta.pop("kind", pipeline.kind), pipeline=pipeline.id,
             prompt=meta.pop("prompt", getattr(p, "prompt", None)), seed=meta.pop("seed", getattr(p, "seed", None)),
             workflow=meta.pop("workflow", None), params=p.model_dump(mode="json"),
             parent=input_av.ref if input_av else None,

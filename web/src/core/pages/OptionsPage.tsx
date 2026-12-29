@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Bone, Bot, Brain, Cloud, Copy, Cpu, ExternalLink, FileText, Keyboard, Loader2, Play, Power, RefreshCw, RotateCcw, Server, Square, Trash2, Zap,
+  Bone, Bot, Brain, Cloud, Copy, Cpu, ExternalLink, FileText, Keyboard, Loader2, Play, Plug, Power, RefreshCw, RotateCcw, Server, SlidersHorizontal, Square, Trash2, Zap,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, ApiError, type ComfyInstance, type SystemInfo } from '../api'
@@ -15,22 +15,25 @@ import { cn } from '@/lib/utils'
 import { ModelsTab } from './ModelsTab'
 import { AITab } from './AITab'
 import { CloudTab } from './CloudTab'
+import { ToolsTab } from './ToolsTab'
 import { AnimLibraryTab } from './AnimLibraryTab'
 import { useConfirm } from '../components/ConfirmDialog'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageBody, PageHeader } from '../components/PageHeader'
+import { reducedTransparency, setReducedTransparency } from '../appearance'
 import { ErrorState, LoadingState } from '../components/PageState'
 import { LanguageSelect } from '@/core/components/LanguageSelect'
+import { useGenerators } from '../generators'
 import { tr } from '@/core/i18n'
 
 const TABS = [
-  { id: 'comfy', title: tr('ComfyUI'), icon: <Cpu className="size-4" /> },
+  { id: 'general', title: tr('General'), icon: <SlidersHorizontal className="size-4" /> },
+  { id: 'comfy', title: tr('Generators'), icon: <Cpu className="size-4" /> },
   { id: 'ai', title: tr('AI assistant'), icon: <Bot className="size-4" /> },
   { id: 'models', title: tr('Models & LLMs'), icon: <Brain className="size-4" /> },
   { id: 'cloud', title: tr('Cloud 3D'), icon: <Cloud className="size-4" /> },
+  { id: 'tools', title: tr('Connected tools'), icon: <Plug className="size-4" /> },
   { id: 'anim', title: tr('3D animations'), icon: <Bone className="size-4" /> },
   { id: 'server', title: tr('Server'), icon: <Server className="size-4" /> },
-  { id: 'editor', title: tr('Editor'), icon: <Keyboard className="size-4" /> },
 ] as const
 type TabId = (typeof TABS)[number]['id']
 
@@ -45,32 +48,54 @@ const gb = (b?: number) => (b ? `${(b / 1024 ** 3).toFixed(1)} GB` : '?')
 
 export default function OptionsPage() {
   const [params, setParams] = useSearchParams()
-  const tab = (TABS.find((t) => t.id === params.get('tab'))?.id ?? 'comfy') as TabId
+  const tab = (TABS.find((t) => t.id === params.get('tab'))?.id ?? 'general') as TabId   // the old "editor" tab is part of General
   return (
     <PageBody>
-      <PageHeader title={tr('Options')} description={tr('Generation servers, models, the Asset Forge server and preferences of this browser.')} />
-      <Tabs value={tab} onValueChange={(v) => setParams({ tab: String(v) }, { replace: true })} className="gap-0">
-        <TabsList variant="line" className="mb-5 w-full justify-start border-b">
+      <PageHeader title={tr('Settings')} description={tr('Appearance, generators, models and accounts used by Asset Forge.')} />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[190px_minmax(0,1fr)]">
+        <nav aria-label={tr('Settings')} className="flex gap-1 overflow-x-auto border-b pb-2 lg:sticky lg:top-0 lg:flex-col lg:self-start lg:border-b-0 lg:pb-0">
           {TABS.map((t) => (
-            <TabsTrigger key={t.id} value={t.id} className="flex-none gap-1.5">{t.icon} {t.title}</TabsTrigger>
+            <button key={t.id} aria-current={t.id === tab ? 'page' : undefined} onClick={() => setParams({ tab: t.id }, { replace: true })}
+              className={cn('flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:text-muted-foreground',
+                t.id === tab ? 'bg-primary/12 font-medium [&_svg]:text-primary' : 'text-foreground/75 hover:bg-foreground/6 hover:text-foreground')}>
+              {t.icon}{t.title}
+            </button>
           ))}
-        </TabsList>
-      </Tabs>
-      {tab === 'comfy' && <ComfyTab />}
-      {tab === 'ai' && <AITab />}
-      {tab === 'models' && <ModelsTab />}
-      {tab === 'cloud' && <CloudTab />}
-      {tab === 'anim' && <AnimLibraryTab />}
-      {tab === 'server' && <ServerTab />}
-      {tab === 'editor' && <EditorTab />}
+        </nav>
+        <div className="min-w-0">
+          {tab === 'general' && <div className="space-y-4"><Appearance /><EditorTab /></div>}
+          {tab === 'comfy' && <ComfyTab />}
+          {tab === 'ai' && <AITab />}
+          {tab === 'models' && <ModelsTab />}
+          {tab === 'cloud' && <CloudTab />}
+          {tab === 'tools' && <ToolsTab />}
+          {tab === 'anim' && <AnimLibraryTab />}
+          {tab === 'server' && <ServerTab />}
+        </div>
+      </div>
     </PageBody>
+  )
+}
+
+function Appearance() {
+  const [reduced, setReduced] = useState(reducedTransparency)
+  return (
+    <>
+      <Section title={tr('Language')}><LanguageSelect /></Section>
+      <Section title={tr('Appearance')}>
+        <label className="flex items-center justify-between gap-4 text-sm">
+          <span>{tr('Reduce transparency')}<span className="block text-xs text-muted-foreground">{tr('Solid panels, without blur. Easier to read and lighter for the graphics card.')}</span></span>
+          <Switch checked={reduced} onCheckedChange={(v) => { setReducedTransparency(v); setReduced(v) }} />
+        </label>
+      </Section>
+    </>
   )
 }
 
 // ---------------------------------------------------------------- ComfyUI
 
 function stateOf(i: ComfyInstance): { label: string; tone: string } {
-  if (!i.installed) return { label: tr('Not installed'), tone: 'bg-zinc-500/20 text-zinc-300' }
+  if (!i.installed && !i.ready) return { label: tr('Not installed'), tone: 'bg-zinc-500/20 text-zinc-300' }
   if (i.ready) return { label: tr('Online'), tone: 'bg-emerald-500/20 text-emerald-300' }
   if (i.listening) return { label: tr('Loading…'), tone: 'bg-amber-500/20 text-amber-300' }
   if (i.starting) return { label: tr('Starting…'), tone: 'bg-amber-500/20 text-amber-300' }
@@ -88,7 +113,7 @@ function ComfyTab() {
   })
   const [busy, setBusy] = useState<string | null>(null)
   const list = inst.data ?? []
-  const online = list.filter((i) => i.ready).length
+  const { up, total } = useGenerators()
   const installed = list.filter((i) => i.installed)
 
   const act = async (i: ComfyInstance, action: 'start' | 'stop' | 'restart' | 'free' | 'interrupt') => {
@@ -126,7 +151,7 @@ function ComfyTab() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3 text-sm">
-        <span className="font-medium">{inst.isLoading ? '…' : tr('{online} of {count} installed online{tr}', { online, count: installed.length, tr: list.length > installed.length ? tr(' · {count} not installed', { count: list.length - installed.length }) : '' })}</span>
+        <span className="font-medium">{inst.isLoading ? '…' : tr('Generators: {up} of {total} ready', { up, total })}</span>
         <SupervisorNote sys={sys.data} />
         <div className="ml-auto flex gap-1.5">
           <Button size="sm" variant="ghost" onClick={() => qc.invalidateQueries({ queryKey: ['comfy-instances'] })} title={tr('Refresh now')}>
@@ -188,7 +213,7 @@ function InstanceCard({ i, busy, act }: {
             <code className="text-xs text-muted-foreground">:{i.port}</code>
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">{USED_BY[i.name]}</p>
-          {!i.installed && i.install_hint && (
+          {!i.installed && !i.ready && i.install_hint && (
             <p className="mt-2 text-xs">
               {tr('To install:')}{' '}
               {/^powershell /.test(i.install_hint) ? <code className="rounded bg-muted px-1">{i.install_hint}</code> : i.install_hint}
@@ -341,7 +366,7 @@ function ServerTab() {
         <div className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
           <Info label={tr('Address')}>{tr('http://{host}:{port}', { host: s.host, port: s.port })}</Info>
           <Info label={tr('Up since')}>{s.started.replace('T', ' ')}</Info>
-          <Info label={tr('Pipelines')}>{s.pipelines}</Info>
+          <Info label={tr('Tools')}>{s.pipelines}</Info>
           <Info label={tr('Python')}>{s.python}</Info>
           <Info label={tr('System')}>{s.platform}</Info>
           <Info label={tr('Jobs in progress')}>{s.active_jobs.length ? s.active_jobs.join(', ') : tr('none')}</Info>
@@ -353,8 +378,6 @@ function ServerTab() {
           {!s.supervised && <span className="text-xs text-muted-foreground">{tr('Running without a supervisor (')}<code>--no-supervise</code>{tr('): restart it from the terminal.')}</span>}
         </div>
       </Section>
-
-      <Section title={tr('Language')}><LanguageSelect /></Section>
 
       {errors.length > 0 && (
         <Section title={tr('Modalities with errors')}>
@@ -394,8 +417,8 @@ function ServerTab() {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-lg border bg-card p-4">
-      <h2 className="mb-3 text-sm font-medium">{title}</h2>
+    <section className="rounded-2xl border bg-card/60 p-4">
+      <h2 className="mb-3 text-[15px] font-semibold">{title}</h2>
       {children}
     </section>
   )

@@ -1,6 +1,6 @@
 // Setup and preparation: everything Asset Forge needs (tools, accounts, ComfyUI, models per feature, LLMs),
 // with the state of each item, background download/installation and a "set up the essentials" action.
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, ExternalLink, FolderOpen, KeyRound, PackageCheck, RefreshCw, Sparkles } from 'lucide-react'
@@ -13,8 +13,23 @@ import { cn } from '@/lib/utils'
 import { fmtBytes, TaskProgress, useSetupTasks } from '../components/SetupTasks'
 import { useConfirm } from '../components/ConfirmDialog'
 import { PageBody, PageHeader } from '../components/PageHeader'
-import { ErrorState, LoadingState } from '../components/PageState'
+import { ErrorState } from '../components/PageState'
 import { tr } from '@/core/i18n'
+
+/** What each item is for: the server sends it in English, with tool ids. */
+const USED_IN: Record<string, string> = {
+  '2D, video, audio': tr('images, video and audio'), '2d.animate, video with end frame, regen_segment': tr('sprite animation and videos with a last frame'),
+  '2d.edit, image2d, frame-by-frame animation, 3d.ai_edit': tr('editing images and models with AI'), '2d.enhance, 2d.remove_bg, remove_bg in all pipelines': tr('enlarging images and removing the background'),
+  '2d.remove_bg with model=lucida': tr('removing the background with the Lucida model'), '2d.text2d / text2pixel with engine=qwen-image-2.1': tr('images and pixel art with Qwen Image 2.1'),
+  '2d.text2d, pixel art, Souls, VFX textures, text→3D': tr('images, pixel art, Souls, effect textures and 3D from text'), '3D from multiple views': tr('3D from several views'), '3D with TRELLIS.2': tr('3D models with TRELLIS.2'),
+  '3D: image→mesh, AI texturing': tr('3D models from images and AI textures'), '3d.image_to_3d, text_to_3d, ai_edit': tr('3D models from images and text'), '3d.texture_ai': tr('AI textures for 3D models'),
+  'Souls with LoRA, 2d.checkpoint': tr('Souls with LoRA and your own checkpoints'), 'TRELLIS.2 weights': tr('downloading the TRELLIS.2 models'), 'advanced generation, AI VFX, 3d.animate': tr('guided generation, effects and animations with AI'),
+  'audio.sfx (high quality)': tr('high quality sound effects'), 'audio.sfx, audio.music, audio.variation': tr('sound effects and music'), 'engine=qwen-image-2.1-full': tr('images with the full Qwen Image 2.1'),
+  'install the 3D instances': tr('installing the 3D generators'), 'map editor, starting models': tr('models of the map editor'), 'prompt assistant': tr('prompt assistant'), 'prompt assistant (+18)': tr('prompt assistant (18+)'),
+  'prompt assistant (✨), 18+ projects': tr('prompt assistant and 18+ projects'), 'video, export animation as video': tr('video and exporting animations as video'), 'video.generate/animate/extend': tr('creating, animating and extending videos'),
+}
+/** The server sends these labels in English. */
+const INSTALL: Record<string, string> = { Install: tr('Install'), Download: tr('Download'), 'Download and convert': tr('Download and convert'), 'Connect models folder': tr('Connect models folder') }
 
 const STATE: Record<SetupItem['state'], { label: string; tone: string; icon: ReactNode }> = {
   ok: { label: tr('Ready'), tone: 'text-emerald-300', icon: <CheckCircle2 className="size-4 text-emerald-500" /> },
@@ -23,13 +38,30 @@ const STATE: Record<SetupItem['state'], { label: string; tone: string; icon: Rea
   manual: { label: '—', tone: 'text-muted-foreground', icon: <CircleDashed className="size-4 text-muted-foreground" /> },
 }
 
+// Checking takes several seconds: the last answer stays on screen meanwhile.
+const LAST = 'forge.setup-last'
+function lastSetup(): SetupOverview | undefined {
+  try {
+    const d = JSON.parse(localStorage.getItem(LAST) ?? 'null') as SetupOverview | null
+    return d?.items && d.groups ? { ...d, items: d.items.map((i) => ({ ...i, task: null })) } : undefined
+  } catch {
+    return undefined
+  }
+}
+function saveLast(d: SetupOverview) {
+  try {
+    localStorage.setItem(LAST, JSON.stringify(d))
+  } catch { /* no space or private mode: only the shortcut is lost */ }
+}
+
 export default function SetupPage() {
   const { confirm: ask } = useConfirm()
   const qc = useQueryClient()
   const tasks = useSetupTasks()
   const running = (tasks.data ?? []).some((t) => t.status === 'running' || t.status === 'queued')
-  const setup = useQuery({ queryKey: ['setup'], queryFn: api.setup, refetchInterval: running ? 3_000 : 30_000 })
+  const setup = useQuery({ queryKey: ['setup'], queryFn: api.setup, refetchInterval: running ? 3_000 : 30_000, placeholderData: lastSetup })
   const d = setup.data
+  useEffect(() => { if (d && !setup.isPlaceholderData) saveLast(d) }, [d, setup.isPlaceholderData])
 
   const install = async (it: SetupItem) => {
     const blocked = it.depends.map((id) => d?.items.find((x) => x.id === id)).filter((x) => x && x.state !== 'ok' && x.id !== 'huggingface')
@@ -67,7 +99,7 @@ export default function SetupPage() {
   return (
     <PageBody>
         <PageHeader
-          title={tr('Setup and downloads')}
+          title={tr('Models & setup')}
           description={tr('Everything Asset Forge uses to work, showing what is already ready on this machine.')}
           actions={
             <Button variant="ghost" size="sm" onClick={() => { qc.invalidateQueries({ queryKey: ['setup'] }); qc.invalidateQueries({ queryKey: ['setup-tasks'] }) }}>
@@ -76,10 +108,17 @@ export default function SetupPage() {
           }
         />
         {setup.isError && <ErrorState error={setup.error} retry={() => setup.refetch()} />}
-        {!d && !setup.isError && <LoadingState label={tr('Checking what is installed…')} />}
+        {!d && !setup.isError && (
+          <div role="status">
+            <p className="mb-4 text-sm text-muted-foreground">{tr('Checking what is installed…')}</p>
+            <div className="mb-6 h-20 animate-pulse rounded-2xl bg-foreground/5" />
+            <div className="divide-y overflow-hidden rounded-2xl border">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="flex h-16 items-center gap-3 px-4"><div className="size-4 rounded-full bg-foreground/8" /><div className="h-3 w-1/3 animate-pulse rounded bg-foreground/8" /></div>)}</div>
+          </div>
+        )}
+        {setup.isPlaceholderData && <p role="status" className="mb-3 flex items-center gap-2 text-sm text-muted-foreground"><RefreshCw className="size-3.5 animate-spin" />{tr('Showing the last check; checking again…')}</p>}
         {d && (
           <>
-            <div className="mb-5 grid gap-3 rounded-lg border bg-card p-4 md:grid-cols-[1fr_auto]">
+            <div className="mb-5 grid gap-3 rounded-2xl border bg-card/60 p-4 md:grid-cols-[1fr_auto]">
               <div className="space-y-1 text-sm">
                 <div className="flex items-center gap-2">
                   {reqMissing.length ? <AlertTriangle className="size-4 text-amber-500" /> : <PackageCheck className="size-4 text-emerald-500" />}
@@ -88,7 +127,7 @@ export default function SetupPage() {
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <FolderOpen className="size-3.5" />{' '}{tr('Models in')}{' '}<code>{d.models_dir}</code>
+                  <FolderOpen className="size-3.5" />{' '}{tr('Models in')}{' '}<code className="wrap-anywhere">{d.models_dir}</code>
                   {!d.models_dir_exists && <span className="text-amber-300">{tr('(doesn\'t exist yet; it will be created)')}</span>}
                   {d.disk_free !== null && <span>{tr('· {fmtBytes} free', { fmtBytes: fmtBytes(d.disk_free) })}</span>}
                 </div>
@@ -116,8 +155,8 @@ export default function SetupPage() {
             {d.groups.map((g) => (
               <section key={g.id} className="mb-6">
                 <h2 className="text-base font-medium">{g.title}</h2>
-                <p className="mb-2 text-xs text-muted-foreground">{g.description}{g.id === 'llm' && <>{' '}{tr('· choose the active model in')}{' '}<Link className="underline" to="/options?tab=models">{tr('Options > Models')}</Link></>}</p>
-                <div className="divide-y rounded-lg border bg-card">
+                <p className="mb-2 text-xs text-muted-foreground">{g.description}{g.id === 'llm' && <>{' '}{tr('· choose the active model in')}{' '}<Link className="underline" to="/options?tab=models">{tr('Settings > Models')}</Link></>}</p>
+                <div className="divide-y rounded-2xl border bg-card/60">
                   {d.items.filter((i) => i.group === g.id).map((it) => <ItemRow key={it.id} it={it} d={d} onInstall={install} tasks={tasks.data} />)}
                 </div>
               </section>
@@ -141,7 +180,8 @@ function ItemRow({ it, d, onInstall, tasks }: { it: SetupItem; d: SetupOverview;
   const last = (tasks ?? []).find((t) => t.item === it.id)
   const remaining = Math.max(0, it.size - (it.have ?? 0))
   const deps = it.depends.map((id) => d.items.find((x) => x.id === id)).filter((x) => x && x.state !== 'ok')
-  const expandable = !!it.files?.length || !!it.manual || !!it.license_note || it.id === 'huggingface'
+  const isPath = /^([a-z]:)?[\\/]/i.test(it.detail ?? '')
+  const expandable = !!it.files?.length || !!it.manual || !!it.license_note || it.id === 'huggingface' || isPath
   return (
     <div className="px-4 py-3">
       <div className="flex flex-wrap items-start gap-3">
@@ -154,10 +194,10 @@ function ItemRow({ it, d, onInstall, tasks }: { it: SetupItem; d: SetupOverview;
             </button>
             {it.required && <Badge variant="secondary">{tr('essential')}</Badge>}
             {it.license_use && <Badge variant="outline" className={LICENSE[it.license_use].tone} title={[it.license, it.license_note].filter(Boolean).join(': ')}>{LICENSE[it.license_use].label()}</Badge>}
-            <span className={cn('text-xs', st.tone)}>{st.label}{it.detail ? ` · ${it.detail}` : ''}</span>
+            <span className={cn('min-w-0 text-xs wrap-anywhere', st.tone)}>{st.label}{it.detail && !isPath ? ` · ${it.detail}` : ''}</span>
           </div>
           <p className="text-xs text-muted-foreground">{it.description}</p>
-          {it.needed_for && <p className="text-xs text-muted-foreground/80">{tr('Used in: {needed_for}', { needed_for: it.needed_for })}</p>}
+          {it.needed_for && <p className="text-xs text-muted-foreground/80">{tr('Used in: {needed_for}', { needed_for: USED_IN[it.needed_for] ?? it.needed_for })}</p>}
           {deps.length > 0 && it.state !== 'ok' && <p className="text-xs text-amber-300/90">{tr('Needs first: {deps}', { deps: deps.map((x) => x!.title).join(', ') })}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -167,7 +207,7 @@ function ItemRow({ it, d, onInstall, tasks }: { it: SetupItem; d: SetupOverview;
           )}
           {it.can_install && it.state !== 'ok' && !task && (
             <Button size="sm" variant={it.required ? 'default' : 'outline'} onClick={() => onInstall(it)}>
-              {it.state === 'partial' && it.files ? tr('Complete') : it.install_label}
+              {it.state === 'partial' && it.files ? tr('Complete') : INSTALL[it.install_label] ?? it.install_label}
             </Button>
           )}
           {it.can_install && it.state === 'ok' && it.group === 'comfy' && !task && it.id !== 'comfy-desktop' && (
@@ -179,6 +219,7 @@ function ItemRow({ it, d, onInstall, tasks }: { it: SetupItem; d: SetupOverview;
       {!task && last && last.status === 'error' && <div className="mt-2 pl-7"><TaskProgress task={last} /></div>}
       {open && (
         <div className="mt-2 space-y-2 pl-7 text-xs">
+          {isPath && <p className="text-muted-foreground">{tr('Installed in')} <code className="wrap-anywhere">{it.detail}</code></p>}
           {it.manual && <p className="text-muted-foreground">{it.manual}</p>}
           {it.license && <p className="text-muted-foreground">{tr('License: {license}', { license: it.license })}{it.license_note ? `. ${it.license_note}` : ''}</p>}
           {it.id === 'huggingface' && <HfToken />}

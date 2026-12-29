@@ -50,12 +50,45 @@ validators (every site reachable, enough room to dodge, checkpoints in order...)
 
 A layout lists its own options (center, floating islands, tunnels, places...) in `map_catalog` and in the New map page.
 
+## Shape and body
+
+A map is a square unless it has an `outline` (its shape seen from above) or a `body` (what is under the ground).
+
+- **Shapes:** rectangle (width and length apart), circle (an ellipse when they differ), triangle, regular polygon, ring,
+  or a drawing (`custom`): closed lines whose points are shares (0..1) of the map's width and length, straight or
+  `smooth`. A line inside another is a hole, one outside is another piece.
+- **Bodies:** `none`, `plate` (a thin sheet that follows the ground), `block` (flat bottom: as thick as it is wide, a
+  square map is a cube and a round one a cylinder) and `floating` (the root of a floating island). The walls
+  show a cut of the ground (topsoil, layers of earth, then rock, in the colors of the map's rock and dirt) or take any
+  other material. `around: water` is a sea to the horizon; `spill` lets rivers fall off the edge. The top is what is played;
+  gravity points down.
+- **Where a drawing comes from** (**Draw or trace...**): freehand or point by point; a picture (its transparency, its
+  background color, its dark or its light parts, with a tolerance); an SVG file; a 2D asset of the project; or
+  a country or state, when the optional outlines (Natural Earth, public domain, about 5 MB) are downloaded in **Setup**.
+- **Editor:** Properties > Shape changes the outline, the size (what is on the map stays in place or stretches along)
+  and the body. What ends up outside is listed, with a button that removes it; undo goes back. The **Shape** tool (M)
+  edits the drawing on the map.
+- **Layouts:** the empty map, the island, battle royale, dungeon and open world follow the shape. The others, with a
+  fixed plan (MOBA, arenas, VR...), stand in the largest square inside it and say which size they need when it is too small.
+- **What ends at the outline:** ground, paint, scatter, water, navigation, validators, renders, the 3D view, walking (one
+  falls and comes back) and the engine packages. Godot gets the cut mesh. Unity gets a Terrain with holes plus a mesh of
+  the strip at the edge, Unreal a Landscape with holes and the strip at the edge, Tiled an object layer with the outline.
+
+```bash
+forge map new battle_royale --project my-project --size 600 --shape circle --body block --thickness 600
+forge map new open_world --project my-project --size 800 --outline my-silhouette --body floating
+```
+
+Agents set the same through `map.generate` (`shape`, `size`, `length`, `sides`, `rings`, `outline_asset`,
+`ready_outline`, `body`, `thickness`), and change a map that exists with `map.shape`.
+
 ## Pipelines
 
 | id | what it does |
 | --- | --- |
 | `map.generate` | Template + theme + parameters (+ optional fill prompt) → new map. Uses the project palette to tint the theme. |
 | `map.build` | Builds a map from a document (`doc`), or rebuilds the input map. The editor saves through this. |
+| `map.shape` | Changes the outline, the body or the size of a map (see [Shape and body](#shape-and-body)); lists or removes what falls outside. |
 | `map.fill` | Adds scatter rules and lighting from a prompt (English or Portuguese; optional rewrite with the local LLM). |
 | `map.link` | Sets assets per kind (`tower`, or `tower:team_a` for one team). |
 | `map.textures` | Generates a seamless texture per material (GPU), so engine exports use real textures. The prompt is the material's `prompt` plus the project style; the theme is left out, because its trees and buildings end up painted on the ground. Describe the surface, not the place: "soil covered in dry brown needles" instead of "pine forest floor", which draws plants. Loose ground (presets grass, dirt, mud, gravel, sand, moss, leaves, snow) is generated from noise in the material's `color`, so keep color and prompt in agreement; the other presets are laid out from the prompt. |
@@ -88,6 +121,7 @@ The editor is a canvas, a tool bar and side panels. It has these tools:
 | Sculpt | S | Raises, lowers, flattens or smooths the terrain, or drags a ramp from one end to the other. |
 | Paint | B | Paints a material. |
 | Tiles | T | Paints terrain cells on a grid (2 m by default); edges between cells are auto-tiled with a 16-tile corner set. The first stroke creates the tile layer, edited under Properties > Tiles. |
+| Shape | M | Moves the points of the map's outline; draws pieces and holes freehand or point by point (2D). |
 | Pan | H | Moves the view. The middle button and Space also pan. |
 
 Editing:
@@ -192,7 +226,8 @@ The asset page (**3D terrain**) and the 3D editor share one scene:
 - **Cameras:** Orbit, Top view and **Walk / fly**. Walk/fly is first person with the pointer locked: the mouse looks,
   WASD or the arrows move, Shift runs, Space jumps (walk) or rises (fly), C descends, F switches walk and fly, the wheel
   changes the speed and Esc leaves. Walking follows the ground with gravity, stops at slopes over about 42° and slides
-  around blocking objects; flying never goes under the ground.
+  around blocking objects; flying never goes under the ground, except past the edge of a map with a
+  shape or a body.
 
 - **Hero:** a high camera over a hero that walks where you click, by the shortest way over ramps, bridges, tunnels and
   jump pads. The bar shows how long each team takes to get there at the chosen speed; **vision** lights up what the
@@ -257,14 +292,30 @@ Every export is a folder with a README describing the import steps.
 - Coordinates: Z = height − y. Yaw offset is 180° for glTFast.
 
 **Unreal Engine 5 (`map.unreal`)**
-- The package holds:
-  - a 16-bit PNG heightmap at an Unreal-recommended size, with 8-bit weightmaps per material (`weightmaps/`)
-  - `<name>.mapdata.json` with the placements
-  - `import_map.py`, an editor Python script that spawns actors and placeholders
-  - `map_info.json`, whose `landscape` block gives the exact landscape scale and location
-- Units are centimeters. Z scale = range in cm / 512.
-- Navigation: the script spawns a NavMeshBoundsVolume over the map and its height range and marks blocking objects as
-  affecting navigation.
+- One step: in the editor, **Tools → Execute Python Script** → `import_map.py`. It builds and saves the level
+  `/Game/AssetForgeMaps/<name>/<name>`. Without opening the editor: `forge map unreal <folder> --project <.uproject>`
+  finds the engine (`FORGE_UNREAL_EDITOR`, or the Epic launcher's list), or run
+  `UnrealEditor-Cmd <.uproject> -ExecutePythonScript=<import_map.py> -unattended -RenderOffScreen`. Do not use
+  `-run=pythonscript`: a commandlet runs no frames, so there is no navmesh.
+- The level has:
+  - the Landscape, with one painted layer per material, and holes at the mouths of tunnels
+  - rivers, lakes, falls and sea that flow, with the map's own water materials (lava glows); islands, bridges and
+    tunnels with collision
+  - objects as actors, scatter as instances (one actor per model), models or placeholders in their colors
+  - PlayerStarts, trigger boxes and TargetPoints; every actor has tags with the map's data (`kind=`, `team=`, `id=`,
+    `target_cm=`)
+  - sun, sky and exposure; a NavMeshBoundsVolume, blocked water and the navmesh, already built
+- A map with an outline keeps the painted Landscape: what is outside is hidden (no collision there either), and a strip of
+  ground follows the exact outline, with the walls and the bottom of the body, all solid. A player who falls off is lost
+  30 m under the lowest ground (`KillZ`).
+- Importing again replaces what the script made (tag `AssetForge`) and keeps your own actors.
+- Unreal 5.9 or newer. Older versions cannot make a Landscape from a script: they get the terrain as a mesh (`terrain.glb`,
+  coarser: up to about 1 m off on steep river banks), and the README has the values to import `heightmap.png` and `weightmaps/` by hand.
+- `target`: `vr` (automatic for the VR templates) has a coarser terrain, 1024 px textures, one texture sample per layer,
+  a painted sky (the mobile renderer leaves the Sky Atmosphere black), 8 lamp lights at most, shorter draw distances and
+  PlayerStarts on the floor. The README lists the project settings for a headset.
+- Units are centimeters: X = x, Y = y, Z = height; yaw = rotation. Z scale = range in cm / 512.
+- `<name>.mapdata.json` has everything the script reads; options are at the top of `import_map.py`.
 
 The Godot, Unity and Unreal packages also ship `nav.png`; `include_nav = false` leaves the navigation out.
 
@@ -287,8 +338,14 @@ The asset page also has a **3D view**; see [3D scene, walk and fly](#3d-scene-wa
 the Unreal script asks the engine to reduce each imported mesh; Godot makes its own levels on import.
 
 The Godot scene was checked for structure. The Unity script was compiled with Unity's C# compiler against the Unity
-6 editor assemblies. The Unreal script passes Python compilation. Engine round trips are not part of the automated
-tests.
+6 editor assemblies. The Unreal import was run in Unreal 5.9, where a script compares the level with the map (positions,
+sizes, collision, ground heights, open tunnels, materials, spawns, navmesh):
+
+```
+FORGE_UNREAL_TEST=1 pytest packages/forge_map/tests/test_unreal_engine.py
+```
+
+It takes a few minutes and is skipped by default.
 
 ## Validators
 

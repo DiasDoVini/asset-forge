@@ -6,6 +6,7 @@ import type { Project } from '@/core/api'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
 import { tr } from '@/core/i18n'
+import { shownName } from './names'
 import { AssetRefPicker } from './AssetRefPicker'
 import { Check, Color, type Commit, MaterialSelect, Num, Row } from './panels'
 import { addSection, raiseGround, reverseRiver, riverRocks, WATER_LOOKS, waterMaterial } from './rivers'
@@ -51,9 +52,9 @@ function WaterLook({ project, doc, commit, material, opacity, apply }: {
       <Row label={tr('Water texture')} hint={tr('Drawn on the water and carried by the current')}>
         <NativeSelect size="sm" wrapperClassName="w-full" value={material ?? ''} onChange={(e) => (e.target.value.startsWith('+') ? make(e.target.value.slice(1)) : commit(apply(doc, { water_material: e.target.value || null })))}>
           <option value="">{tr('Plain water')}</option>
-          {doc.materials.filter((x) => x.preset in WATER_LOOKS || x.id === material).map((x) => <option key={x.id} value={x.id}>{x.name || x.id}</option>)}
+          {doc.materials.filter((x) => x.preset in WATER_LOOKS || x.id === material).map((x) => <option key={x.id} value={x.id}>{shownName(x)}</option>)}
           <optgroup label={tr('New')}>{Object.keys(WATER_LOOKS).map((k) => <option key={k} value={`+${k}`}>{LOOK_NAMES[k]()}</option>)}</optgroup>
-          <optgroup label={tr('Ground materials')}>{doc.materials.filter((x) => !(x.preset in WATER_LOOKS) && x.id !== material).map((x) => <option key={x.id} value={x.id}>{x.name || x.id}</option>)}</optgroup>
+          <optgroup label={tr('Ground materials')}>{doc.materials.filter((x) => !(x.preset in WATER_LOOKS) && x.id !== material).map((x) => <option key={x.id} value={x.id}>{shownName(x)}</option>)}</optgroup>
         </NativeSelect>
       </Row>
       <Row label={tr('Your image')} hint={tr('A seamless texture from any project; empty = the pattern above')}>

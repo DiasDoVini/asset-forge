@@ -13,12 +13,14 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { tr } from '@/core/i18n'
+import { TERRAIN_SHAPES, shownName } from './names'
 import { AssetRefPicker } from './AssetRefPicker'
 import type { Selection } from './draw'
 import { KitBatch } from './KitBatch'
 import { newId, objectTarget } from './geometry'
 import { LakeFields, RiverFields } from './RiverPanel'
 import { isRiver } from './rivers'
+import { ShapeSection } from './ShapePanel'
 import { cellCounts, newTileLayer, nextTerrainId, removeTerrain, renameTerrain, resizeLayer } from './tiles'
 import {
   mapApi, PATH_KINDS, REGION_KINDS, type AssetJob, type Evaluation, type Kind, type MapCatalog, type MapDoc, type MapReport,
@@ -92,14 +94,14 @@ export function MaterialSelect({ doc, value, onChange, empty = tr('(none)') }: {
   return (
     <NativeSelect size="sm" wrapperClassName="w-full" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">{empty}</option>
-      {doc.materials.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+      {doc.materials.map((m) => <option key={m.id} value={m.id}>{shownName(m)}</option>)}
     </NativeSelect>
   )
 }
 
 // ---------------------------------------------------------------- inspector
 
-export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, commit, onDelete, mapRef, onTextures }: {
+export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, commit, onDelete, report, onEditShape, mapRef, onTextures }: {
   project: Project
   doc: MapDoc
   kinds: Map<string, Kind>
@@ -108,6 +110,8 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
   refs: Refs
   commit: Commit
   onDelete: () => void
+  report?: MapReport
+  onEditShape?: () => void
   mapRef?: string | null
   onTextures?: (variations: number) => void
 }) {
@@ -275,7 +279,7 @@ export function InspectorPanel({ project, doc, kinds, catalog, selection, refs, 
       </Section>
     )
   }
-  return <MapSettings project={project} mapRef={mapRef} doc={doc} catalog={catalog} commit={commit} onTextures={onTextures} />
+  return <MapSettings project={project} mapRef={mapRef} doc={doc} catalog={catalog} commit={commit} report={report} onEditShape={onEditShape} onTextures={onTextures} />
 }
 
 /** A light mix of trees, bushes and rocks for the top of an island. */
@@ -298,7 +302,7 @@ export function Check({ label, value, onChange }: { label: string; value: boolea
   )
 }
 
-function MapSettings({ project, mapRef, doc, catalog, commit, onTextures }: { project: Project; mapRef?: string | null; doc: MapDoc; catalog?: MapCatalog; commit: Commit; onTextures?: (variations: number) => void }) {
+function MapSettings({ project, mapRef, doc, catalog, commit, report, onEditShape, onTextures }: { project: Project; report?: MapReport; onEditShape?: () => void; mapRef?: string | null; doc: MapDoc; catalog?: MapCatalog; commit: Commit; onTextures?: (variations: number) => void }) {
   const [variations, setVariations] = useState(2)
   const t = doc.terrain
   const upT = (patch: Partial<typeof t>) => commit({ ...doc, terrain: { ...t, ...patch } })
@@ -310,15 +314,15 @@ function MapSettings({ project, mapRef, doc, catalog, commit, onTextures }: { pr
       <Section title={tr('Map')}>
         <Row label={tr('Name')}><Text value={doc.name} onChange={(v) => commit({ ...doc, name: v.replace(/[^\w-]/g, '_') || 'map' })} /></Row>
         <Row label={tr('Theme')} hint={tr('Describes the place; used in AI prompts with the project style')}><Text value={doc.theme} onChange={(v) => commit({ ...doc, theme: v })} /></Row>
-        <Row label={tr('Size (m)')}><span className="font-mono text-xs">{doc.size[0]} × {doc.size[1]}</span></Row>
         <Row label={tr('Seed')}><Num value={doc.seed} step={1} onChange={(v) => commit({ ...doc, seed: Math.round(v ?? 1) })} /></Row>
       </Section>
+      <Section title={tr('Shape')}><ShapeSection project={project.slug} doc={doc} catalog={catalog} report={report} commit={commit} onEdit={onEditShape} /></Section>
       <Section title={tr('Terrain')} actions={t.ops.length > 0 ? (
         <Button size="xs" variant="ghost" onClick={() => upT({ ops: [] })} title={tr('Remove every sculpt stroke')}>{tr('Clear sculpt ({count})', { count: t.ops.length })}</Button>
       ) : undefined}>
         <Row label={tr('Generator')}>
           <NativeSelect size="sm" wrapperClassName="w-full" value={t.generator} onChange={(e) => upT({ generator: e.target.value as typeof t.generator })}>
-            {['flat', 'hills', 'mountains', 'island', 'valley', 'plateaus'].map((g) => <option key={g} value={g}>{g}</option>)}
+            {['flat', 'hills', 'mountains', 'island', 'valley', 'plateaus'].map((g) => <option key={g} value={g}>{TERRAIN_SHAPES[g]}</option>)}
           </NativeSelect>
         </Row>
         <Row label={tr('Base level')}><Num value={t.base} step={0.05} min={0} max={1} onChange={(v) => upT({ base: v ?? 0 })} /></Row>
@@ -338,7 +342,7 @@ function MapSettings({ project, mapRef, doc, catalog, commit, onTextures }: { pr
           <div key={m.id} className="space-y-1 rounded-md border p-1.5">
             <div className="flex items-center gap-1.5">
               <img src={mapApi.swatchUrl(m.preset, m.color, m.color2)} alt="" className="size-8 rounded" />
-              <div className="min-w-0 flex-1"><Text value={m.name || m.id} onChange={(v) => upM(m.id, { name: v })} /></div>
+              <div className="min-w-0 flex-1"><Text value={shownName(m)} onChange={(v) => upM(m.id, { name: v })} /></div>
               <NativeSelect size="sm" aria-label={tr('Texture preset')} value={m.preset} onChange={(e) => upM(m.id, { preset: e.target.value })}>
                 {(catalog?.materials ?? []).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
               </NativeSelect>
@@ -814,15 +818,15 @@ export function LayersPanel({ doc, commit, hidden, setHidden }: { doc: MapDoc; c
     <div className="space-y-1 text-xs">
       {doc.layers.map((l) => (
         <div key={l.id} className="flex items-center gap-1.5 rounded border px-2 py-1">
-          <button type="button" aria-label={tr('Show/hide {layer}', { layer: l.name || l.id })}
+          <button type="button" aria-label={tr('Show/hide {layer}', { layer: shownName(l) })}
             onClick={() => { const n = new Set(hidden); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); setHidden(n) }}>
             {hidden.has(l.id) ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
           </button>
-          <button type="button" aria-label={tr('Lock/unlock {layer}', { layer: l.name || l.id })}
+          <button type="button" aria-label={tr('Lock/unlock {layer}', { layer: shownName(l) })}
             onClick={() => commit({ ...doc, layers: doc.layers.map((x) => (x.id === l.id ? { ...x, locked: !x.locked } : x)) })}>
             {l.locked ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5 text-muted-foreground" />}
           </button>
-          <span className="flex-1">{l.name || l.id}</span>
+          <span className="flex-1">{shownName(l)}</span>
           <span className="text-muted-foreground">{counts[l.id] ?? 0}</span>
         </div>
       ))}

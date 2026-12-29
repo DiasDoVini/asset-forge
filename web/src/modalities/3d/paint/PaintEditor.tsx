@@ -132,12 +132,12 @@ export function PaintEditor({ asset, project }: PanelProps) {
           <OrbitControls makeDefault />
         </Canvas>
         {busy && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm">
+          <div className="absolute inset-0 flex items-center justify-center bg-background/70">
             <span className="flex items-center gap-2 rounded-md bg-background px-3 py-2 text-sm shadow"><Loader2 className="size-4 animate-spin" />{busy}</span>
           </div>
         )}
         {ready && paintable && (
-          <div className="absolute top-2 left-2 flex gap-1 rounded-md bg-background/85 p-1 backdrop-blur">
+          <div className="absolute top-2 left-2 flex gap-1 rounded-md overlay p-1">
             <ToolBtn on={tool === "brush"} onClick={() => setTool("brush")} label={tr('Brush')}><Brush /></ToolBtn>
             <ToolBtn on={tool === "fill"} onClick={() => setTool("fill")} label={isAnim ? tr('Paint bucket (paints the whole part)') : tr('Paint bucket (paints everything)')}><PaintBucket /></ToolBtn>
             <ToolBtn on={tool === "picker"} onClick={() => setTool("picker")} label={tr('Eyedropper')}><Pipette /></ToolBtn>

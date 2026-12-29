@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { tr } from '@/core/i18n'
 
 export const checker =
-  'bg-[length:16px_16px] bg-[linear-gradient(45deg,#2a2a2a_25%,transparent_25%),linear-gradient(-45deg,#2a2a2a_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#2a2a2a_75%),linear-gradient(-45deg,transparent_75%,#2a2a2a_75%)] bg-[position:0_0,0_8px,8px_-8px,-8px_0] bg-[#1f1f1f]'
+  'bg-[length:16px_16px] bg-[linear-gradient(45deg,#20222f_25%,transparent_25%),linear-gradient(-45deg,#20222f_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#20222f_75%),linear-gradient(-45deg,transparent_75%,#20222f_75%)] bg-[position:0_0,0_8px,8px_-8px,-8px_0] bg-[#191b27]'
 
 /** Image viewer with zoom, checkerboard background and automatic pixelated mode for sprites. */
 export function ImageViewer({ url, asset }: ViewerProps) {

@@ -166,9 +166,9 @@ class AnimationGlbExporter(Exporter):
         if rig.skin is not None:  # skeleton rig: the skinned mesh + its weights
             import numpy as np
 
-            from .geometry.anim import SKIN_KEY
+            from .geometry.anim import SKIN_KEY, load_skin
 
-            meshes[SKIN_KEY] = g.load_mesh(vdir / rig.skin.mesh)
+            meshes[SKIN_KEY] = load_skin(vdir / rig.skin.mesh, rig.skin)
             data = np.load(vdir / rig.skin.weights)
             order = {b.name: i for i, b in enumerate(rig.bones)}
             remap = np.array([order[str(n)] for n in data["joint_names"]], dtype=np.uint16)
@@ -206,4 +206,25 @@ class AnimationMediaExporter(Exporter):
         return [write_media(frames, ctx.out_dir / f"{ctx.asset.slug}-{p.name}.{p.format}", p.fps, p.loop)]
 
 
-EXPORTERS: list[Exporter] = [MeshExporter(), PrintKitExporter(), AnimationGlbExporter(), AnimationMediaExporter()]
+class FbxParams(ExportParams):
+    purpose: Literal["animated", "auto_rig"] = Field(
+        "animated", description="animated: mesh, skeleton and every animation (Cascadeur, Unity, Maya); auto_rig: only the mesh in its rest pose, "
+                                "what Mixamo and AccuRIG ask for")
+
+
+class FbxExporter(Exporter):
+    id = "3d.fbx"
+    title = "FBX"
+    description = "FBX with embedded textures for Mixamo, AccuRIG, Cascadeur and other tools. Converted by the installed Blender."
+    kinds = {"mesh", "animation"}
+    Params = FbxParams
+
+    def run(self, ctx: ExportContext, p: FbxParams) -> list[Path]:
+        from forge_core.bridge import blender
+
+        out = ctx.out_dir / f"{ctx.asset.slug}.fbx"
+        blender.convert(_mesh_file(ctx), out, mesh_only=p.purpose == "auto_rig")
+        return [out]
+
+
+EXPORTERS: list[Exporter] = [MeshExporter(), PrintKitExporter(), AnimationGlbExporter(), AnimationMediaExporter(), FbxExporter()]

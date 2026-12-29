@@ -26,7 +26,7 @@ PACKAGES = ("forge_core", "forge_2d", "forge_3d", "forge_audio", "forge_vfx", "f
 
 # Metadata keys whose values are shown to people; everything else (ids, enum values, paths) is left alone.
 TEXT_KEYS = frozenset({"title", "description", "help", "hint", "label", "manual", "note", "license_note", "detail", "group",
-                       "used_by", "warning", "placeholder"})
+                       "used_by", "warning", "placeholder", "default_criteria"})
 
 
 def normalize(tag: str | None) -> str | None:
@@ -130,7 +130,9 @@ def localize(obj: Any, keys: frozenset[str] = TEXT_KEYS) -> Any:
 
     def walk(o: Any) -> Any:
         if isinstance(o, dict):
-            return {k: entries.get(v, v) if isinstance(v, str) and k in keys else walk(v) for k, v in o.items()}
+            return {k: entries.get(v, v) if isinstance(v, str) and k in keys
+                    else [entries.get(x, x) if isinstance(x, str) else walk(x) for x in v] if isinstance(v, list) and k in keys
+                    else walk(v) for k, v in o.items()}
         if isinstance(o, (list, tuple)):
             return [walk(v) for v in o]
         return o

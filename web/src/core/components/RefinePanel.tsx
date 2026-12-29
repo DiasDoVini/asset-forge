@@ -52,7 +52,7 @@ export function RefinePanel({ project }: { project: Project }) {
       <aside className="flex min-h-0 flex-col border-b md:border-r md:border-b-0">
         <div className="flex items-center justify-between p-3">
           <div>
-            <h2 className="font-semibold">{tr('Advanced generation')}</h2>
+            <h2 className="font-semibold">{tr('Guided generation')}</h2>
             <p className="text-xs text-muted-foreground">{tr('generates → Claude reviews → adjusts, until it looks good')}</p>
           </div>
           <Button size="sm" onClick={() => select('new')}><Plus />{' '}{tr('New')}</Button>
@@ -130,7 +130,7 @@ function NewRefine({ project, refiners, apiOk, apiDetail, onCreated }: {
         brief: { prompt, references: refs.filter(Boolean), criteria: criteria.split('\n').map((x) => x.trim()).filter(Boolean),
           max_iterations: maxIt, target_score: target, params },
       })
-      toast.success(tr('Advanced generation started'))
+      toast.success(tr('Guided generation started'))
       onCreated(s.id)
     } catch (e) {
       toast.error(String(e))

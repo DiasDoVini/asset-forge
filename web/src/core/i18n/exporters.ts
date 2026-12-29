@@ -14,10 +14,11 @@ const EXPORTERS: Record<string, { title: string; description?: string }> = {
   '3d.print_kit': { title: tr('Print kit'), description: tr('All printable files (model or split parts + dowel pin) and a README with counts and tolerances.') },
   '3d.animation_glb': { title: tr('Animated GLB'), description: tr('glTF binary with the part hierarchy and animation clips (Unity, Godot, Unreal, Blender, three.js).') },
   '3d.animation_media': { title: tr('GIF / video'), description: tr('Turns frames rendered by the web viewer (a sprite sheet) into a GIF, MP4 or WebM.') },
+  '3d.fbx': { title: 'FBX', description: tr('FBX with embedded textures for Mixamo, AccuRIG, Cascadeur and other tools. Converted by the installed Blender.') },
   'audio.file': { title: tr('Audio file'), description: tr('WAV / OGG / MP3 / FLAC with rate, channels and variations; optional loop metadata.') },
   'map.godot': { title: tr('Godot 4 scene'), description: tr('A .tscn with the terrain mesh, water, assets (glTF), placeholders and lights, plus a Terrain3D heightmap and splat maps. Copy the folder into the project.') },
   'map.unity': { title: tr('Unity terrain'), description: tr('RAW 16-bit heightmap, splat maps and terrain layers, with an editor script (Tools > Asset Forge) that builds the Terrain and places assets, placeholders and lights.') },
-  'map.unreal': { title: tr('Unreal Engine 5 landscape'), description: tr('16-bit Landscape heightmap at a recommended size with exact import settings, weightmaps per layer and an editor Python script that imports the assets and spawns actors and lights.') },
+  'map.unreal': { title: tr('Unreal Engine 5 level'), description: tr('A package with one Python script that builds the finished level in the editor: painted Landscape, water, models, spawn points and triggers, light and navigation. On Unreal 5.9 or newer; older versions get the terrain as a mesh.') },
   'map.tiled': { title: tr('Tiled map (2D)'), description: tr('Top-down picture as an image layer plus object layers (objects, scatter, regions, paths) in .tmj.') },
   'map.topdown': { title: tr('Top-down picture'), description: tr('High-resolution top-down render, optionally with object names.') },
   'vfx.shader_code': { title: tr('Engine shader'), description: tr('Generates the shader code for Godot, Unity, XNA/tModLoader, GLSL/WebGL, Shadertoy or plain HLSL.') },
@@ -28,6 +29,8 @@ const EXPORTERS: Record<string, { title: string; description?: string }> = {
 
 // Field(description=...) of the exporters' params, keyed by the English text.
 const PARAMS: Record<string, string> = {
+  'animated: mesh, skeleton and every animation (Cascadeur, Unity, Maya); auto_rig: only the mesh in its rest pose, what Mixamo and AccuRIG ask for':
+    tr('animated: mesh, skeleton and every animation (Cascadeur, Unity, Maya); auto_rig: only the mesh in its rest pose, what Mixamo and AccuRIG ask for'),
   'OGG/MP3: 1 = best': tr('OGG/MP3: 1 = best'),
   'WAV/FLAC only': tr('WAV/FLAC only'),
   'additive effects: writes color×alpha (use additive blend in the engine)': tr('additive effects: writes color×alpha (use additive blend in the engine)'),

@@ -57,7 +57,8 @@ def _stamp_disks(g: Grid, disks: list[tuple[float, float, float]], mask: np.ndar
 
 def layers(b: Built, agent_radius: float = 0.5, max_slope: float = 35.0,
            include_scatter: bool = True) -> dict[str, np.ndarray]:
-    """Boolean masks on the build grid: water, objects, slope, walls, and walkable (none of them)."""
+    """Boolean masks on the build grid: water, objects, slope, walls, outside (the outline of the map), and walkable
+    (none of them)."""
     key = ("nav", round(agent_radius, 4), round(max_slope, 4), include_scatter)
     cache = b.__dict__.setdefault("_nav_cache", {})
     if key in cache:
@@ -74,8 +75,9 @@ def layers(b: Built, agent_radius: float = 0.5, max_slope: float = 35.0,
             if band is not None:
                 box, outside, _ = band
                 walls[box] |= outside <= 0
-    out = {"water": water, "objects": objects, "slope": slope, "walls": walls,
-           "walkable": ~(water | objects | slope | walls)}
+    outside = np.zeros(g.shape, bool) if g.outside is None else g.edge < agent_radius * 0.5
+    out = {"water": water, "objects": objects, "slope": slope, "walls": walls, "outside": outside,
+           "walkable": ~(water | objects | slope | walls | outside)}
     cache[key] = out
     return out
 
@@ -193,11 +195,17 @@ def reachable(b: Built, start: Any | None = None) -> set:
     return seen
 
 
+def walkable_ratio(b: Built, mask: np.ndarray) -> float:
+    """Share of the ground (what lies inside the outline) that can be walked."""
+    out = b.grid.outside
+    return round(float(mask.mean() if out is None else mask.sum() / max(1, int((~out).sum()))), 4)
+
+
 def stats(b: Built, mask: np.ndarray | None = None) -> dict[str, Any]:
     """{walkable_ratio, components} for extra.map.nav."""
     m = walkable(b) if mask is None else mask
     _, n = components(m)
-    return {"walkable_ratio": round(float(m.mean()), 4), "components": n}
+    return {"walkable_ratio": walkable_ratio(b, m), "components": n}
 
 
 def nav_image(b: Built, size: tuple[int, int] | None = None, agent_radius: float = 0.5,
@@ -208,6 +216,8 @@ def nav_image(b: Built, size: tuple[int, int] | None = None, agent_radius: float
     rgba[ly["walkable"]] = WALKABLE_RGBA
     rgba[~ly["walkable"]] = BLOCKED_RGBA
     rgba[ly["water"]] = WATER_RGBA
+    if b.grid.outside is not None:
+        rgba[b.grid.outside] = 0
     im = Image.fromarray(rgba, "RGBA")
     if size is not None and im.size != tuple(size):
         im = im.resize(tuple(size), Image.NEAREST)
@@ -216,4 +226,4 @@ def nav_image(b: Built, size: tuple[int, int] | None = None, agent_radius: float
 
 __all__ = ["BLOCKING_PATHS", "blockers", "cell_of", "components", "ground_label", "layers", "links", "nav_image", "path_end_label",
            "reachable", "stats",
-           "walkable"]
+           "walkable", "walkable_ratio"]

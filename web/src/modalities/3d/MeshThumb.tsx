@@ -56,14 +56,42 @@ async function renderThumb(url: string, ext: string): Promise<string> {
   return data
 }
 
-function thumbnail(url: string): Promise<string> {
-  let p = cache.get(url)
+// Rendered thumbnails stay in the browser: the next visit does not download every model again. `stamp` (creation of
+// the version) tells apart an asset that was deleted and made again under the same name.
+const STORE = "forge-mesh-thumbs-1"
+const storeKey = (url: string, stamp: string) => `${url}?thumb=${encodeURIComponent(stamp)}`
+
+async function stored(url: string, stamp: string): Promise<string | null> {
+  try {
+    const hit = await (await caches.open(STORE)).match(storeKey(url, stamp))
+    return hit ? await hit.text() : null
+  } catch {
+    return null // no Cache API (plain http from another machine)
+  }
+}
+
+async function store(url: string, stamp: string, data: string) {
+  try {
+    const c = await caches.open(STORE)
+    const all = await c.keys()
+    if (all.length > 1500) await Promise.all(all.slice(0, 500).map((k) => c.delete(k)))
+    await c.put(storeKey(url, stamp), new Response(data))
+  } catch { /* full or unavailable: it is rendered again next time */ }
+}
+
+function thumbnail(url: string, stamp: string): Promise<string> {
+  let p = cache.get(storeKey(url, stamp))
   if (!p) {
     const ext = extOf(url)
-    p = queue.then(() => renderThumb(url, ext))
-    queue = p.catch(() => undefined)
-    cache.set(url, p)
-    p.catch(() => cache.delete(url))
+    p = stored(url, stamp).then((hit) => {
+      if (hit) return hit
+      const made = queue.then(() => renderThumb(url, ext))
+      queue = made.catch(() => undefined)
+      void made.then((data) => store(url, stamp, data), () => undefined)
+      return made
+    })
+    cache.set(storeKey(url, stamp), p)
+    p.catch(() => cache.delete(storeKey(url, stamp)))
   }
   return p
 }
@@ -74,13 +102,13 @@ export function MeshThumb({ url, asset }: ThumbnailProps) {
 
   useEffect(() => {
     let alive = true
-    thumbnail(url)
+    thumbnail(url, asset.created)
       .then((src) => alive && setResult({ url, src }))
       .catch(() => alive && setResult({ url, src: null }))
     return () => {
       alive = false
     }
-  }, [url])
+  }, [url, asset.created])
 
   const current = result?.url === url ? result : undefined
   const src = current?.src

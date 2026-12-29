@@ -24,6 +24,7 @@ from . import animlib
 from . import geometry as g
 from .anim_pipelines import load_rig, write_rig
 from .edit_pipelines import _load_y_up, find_source_image
+from .generation import free_memory
 from .geometry import skeleton as sk
 from .geometry.anim import SKIN_KEY, Clip, Clips, Part, Rig, Skin
 from .geometry.deform import deformation_report, posed_mesh
@@ -338,15 +339,6 @@ PROP_PROMPT = (
     "style. Plain white background, soft even lighting, no shadows.")
 
 
-def _free_vram(url: str) -> None:
-    import httpx
-
-    try:
-        httpx.post(url.rstrip("/") + "/free", json={"unload_models": True, "free_memory": True}, timeout=10)
-    except Exception:
-        pass
-
-
 def _source_image(ctx: Context) -> tuple[Image.Image, str]:
     files = ctx.input_files("primary") + ctx.input_files()
     img = next((f for f in files if f.suffix.lower() in IMAGE_EXTENSIONS), None)
@@ -450,7 +442,7 @@ class CharacterPipeline(Pipeline):
             img.save(path)
             files.append(OutputFile(path, "source", "image/png"))
             prop_images.append((item, path))
-        _free_vram(client.url)   # the 3D generators need the VRAM
+        free_memory(client.url)   # the 3D generators need the VRAM
 
         store = ctx.project.store
         folder = category = None

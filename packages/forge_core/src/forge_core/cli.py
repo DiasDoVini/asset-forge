@@ -835,13 +835,21 @@ def map_new(template: str = typer.Argument("moba", help="moba, moba_vr, battle_r
             theme: str = typer.Option("verdant_fantasy", "--theme", "-t"),
             size: Optional[float] = typer.Option(None, help="side in meters"), seed: int = 1,
             lanes: Optional[int] = typer.Option(None, help="moba, moba_vr: number of lanes"),
+            shape: str = typer.Option("", help="rectangle, circle, triangle, polygon or ring (empty = a square)"),
+            length: Optional[float] = typer.Option(None, help="meters from top to bottom, when it is not a square"),
+            sides: int = typer.Option(6, help="polygon: number of sides"),
+            outline: Optional[str] = typer.Option(None, help="2D asset whose silhouette is the shape"),
+            ready: str = typer.Option("", help="country or state (BRA, BR-SP), when the ready outlines are installed"),
+            body: str = typer.Option("", help="none, plate, block (cube, cylinder) or floating"),
+            thickness: Optional[float] = typer.Option(None, help="meters of the body"),
             kit: str = typer.Option("", help="model kit: starter, or an installed pack"),
             density: float = 1.0, prompt: str = typer.Option("", help="fill from a prompt after the layout"),
             name: Optional[str] = None, folder: Optional[str] = typer.Option(None, "--folder", "-f"),
             project: Optional[str] = ProjOpt, as_json: bool = JsonOpt) -> None:
     """Generates a map (pipeline map.generate) and saves it as a new asset."""
     params: dict[str, Any] = {"template": template, "theme": theme, "seed": seed, "lanes": lanes,
-                              "density": density, "prompt": prompt, "name": name or "", "kit": kit}
+                              "density": density, "prompt": prompt, "name": name or "", "kit": kit, "shape": shape, "length": length, "sides": sides,
+                              "outline_asset": outline, "ready_outline": ready, "body": body, "thickness": thickness}
     if size:
         params["size"] = size
     _run_and_report(_project(project), "map.generate", params, None, name, [], as_json, folder=folder)
@@ -902,6 +910,23 @@ def map_export(ref: str, engine: list[str] = typer.Option(["all"], "--engine", "
     _out(result, as_json, str(Path(out).resolve()))
 
 
+@map_app.command("unreal")
+def map_unreal(folder: Path = typer.Argument(..., help="exported package (folder with import_map.py)"),
+               uproject: Path = typer.Option(..., "--project", "-p", help="the .uproject, closed in the editor"),
+               engine: Optional[str] = typer.Option(None, help="engine folder (empty = the version the project asks for)"),
+               as_json: bool = JsonOpt) -> None:
+    """Builds an exported map as a level of an Unreal project, without opening the editor."""
+    from forge_map.engines.unreal_run import import_package
+
+    try:
+        r = import_package(folder, uproject, engine=engine, log=lambda s: None if as_json else typer.echo(s))
+    except (OSError, RuntimeError) as e:
+        _fail(str(e), as_json)
+    _out(r, as_json, "\n".join([r["level"], *(f"{n} {k}" for k, n in r["made"].items()), *(f"! {w}" for w in r["warnings"] + r["errors"])]))
+    if not r["ok"]:
+        raise typer.Exit(1)
+
+
 @map_app.command("render")
 def map_render(file: Path = typer.Argument(..., help="map document (map.json)"),
                out: Path = typer.Option(Path("map.png"), "--out", "-o"), size: int = 2048,
@@ -914,3 +939,10 @@ def map_render(file: Path = typer.Argument(..., help="map document (map.json)"),
     d = mdoc.parse(file.read_text(encoding="utf-8"))
     render(build(d), RenderOptions(size=size, labels=labels)).save(out)
     _out({"file": str(out.resolve())}, as_json, str(out.resolve()))
+
+
+# ---------------------------------------------------------------- connected tools (Unreal, Blender, Mixamo...)
+
+from . import bridge_cli  # noqa: E402
+
+bridge_cli.register(app, _project, _out, _fail, _parse_value, ProjOpt, JsonOpt)

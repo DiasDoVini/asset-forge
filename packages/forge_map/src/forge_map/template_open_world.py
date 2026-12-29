@@ -7,8 +7,10 @@ import math
 
 import numpy as np
 
+from forge_core.i18n import tr
+
 from .doc import MapDoc, MapPath, MaterialRule, RiverSection, TerrainOp, Tunnel
-from .template_base import Option, TemplateParams, _base_doc, _rule
+from .template_base import Option, TemplateParams, _base_doc, _rule, inland
 from .template_battle_royale import _dense, _route, _spots
 from .template_games import Plan, oval
 from .themes import Theme
@@ -40,8 +42,12 @@ def open_world(p: TemplateParams, th: Theme) -> MapDoc:
     k = Plan(d)
     ang = float(rng.uniform(0, 2 * math.pi))
     mx, my = 0.5 + math.cos(ang) * 0.3, 0.5 + math.sin(ang) * 0.3
+    border, room = inland(d, 128)
+    if p.outline is not None:
+        mx, my = (v / S for v in _spots(border > border.max() * 0.6, border / border.max(), 1, 0, S, rng)[0])
+    R_ = S * room                                           # narrow shapes get smaller places, closer to each other
     for r, h in ((0.17, 0.16), (0.11, 0.16), (0.06, 0.14)):
-        d.terrain.ops.append(TerrainOp(type="raise", points=[k.u((mx, my))], radius=r * S, strength=h))
+        d.terrain.ops.append(TerrainOp(type="raise", points=[k.u((mx, my))], radius=r * R_, strength=h))
 
     def survey() -> tuple[np.ndarray, np.ndarray]:
         hm, g = evaluate(d)
@@ -60,17 +66,32 @@ def open_world(p: TemplateParams, th: Theme) -> MapDoc:
         return [((c + 0.5) / m * S, (r + 0.5) / m * S) for r, c in way]
 
     yy, xx = np.mgrid[0:m, 0:m]
-    border = np.minimum.reduce([xx, yy, m - 1 - xx, m - 1 - yy]) * S / m
+    border = np.minimum.reduce([xx, yy, m - 1 - xx, m - 1 - yy]) * S / m if p.outline is None else inland(d, m)[0]
     wet = np.zeros((m, m), bool)
     if with_river:
         # from the foot of the peak to the far side, along the low ground; it gets wider on its way
         source = (mx + (0.5 - mx) * 0.45, my + (0.5 - my) * 0.45)
+        if p.outline is not None:                           # the middle of the map can be a hole
+            gap = np.hypot((xx + 0.5) / m - source[0], (yy + 0.5) / m - source[1])
+            r, c = np.unravel_index(int(np.argmin(np.where(border > border.max() * 0.5, gap, np.inf))), gap.shape)
+            source = (c + 0.5) / m, (r + 0.5) / m
+        away = np.hypot((xx + 0.5) / m - mx, (yy + 0.5) / m - my)
         far = (border == 0) & (np.hypot(xx / m - mx, yy / m - my) > 0.62)
+        if p.outline is not None:                           # the ground at the edge, on the far side
+            rim = np.abs(border) < S / m * 1.5
+            far = rim & (away > away[rim].max() * 0.7)
         end = np.unravel_index(int(np.argmin(np.where(far, h, np.inf))), h.shape)
-        way = _route(1 + (h - h.min()) * 0.35 + slope * 0.05, cell(k.u(source)), (int(end[0]), int(end[1])))
+        shore = 0.0
+        if p.outline is not None:                           # away from the edge until it leaves: around a hole, not along it
+            shore = 25 * np.clip(1 - border / max(1.0, border.max() * 0.7), 0, 1) ** 2
+        way = _route(1 + (h - h.min()) * 0.35 + slope * 0.05 + shore + np.where(border < 0, 500, 0), cell(k.u(source)), (int(end[0]), int(end[1])))
         line = metres(way)
         x, y = line[-1]                                     # out of the map, over the edge it is closest to
         out = min(((0.0, y), (S, y), (x, 0.0), (x, S)), key=lambda q: math.dist(q, (x, y)))
+        if p.outline is not None:
+            off = np.argwhere(border < -S * 0.03)
+            r, c = min(off, key=lambda v: math.dist(((v[1] + 0.5) / m * S, (v[0] + 0.5) / m * S), (x, y))) if len(off) else way[-1]
+            out = (c + 0.5) / m * S, (r + 0.5) / m * S
         w = max(5.0, S * 0.012)
         d.paths.append(MapPath(id="path-river", name="River", kind="river", width=round(w, 1), carve=1.2, bank=0.5,
                                points=[(round(a, 1), round(b, 1)) for a, b in (line[0], *line[4:-3:6], out)],
@@ -82,17 +103,20 @@ def open_world(p: TemplateParams, th: Theme) -> MapDoc:
             wet[r, c] = True
         h, slope = survey()
     dry = ndimage.distance_transform_edt(~wet) * S / m if wet.any() else np.full((m, m), S)
-    ok = (border > S * 0.09) & (dry > S * 0.055) & (np.hypot((xx + 0.5) / m - mx, (yy + 0.5) / m - my) > 0.13)
-    spots = _spots(ok, np.clip(1 - slope / 28, 0, 1), len(PLACES), S * 0.14, S, rng)
+    ok = (border > R_ * 0.09) & (dry > R_ * 0.055) & (np.hypot((xx + 0.5) / m - mx, (yy + 0.5) / m - my) > 0.13 * room)
+    spots = _spots(ok, np.clip(1 - slope / 28, 0, 1), len(PLACES), R_ * 0.14, S, rng)
+    if p.outline is not None and len(spots) < 3:
+        raise ValueError(tr("this shape has no room for an open world at {size} m: make it bigger or wider", size=round(S)))
     pois = []
     for (key, name, r, houses, what), q in zip(PLACES, spots):
+        r *= room
         title = th.name(f"poi_{key}", name)
         k.region(f"poi-{key}", title, "town", oval(q[0] / S, q[1] / S, r, r * 0.85, 14), material="plaza" if what == "town" else "ground2",
                  height=round(float(np.clip(h[cell(q)] / hs, 0.05, 0.95)), 3), feather=r * S * 0.5)
         pois.append((key, title, r, houses, what, q))
 
     # ---- roads: each place to the closest one already joined
-    cost = 1 + (slope / 9) ** 2 + np.where(dry < S / m * 1.5, 25, 0) + np.where(border < S * 0.04, 40, 0)
+    cost = 1 + (slope / 9) ** 2 + np.where(dry < S / m * 1.5, 25, 0) + np.where(border < R_ * 0.04, 40, 0) + np.where(border < 6, 1000, 0) * (p.outline is not None)
     joined = [0]
     while len(joined) < len(pois):
         i, j = min(((i, j) for i in joined for j in range(len(pois)) if j not in joined), key=lambda e: math.dist(pois[e[0]][5], pois[e[1]][5]))
@@ -138,8 +162,8 @@ def open_world(p: TemplateParams, th: Theme) -> MapDoc:
     # ---- a cave through the mountain, where both ends are lowest
     best = None
     for t in np.linspace(0, math.pi, 12, endpoint=False):
-        ends = [k.u((mx + math.cos(t) * 0.11 * s, my + math.sin(t) * 0.11 * s)) for s in (-1, 1)]
-        if all(S * 0.03 < v < S * 0.97 for q in ends for v in q) and all(dry[cell(q)] > 15 for q in ends):
+        ends = [k.u((mx + math.cos(t) * 0.11 * room * s, my + math.sin(t) * 0.11 * room * s)) for s in (-1, 1)]
+        if all(border[cell(q)] > 0 for q in ends) and all(S * 0.03 < v < S * 0.97 for q in ends for v in q) and all(dry[cell(q)] > 15 for q in ends):
             line = np.linspace(ends[0], ends[1], 24)        # no road may run into the open way down
             if np.hypot(line[:, None, 0] - roads[None, :, 0], line[:, None, 1] - roads[None, :, 1]).min() < 12:
                 continue

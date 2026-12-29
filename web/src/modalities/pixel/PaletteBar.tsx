@@ -47,7 +47,7 @@ export function PaletteBar({ palette, group, onGroup, allowed, legend, color, on
               style={{ background: intToHex(c), color: lum(c) > 140 ? '#000' : '#fff' }}
             >
               {ch}
-              {i < 9 && <span className="absolute top-0 left-0.5 text-[8px] font-normal opacity-60">{i + 1}</span>}
+              {i < 9 && <span className="absolute top-0 left-0.5 text-[8px] font-normal">{i + 1}</span>}
             </button>
           )
         })}

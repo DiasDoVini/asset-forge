@@ -7,6 +7,7 @@ import { AnimationViewer } from "./anim/AnimationViewer"
 import { CharacterPanel } from "./anim/CharacterPanel"
 import { RigEditor } from "./anim/RigEditor"
 import { SkeletonEditor } from "./anim/SkeletonEditor"
+import { CharacterBuildPanel } from "./character/CharacterBuildPanel"
 import { MeshEditor } from "./editor/MeshEditor"
 import { MeshInfoPanel } from "./MeshInfoPanel"
 import { MeshThumb } from "./MeshThumb"
@@ -15,6 +16,7 @@ import { PaintEditor } from "./paint/PaintEditor"
 import { RefineEditor } from "./refine/RefineEditor"
 import { CloudField } from "./CloudField"
 import { GeneratorField } from "./GeneratorField"
+import { SkyViewer } from "./SkyViewer"
 import { SideViewsField } from "./SideViewsField"
 import { isMeshFile } from "./mesh"
 import { tr } from '@/core/i18n'
@@ -29,6 +31,7 @@ registerModality({
     { id: "mesh", match: isMeshFile, component: MeshViewer, priority: 10 },
     // the animation asset's primary file: plays its clips
     { id: "animation", match: (f) => f.path.endsWith("animated.glb"), component: AnimationViewer, priority: 20 },
+    { id: "sky", match: (f) => /\.(hdr|exr)$/i.test(f.path), component: SkyViewer, priority: 10 },
   ],
   thumbnail: MeshThumb,
   fields: {
@@ -71,6 +74,15 @@ registerModality({
       placement: "tab",
       component: SkeletonEditor,
       when: (a) => a.modality === "3d" && (a.kind === "mesh" ? hasMesh(a) : a.kind === "animation" && (a.extra?.animation as { type?: string } | undefined)?.type === "skeleton"),
+    },
+    {
+      // guided build of a character, head and body apart: from its concept, or a build that was started
+      id: "character-parts",
+      title: tr('Character by parts'),
+      placement: "tab",
+      component: CharacterBuildPanel,
+      when: (a) => !!a.extra?.character_build
+        || (a.modality === "2d" && a.kind === "image" && a.files.some((f) => f.role === "primary" && /\.(png|jpe?g|webp)$/i.test(f.path))),
     },
     {
       // concept (2D image or mesh) -> animatable character; rigged character -> more library animations

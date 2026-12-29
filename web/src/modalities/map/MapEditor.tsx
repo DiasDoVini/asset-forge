@@ -3,12 +3,13 @@
 // paint material, paint tiles (auto-tiled terrain cells), pan. Symmetric editing mirrors objects and strokes (MOBA maps are point-symmetric).
 // The 3D view (toolbar 2D/3D) edits the same document in place: select and drag objects over the ground, place
 // objects, sculpt and paint with a brush on the terrain, and walk or fly through the map.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useDeferredValue } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Cable, Eye, EyeOff, Grid3x3, Hand, Layers, LayoutGrid, Loader2, Maximize, Mountain, MousePointer2, Paintbrush, PanelRightClose, PanelRightOpen,
-  Cloud, CircleDashed, Pentagon, Redo2, Save, Spline, Tag, TrainFrontTunnel, Undo2, MapPin, Box, Square,
+  Cloud, CircleDashed, Shapes, Pentagon, Redo2, Save, Spline, Tag, TrainFrontTunnel, Undo2, MapPin, Box, Square,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import type { Project } from '@/core/api'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -16,17 +17,20 @@ import { cn } from '@/lib/utils'
 import { tr } from '@/core/i18n'
 import { drawMap, objectRadius, type Selection } from './draw'
 import {
-  blob, clampToMap, fitView, hitTest, insertVertex, islandAt, mirrorPoint, mirrorRotation, moveIsland, newId, otherTeam, round2,
+  blob, clampToMap, fitView, hitTest, insertVertex, islandAt, mirrorFrame, mirrorPoint, mirrorRotation, moveIsland, newId, otherTeam, round2,
   rotationToward, shapePoints, snap, standOn, thinStroke, toWorld, withShape, zoomAt, type ShapeType, type Symmetry, type View,
 } from './geometry'
 import { useHistory } from './history'
 import { AssetsPanel, InspectorPanel, LayersPanel, ReportPanel, ScatterPanel } from './panels'
+import { shownName } from './names'
+import { ShapeToolbar, useShapeTool } from './ShapeTool'
+import { onMap, outlineLines } from './shape'
 import { defaultCell, MAX_TILE_BRUSH, paintTiles, TILE_EMPTY, tileTerrains } from './tiles'
 import { MapScene, type Edit3D } from './scene3d/MapScene'
 import type { SculptMode } from './scene3d/terrain'
 import { docRefs, mapApi, PATH_KINDS, REGION_KINDS, type Evaluation, type Bridge, type Island, type Kind, type MapDoc, type MapObject, type PathKind, type Point, type RegionKind, type ResolvedRef, type Tunnel } from './types'
 
-export type Tool = 'select' | 'object' | 'path' | 'region' | 'island' | 'bridge' | 'tunnel' | 'sculpt' | 'paint' | 'tiles' | 'pan'
+export type Tool = 'select' | 'object' | 'path' | 'region' | 'island' | 'bridge' | 'tunnel' | 'sculpt' | 'paint' | 'tiles' | 'shape' | 'pan'
 export type ToolOptions = {
   kind: string
   team: string | null
@@ -68,6 +72,7 @@ const TOOLS: { id: Tool; icon: typeof Hand; label: string; key: string }[] = [
   { id: 'sculpt', icon: Mountain, label: tr('Sculpt terrain (S)'), key: 's' },
   { id: 'paint', icon: Paintbrush, label: tr('Paint material (B)'), key: 'b' },
   { id: 'tiles', icon: LayoutGrid, label: tr('Paint tiles: auto-tiled terrain cells (T)'), key: 't' },
+  { id: 'shape', icon: Shapes, label: tr('Shape of the map: move its points, draw pieces and holes (M)'), key: 'm' },
   { id: 'pan', icon: Hand, label: tr('Pan (H, or middle button / Space)'), key: 'h' },
 ]
 
@@ -141,6 +146,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
   }))
   const [selection, setSelection] = useState<Selection>(null)
   const [view3d, setView3d] = useState(false)
+  const scene3d = useDeferredValue(view3d)   // the loading message is painted before the heavy 3D scene mounts
   const move3d = useRef<{ ids: string[]; mirror: boolean; doc: MapDoc; sel: NonNullable<Selection>; start: Point } | null>(null)
   const [side, setSide] = useState<SideTab>('inspector')
   const [panel, setPanel] = useState(!compact)
@@ -161,6 +167,8 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
   const space = useRef(false)
   const [size, setSize] = useState({ w: 800, h: 600 })
   const autoFit = useRef(true) // keep fitting on resize until the user pans or zooms
+
+  const shape = useShapeTool(doc, hist, tool === 'shape')
 
   // ---- canvas size and initial fit
   useEffect(() => {
@@ -229,8 +237,9 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     const extra = selection?.type === 'object' && drag.current?.mode === 'move' ? drag.current.ids.filter((i) => i !== selection.id) : []
     drawMap(ctx, {
-      doc, view, base: evalState.img, scatter: null, kinds, refs, selection, extraSelection: extra, draft,
-      draftClosed: tool === 'region', cursor, stale, zones,
+      doc, view, base: evalState.img, scatter: null, kinds, refs, selection, extraSelection: extra, draft: tool === 'shape' ? shape.draft : draft,
+      shape: outlineLines(doc) || tool === 'shape' ? { lines: outlineLines(doc) ?? [[[0, 0], [doc.size[0], 0], doc.size, [0, doc.size[1]]]], ...shape.handles } : null,
+      draftClosed: tool === 'region' || tool === 'shape', cursor: tool === 'shape' && !shape.pointing ? null : cursor, stale, zones,
       draftWidth: tool === 'tunnel' ? opts.tunnelWidth : tool === 'bridge' ? opts.bridgeWidth : 0,
       circle: tool === 'island' && drag.current?.mode === 'span' ? { at: drag.current.start, radius: Math.hypot(drag.current.end[0] - drag.current.start[0], drag.current.end[1] - drag.current.start[1]) } : null, brush: tool === 'sculpt' || tool === 'paint' ? opts.brush : tool === 'tiles' ? (opts.tileBrush * tileCell) / 2 : null, grid, labels, hidden, tileColors,
     }, size.w, size.h)
@@ -248,13 +257,17 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
 
   /** The mirrored partner of an object: same kind at the symmetric point (within 1.5 m). */
   const partnerOf = (o: MapObject): MapObject | null => {
-    const m = mirrorPoint([o.x, o.y], doc.size, opts.symmetry)
+    const m = mirrorPoint([o.x, o.y], mirrorFrame(doc), opts.symmetry)
     if (!m) return null
     const near = doc.objects.filter((x) => x.id !== o.id && x.kind === o.kind && Math.hypot(x.x - m[0], x.y - m[1]) < 1.5)
     return near[0] ?? null
   }
 
   const placeObject = (p: Point, on: string | null = islandAt(doc, p[0], p[1])?.id ?? null) => {
+    if (!on && !onMap(doc, p[0], p[1])) {
+      toast.message(tr('There is no ground there: it is outside the shape of the map.'))
+      return
+    }
     const k = kinds.get(opts.kind)
     const base: MapObject = {
       id: newId('obj-'), name: '', kind: opts.kind, asset: null, x: round2(p[0]), y: round2(p[1]), z: 0, rotation: 0, scale: 1,
@@ -263,8 +276,8 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
     // face the map center by default
     base.rotation = Math.round(rotationToward(base.x, base.y, doc.size[0] / 2, doc.size[1] / 2))
     const add = [base]
-    const m = mirrorPoint(p, doc.size, opts.symmetry)
-    if (m && Math.hypot(m[0] - p[0], m[1] - p[1]) > 1) {
+    const m = mirrorPoint(p, mirrorFrame(doc), opts.symmetry)
+    if (m && Math.hypot(m[0] - p[0], m[1] - p[1]) > 1 && (on || onMap(doc, m[0], m[1]))) {
       add.push({ ...base, id: newId('obj-'), x: round2(m[0]), y: round2(m[1]), rotation: Math.round(mirrorRotation(base.rotation, opts.symmetry)), team: otherTeam(doc, base.team),
         on: base.on ? islandAt(doc, m[0], m[1])?.id ?? null : null })
     }
@@ -283,9 +296,9 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
       thickness: round2(Math.max(4, r * 0.75)), relief: 0.6, roughness: 0.5, smooth: true, material: null, side_material: null, seed, team: null, layer: 'islands',
     }
     const islands = [base]
-    const m = mirrorPoint(at, doc.size, opts.symmetry)
+    const m = mirrorPoint(at, mirrorFrame(doc), opts.symmetry)
     if (m && Math.hypot(m[0] - at[0], m[1] - at[1]) > r) {
-      islands.push({ ...base, id: newId('island-'), polygon: rounded(base.polygon.map((q) => mirrorPoint(q, doc.size, opts.symmetry)!)) })
+      islands.push({ ...base, id: newId('island-'), polygon: rounded(base.polygon.map((q) => mirrorPoint(q, mirrorFrame(doc), opts.symmetry)!)) })
     }
     const pads: MapObject[] = []
     if (opts.islandPad) {
@@ -299,7 +312,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
         scale: 1, radius: null, team: null, layer: 'objects', props: { target: rounded([to])[0] }, on: null,
       })
       pads.push(pad(newId('obj-'), from, at))
-      if (islands.length > 1) pads.push(pad(newId('obj-'), mirrorPoint(from, doc.size, opts.symmetry)!, m!))
+      if (islands.length > 1) pads.push(pad(newId('obj-'), mirrorPoint(from, mirrorFrame(doc), opts.symmetry)!, m!))
     }
     hist.commit(withLayer({ ...doc, islands: [...(doc.islands ?? []), ...islands], objects: [...doc.objects, ...pads] }, 'islands'))
     setSelection({ type: 'island', id: base.id })
@@ -308,7 +321,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
   /** A bridge or a tunnel along the points, and its mirrored copy. */
   const addLine = (kind: 'bridge' | 'tunnel', pts: Point[]) => {
     if (pts.length < 2 || Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 2) return
-    const mp = pts.map((p) => mirrorPoint(p, doc.size, opts.symmetry))
+    const mp = pts.map((p) => mirrorPoint(p, mirrorFrame(doc), opts.symmetry))
     const lines = [rounded(pts)]
     // a line through the center is its own mirror image
     if (mp.every(Boolean) && Math.hypot(mp[0]![0] - pts[pts.length - 1][0], mp[0]![1] - pts[pts.length - 1][1]) > 2) lines.push(rounded(mp as Point[]))
@@ -340,7 +353,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
         closed: false, smooth: true, team: null, layer: 'paths',
       }
       const paths = [...doc.paths, path]
-      const mp = pts.map((p) => mirrorPoint(p, doc.size, opts.symmetry))
+      const mp = pts.map((p) => mirrorPoint(p, mirrorFrame(doc), opts.symmetry))
       if (mp.every(Boolean) && opts.pathKind !== 'lane') paths.push({ ...path, id: newId('path-'), points: (mp as Point[]).map((p) => [round2(p[0]), round2(p[1])] as Point) })
       hist.commit({ ...doc, paths })
       setSelection({ type: 'path', id })
@@ -351,7 +364,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
         height: null, feather: 4, team: opts.regionKind === 'base' ? opts.team : null, layer: 'regions',
       }
       const regions = [...doc.regions, region]
-      const mp = pts.map((p) => mirrorPoint(p, doc.size, opts.symmetry))
+      const mp = pts.map((p) => mirrorPoint(p, mirrorFrame(doc), opts.symmetry))
       if (mp.every(Boolean)) regions.push({ ...region, id: newId('region-'), polygon: (mp as Point[]).map((p) => [round2(p[0]), round2(p[1])] as Point), team: otherTeam(doc, region.team) })
       hist.commit({ ...doc, regions })
       setSelection({ type: 'region', id })
@@ -366,7 +379,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
       line = [line[0], line[line.length - 1]]
       if (Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]) < 1) return
     }
-    const mirrored = line.map((p) => mirrorPoint(p, doc.size, opts.symmetry))
+    const mirrored = line.map((p) => mirrorPoint(p, mirrorFrame(doc), opts.symmetry))
     const both = mirrored.every(Boolean) ? [line, (mirrored as Point[]).map((p) => [round2(p[0]), round2(p[1])] as Point)] : [line]
     if (tool === 'sculpt') {
       const ops = both.map((points) => ({ type: sculpt, points, radius: opts.brush, strength: opts.strength, height: sculpt === 'flatten' ? height : null }))
@@ -387,6 +400,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
       return
     }
     if (e.button !== 0) return
+    if (tool === 'shape') return shape.down(p, tolerance(), e.altKey)
     if (tool === 'object') return placeObject(clampToMap(p, doc.size))
     if (tool === 'path' || tool === 'region') {
       setDraft((d) => [...(d ?? []), clampToMap(p, doc.size)])
@@ -435,6 +449,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
     const p = world(e)
     setCursor(p)
     const d = drag.current
+    if (tool === 'shape' && !d) return shape.move(p)
     if (!d) return
     if (d.mode === 'pan') {
       autoFit.current = false
@@ -468,6 +483,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
 
   const onPointerUp = () => {
     const d = drag.current
+    if (tool === 'shape' && !d) return shape.up(tolerance())
     drag.current = null
     if (d?.mode === 'stroke') finishStroke(d.points)
     if (d?.mode === 'span') {
@@ -522,7 +538,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
       const copy = (from: MapObject, nid: string, at: Point): MapObject => ({ ...from, id: nid, x: round2(at[0]), y: round2(at[1]), on: standOn(doc, at[0], at[1], from) })
       const add = [copy(o, id, [x, y])]
       const partner = partnerOf(o)
-      if (partner) add.push(copy(partner, newId('obj-'), mirrorPoint([x, y], doc.size, opts.symmetry)!))
+      if (partner) add.push(copy(partner, newId('obj-'), mirrorPoint([x, y], mirrorFrame(doc), opts.symmetry)!))
       hist.commit({ ...doc, objects: [...doc.objects, ...add] })
     } else {
       const pts = shapePoints(doc, selection.type, selection.id)
@@ -545,7 +561,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
       objects: hist.value.objects.map((o) => {
         if (o.id === lead) return { ...o, x: round2(q[0]), y: round2(q[1]), on: on === undefined ? standOn(doc, q[0], q[1], o) : on }
         if (o.id === partner && mirror) {
-          const m = mirrorPoint(q, doc.size, opts.symmetry)!
+          const m = mirrorPoint(q, mirrorFrame(doc), opts.symmetry)!
           return { ...o, x: round2(m[0]), y: round2(m[1]), on: standOn(doc, m[0], m[1], o) }
         }
         return o
@@ -607,7 +623,9 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      // a list just used keeps the focus, and has no undo of its own
+      const undoInList = t?.tagName === 'SELECT' && (e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())
+      if (t && !undoInList && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       if (e.type === 'keyup') {
         if (e.code === 'Space') space.current = false
         return
@@ -628,6 +646,8 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
       } else if (mod && e.key.toLowerCase() === 'd') {
         e.preventDefault()
         duplicateSelection()
+      } else if (tool === 'shape' && shape.key(e.key)) {
+        e.preventDefault()
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         deleteSelection()
       } else if (e.key === 'Escape') {
@@ -749,13 +769,14 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
               </NativeSelect>
             ) : (
               <NativeSelect size="sm" aria-label={tr('Material')} value={opts.material} onChange={(e) => set('material', e.target.value)}>
-                {doc.materials.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+                {doc.materials.map((m) => <option key={m.id} value={m.id}>{shownName(m)}</option>)}
               </NativeSelect>
             )}
             <NumberField label={tr('brush')} value={opts.brush} min={0.5} step={0.5} onChange={(v) => set('brush', v)} />
             <NumberField label={tr('strength')} value={opts.strength} min={0.05} max={1} step={0.05} onChange={(v) => set('strength', v)} />
           </>
         )}
+        {tool === 'shape' && <ShapeToolbar shape={shape} />}
         {tool === 'tiles' && (
           <>
             <NativeSelect size="sm" aria-label={tr('Tile terrain')} value={tileTerrain} onChange={(e) => set('tileTerrain', e.target.value)}>
@@ -798,8 +819,9 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
         {/* canvas */}
         <div ref={box} className="relative min-w-0 flex-1 overflow-hidden bg-[#111316]">
           {view3d && (
-            <div className="absolute inset-0 z-10">
-              <MapScene project={project.slug} doc={doc} mapRef={mapRef} scatter={scene3dScatter} edit={edit3d} className="min-h-0" />
+            <div className="absolute inset-0 z-10 bg-[#111316]">
+              {scene3d ? <MapScene project={project.slug} doc={doc} mapRef={mapRef} scatter={scene3dScatter} edit={edit3d} className="min-h-0" />
+                : <p role="status" className="flex h-full items-center justify-center gap-2 text-sm text-white/80"><Loader2 className="size-4 animate-spin" />{tr('Loading terrain…')}</p>}
             </div>
           )}
           <canvas
@@ -810,7 +832,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerLeave={() => setCursor(null)}
-            onDoubleClick={(e) => (tool === 'select' ? addVertex(world(e)) : finishDraft())}
+            onDoubleClick={(e) => (tool === 'shape' ? shape.double(world(e), tolerance()) : tool === 'select' ? addVertex(world(e)) : finishDraft())}
             onWheel={onWheel}
             onContextMenu={(e) => e.preventDefault()}
             aria-label={tr('Map canvas')}
@@ -824,9 +846,9 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
             {evalState.error && <span className="text-red-300">{evalState.error}</span>}
           </div>
           {report && (
-            <button type="button" className={cn('absolute top-2 right-2 rounded px-2 py-1 text-xs font-medium', report.ok ? 'bg-emerald-600/90 text-white' : 'bg-destructive/90 text-white')}
+            <button type="button" className={cn('absolute rounded px-2 py-1 text-xs font-medium', view3d ? 'bottom-10 left-2 z-20' : 'top-2 right-2', report.ok ? 'bg-emerald-600/90 text-white' : 'bg-destructive/90 text-white')}
               onClick={() => { setSide('report'); setPanel(true) }}>
-              {report.ok ? tr('Validators pass') : tr('{count} validator errors', { count: errors })}
+              {report.ok ? tr('Validators pass') : errors === 1 ? tr('1 validator error') : tr('{count} validator errors', { count: errors })}
             </button>
           )}
         </div>
@@ -842,7 +864,7 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
             ))}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            {side === 'inspector' && <InspectorPanel project={project} doc={doc} kinds={kinds} catalog={catalog.data} selection={selection} refs={refs} commit={hist.commit} onDelete={deleteSelection} mapRef={mapRef} onTextures={onTextures && !saving ? (n) => onTextures(hist.value, n) : undefined} />}
+            {side === 'inspector' && <InspectorPanel project={project} doc={doc} kinds={kinds} catalog={catalog.data} selection={selection} refs={refs} report={report} onEditShape={() => { setView3d(false); setTool('shape') }} commit={hist.commit} onDelete={deleteSelection} mapRef={mapRef} onTextures={onTextures && !saving ? (n) => onTextures(hist.value, n) : undefined} />}
             {side === 'scatter' && <ScatterPanel project={project} doc={doc} kinds={kinds} commit={hist.commit} evaluation={evalState.data} />}
             {/* kept mounted: it owns the generation queue and its job events */}
             <div hidden={side !== 'assets'}><AssetsPanel project={project} doc={doc} kinds={kinds} refs={refs} commit={hist.commit} getDoc={() => hist.value} /></div>
@@ -852,9 +874,9 @@ export function MapEditor({ project, initial, onSave, onTextures, saving, saveLa
           <div className="flex flex-wrap items-center gap-1 border-t px-3 py-1.5 text-[11px] text-muted-foreground">
             <Layers className="size-3" />
             {doc.layers.map((l) => (
-              <button key={l.id} type="button" className="flex items-center gap-0.5 rounded px-1 hover:bg-muted" title={tr('Show/hide {layer}', { layer: l.name || l.id })}
+              <button key={l.id} type="button" className="flex items-center gap-0.5 rounded px-1 hover:bg-muted" title={tr('Show/hide {layer}', { layer: shownName(l) })}
                 onClick={() => setHidden((h) => { const n = new Set(h); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n })}>
-                {hidden.has(l.id) ? <EyeOff className="size-3" /> : <Eye className="size-3" />}{l.name || l.id}
+                {hidden.has(l.id) ? <EyeOff className="size-3" /> : <Eye className="size-3" />}{shownName(l)}
               </button>
             ))}
           </div>

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '../api'
@@ -6,7 +7,8 @@ import { JobList, type JobFilter } from '../components/JobList'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { PageBody, PageHeader } from '../components/PageHeader'
+import { ActivityHeader } from '../components/ActivityHeader'
+import { PageBody } from '../components/PageHeader'
 import { tr } from '@/core/i18n'
 
 const FILTERS: { id: JobFilter; title: string }[] = [
@@ -18,7 +20,9 @@ const FILTERS: { id: JobFilter; title: string }[] = [
 
 export default function JobsPage() {
   const [filter, setFilter] = useState<JobFilter>('all')
-  const [project, setProject] = useState('')
+  const [search, setSearch] = useSearchParams()
+  const project = search.get('project') ?? ''   // the sidebar opens it filtered by the open project
+  const setProject = (v: string) => setSearch(v ? { project: v } : {}, { replace: true })
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
   const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => api.jobs({ limit: 300 }) })
   const qc = useQueryClient()
@@ -32,10 +36,7 @@ export default function JobsPage() {
 
   return (
     <PageBody>
-        <PageHeader
-          title={tr('Job history')}
-          description={<>{tr('Jobs from the UI, the CLI and agents (MCP), kept even after the server restarts. Failed? “Try again” repeats with the same parameters; “Edit and retry” opens the filled-in form.')}</>}
-        />
+        <ActivityHeader current="jobs" description={tr('Everything that was created or is in the queue, from the interface, the CLI and agents.')} />
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Tabs value={filter} onValueChange={(v) => setFilter(v as JobFilter)}>
             <TabsList>

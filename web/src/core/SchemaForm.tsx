@@ -1,7 +1,9 @@
 // Generic form built from the JSON schema (pydantic) of a pipeline's params.
 // Only sends fields the user changed; the rest uses the server default.
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { ChevronRight } from 'lucide-react'
 import type { JsonSchema } from './api'
+import { fieldLabel, optionLabel } from './fields'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -24,6 +26,8 @@ export type SchemaFormProps = {
   // overrides rendering of specific fields (e.g. asset picker)
   custom?: Record<string, (ctx: FieldCtx) => ReactNode>
   className?: string
+  // when given, only these fields show up front; the others go under a collapsed "Advanced settings"
+  essential?: Set<string>
 }
 
 const LONG_TEXT = new Set(['prompt', 'instruction', 'negative', 'system_prompt', 'notes'])
@@ -54,12 +58,11 @@ function typeOf(s: JsonSchema): string {
   return t ?? 'string'
 }
 
-export function humanize(name: string) {
-  const s = name.replace(/_/g, ' ')
-  return s.charAt(0).toUpperCase() + s.slice(1)
-}
+const HALF = new Set(['width', 'height', 'target_faces'])   // short fields that share a row
 
-export function SchemaForm({ schema, value, onChange, hidden = [], custom = {}, className }: SchemaFormProps) {
+export const humanize = fieldLabel
+
+export function SchemaForm({ schema, value, onChange, hidden = [], custom = {}, className, essential }: SchemaFormProps) {
   const props = schema.properties ?? {}
   const required = new Set(schema.required ?? [])
   const names = Object.keys(props).filter((n) => !hidden.includes(n))
@@ -73,15 +76,44 @@ export function SchemaForm({ schema, value, onChange, hidden = [], custom = {}, 
     onChange(next)
   }
 
+  const row = (name: string) => {
+    const ctx: FieldCtx = { name, schema: props[name], value: value[name], set: (v) => setField(name, v), required: required.has(name) }
+    return <div key={name} className={cn('min-w-0 self-end', !(HALF.has(name) && props[name]) && 'sm:col-span-2')}>{custom[name] ? custom[name](ctx) : <Field {...ctx} root={schema} />}</div>
+  }
+  const up = essential ? names.filter((n) => essential.has(n)) : names
+  const advanced = essential ? names.filter((n) => !essential.has(n)) : []
   return (
-    <div className={cn('grid gap-4', className)}>
-      {names.map((name) => {
-        const ctx: FieldCtx = { name, schema: props[name], value: value[name], set: (v) => setField(name, v), required: required.has(name) }
-        return <div key={name}>{custom[name] ? custom[name](ctx) : <Field {...ctx} root={schema} />}</div>
-      })}
+    <div className={cn('grid grid-cols-1 gap-5 sm:grid-cols-2', className)}>
+      {up.map(row)}
+      {advanced.length > 0 && (
+        <Disclosure className="sm:col-span-2" title={tr('Advanced settings')} hint={changedHint(advanced.filter((n) => value[n] !== undefined).length, advanced.map(humanize))}>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">{advanced.map(row)}</div>
+        </Disclosure>
+      )}
     </div>
   )
 }
+
+const changedHint = (changed: number, names: string[]) => (changed ? tr('{changed} changed', { changed }) : names.slice(0, 3).join(', ') + (names.length > 3 ? '…' : ''))
+
+/** Collapsed part of a form: the title stays in sight with a hint of what is inside. */
+export function Disclosure({ title, hint, children, defaultOpen = false, className }: { className?: string; title: string; hint?: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen)
+  return (
+    <div className={cn('min-w-0 rounded-xl border bg-foreground/2', className)}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm outline-none hover:bg-foreground/4 focus-visible:ring-2 focus-visible:ring-ring">
+        <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
+        <span className="shrink-0 font-medium">{title}</span>
+        {hint && <span className="min-w-0 truncate text-xs text-muted-foreground">{hint}</span>}
+      </button>
+      {open && <div className="border-t p-4">{children}</div>}
+    </div>
+  )
+}
+
+/** Descriptions that only repeat the values of the list right below them. */
+const listsChoices = (s: JsonSchema) => !!s.enum && s.enum.every((v) => s.description!.includes(String(v))) && s.description!.length < s.enum.join(', ').length + 12
 
 function FieldLabel({ name, schema, required, htmlFor }: { name: string; schema: JsonSchema; required: boolean; htmlFor?: string }) {
   return (
@@ -90,7 +122,7 @@ function FieldLabel({ name, schema, required, htmlFor }: { name: string; schema:
         {humanize(name)}
         {required && <span className="text-destructive" aria-label={tr('required')}>*</span>}
       </Label>
-      {schema.description && <p className="mt-0.5 text-xs text-muted-foreground">{schema.description}</p>}
+      {schema.description && !listsChoices(schema) && <p className="mt-0.5 text-xs text-muted-foreground">{schema.description}</p>}
     </div>
   )
 }
@@ -138,9 +170,9 @@ function Field({ name, schema: raw, value, set, required, root }: FieldCtx & { r
           value={value === undefined ? '' : String(value)}
           onChange={(e) => set(e.target.value === '' ? undefined : e.target.value)}
         >
-          <option value="">{def !== undefined && def !== null ? tr('{def} (default)', { def }) : 'auto'}</option>
+          <option value="">{def !== undefined && def !== null ? tr('{def} (default)', { def: optionLabel(String(def)) }) : tr('Automatic')}</option>
           {opts.map((o) => (
-            <option key={o} value={o}>{o}</option>
+            <option key={o} value={o}>{optionLabel(o)}</option>
           ))}
         </NativeSelect>
       </div>
@@ -183,8 +215,45 @@ function Field({ name, schema: raw, value, set, required, root }: FieldCtx & { r
     )
   }
 
+  if (t === 'object' && base.properties) {
+    // a group of settings (e.g. the animations of a character): its own fields, stored together
+    const group = (value as Values | undefined) ?? {}
+    return (
+      <fieldset className="grid gap-4 rounded-xl border p-4">
+        <legend className="px-1 text-sm font-medium">{humanize(name)}</legend>
+        {Object.entries(base.properties).map(([k, schema]) => (
+          <Field key={k} name={k} schema={schema} value={group[k]} required={false} root={root} set={(v) => {
+            const next = { ...group }
+            if (v === undefined) delete next[k]
+            else next[k] = v
+            set(Object.keys(next).length ? next : undefined)
+          }} />
+        ))}
+      </fieldset>
+    )
+  }
+
   if (t === 'array') {
     const arr = Array.isArray(value) ? (value as string[]) : []
+    const choices = base.items && resolve(base.items, root).enum?.map(String)
+    if (choices) {
+      return (
+        <div role="group" aria-label={humanize(name)}>
+          <FieldLabel name={name} schema={base} required={required} />
+          <div className="flex flex-wrap gap-1.5">
+            {choices.map((c) => {
+              const on = arr.includes(c)
+              return (
+                <button key={c} type="button" aria-pressed={on} onClick={() => { const next = on ? arr.filter((x) => x !== c) : [...arr, c]; set(next.length ? next : undefined) }}
+                  className={cn('h-8 rounded-full border px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring', on ? 'border-primary/50 bg-primary/15 font-medium text-primary' : 'text-foreground/80 hover:bg-foreground/6')}>
+                  {optionLabel(c)}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )
+    }
     const isColor = /palette|colors?$/.test(name)
     return (
       <div>

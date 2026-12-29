@@ -59,7 +59,9 @@ mcp = MCPServer(
         "map.generate (template + theme, optional fill prompt) → map_get to read/edit the document → run_pipeline "
         "map.build with doc (or map.fill with a prompt, map.link to use assets, also from other projects as "
         "'other-project:slug') → map_asset_plan to generate the missing props in the project style → export_asset "
-        "with map.godot, map.unity, map.unreal or map.tiled."
+        "with map.godot, map.unity, map.unreal or map.tiled. "
+        "Before generating a common object, material or sky, look for a free ready-made one with library_search and add it with "
+        "library_add; generate only what is missing. license_report lists the sources, licenses and credits of a project."
     ),
 )
 
@@ -429,6 +431,37 @@ def refine_cancel(project: str, session_id: str) -> dict[str, Any]:
     return {"id": s.id, "status": s.status, "final": s.final}
 
 
+@mcp.tool(structured_output=False)
+def character_build(project: str, name: str | None = None, include_images: bool = True) -> list[Any]:
+    """State of a character being built by parts (pipeline 3d.character_parts): every step with its status, asset and
+    preview image, what waits for your review and what runs next. Without a name: the project's builds.
+
+    To start: run_pipeline("3d.character_parts", {"input_asset": "<concept>", "items": [...], "cape": {...}}, asset="<name>").
+    Then look at the previews here and go on with run_pipeline("3d.character_parts", {"approve": ["head_ref"], "redo":
+    ["body_ref"]}, asset="<name>") until finished. Check: the face is the concept's face; empty hands with separate fingers; no
+    neck gap; items at the right size and place (adjust items[].placement, head_fit); the poses do not tear."""
+    from forge_3d.character_parts import flow
+
+    from .content import is_nsfw
+
+    p = _projects().resolve(project)
+    if not name:
+        return [json.dumps([{k: v[k] for k in ("name", "concept", "waiting", "finished")} for v in map(flow.view, flow.listed(p))],
+                           ensure_ascii=False)]
+    try:
+        v = flow.view(flow.load(p, name))
+    except KeyError:
+        raise ValueError(tr("character build not found: {name}", name=name))
+    out: list[Any] = [json.dumps(v, ensure_ascii=False, default=str)]
+    if include_images and not is_nsfw(p):
+        wanted = v["waiting"] or [s["id"] for s in v["steps"] if s["preview"]][-1:]
+        for s in v["steps"]:
+            img = _thumb(flow.folder(p) / s["preview"], 1024) if s["id"] in wanted and s["preview"] else None
+            if img:
+                out += [s["id"], img]
+    return out
+
+
 # ---------------------------------------------------------------- creator souls
 
 @mcp.tool()
@@ -515,9 +548,9 @@ def pixel_validate(project: str, asset: str, spec: str | None = None, references
 @mcp.tool()
 def map_catalog() -> dict[str, Any]:
     """Map templates (moba, moba_vr, battle_royale, island, highlands, river_valley, town, arena, blank), themes (materials, lighting,
-    scatter, names, asset prompts), object kinds, material presets, fill presets and model kits (map.kit), plus the document format.
+    scatter, names, asset prompts), shapes and bodies (any outline, see map.shape), object kinds, material presets, fill presets and model kits (map.kit), plus the document format.
     Use before run_pipeline map.generate / map.build."""
-    from forge_map import fill, kinds, materials, templates, themes
+    from forge_map import fill, kinds, materials, outline, templates, themes
     from forge_map.kit import KITS, installed
 
     from .config import get_settings
@@ -529,9 +562,12 @@ def map_catalog() -> dict[str, Any]:
                       "project": k.project} for k in KITS.values()],
             "materials": sorted(materials.PRESETS),
             "fill_presets": {p.id: list(p.keywords[:5]) for p in fill.PRESETS.values()},
+            **outline.described(),
+            "shape_params": "map.generate and map.shape take shape, length, rings (points of any drawing), outline_asset (silhouette "
+                            "of a 2D asset), ready_outline (country or state), body, thickness, side_material, around",
             "document": {"format": "asset-forge-map/1", "units": "meters; origin top-left, x right, y down",
                          "rotation": "degrees clockwise seen from above",
-                         "sections": ["terrain", "materials", "paint", "paths", "regions", "objects", "scatter",
+                         "sections": ["outline", "body", "terrain", "materials", "paint", "paths", "regions", "objects", "scatter",
                                       "layers", "teams", "look"],
                          "edit": "map_get -> change the JSON -> run_pipeline map.build {input_asset, doc}"}}
 
@@ -569,6 +605,106 @@ def map_asset_plan(project: str, ref: str, target: str = "auto", kinds: list[str
     if concepts:
         return {"souls": souls, "items": asset_plan.batch(d, souls=souls, kinds=kinds)}
     return {"souls": souls, "jobs": asset_plan.plan(d, souls=souls, target=target, kinds=kinds)}  # type: ignore[arg-type]
+
+
+@mcp.tool()
+def library_search(query: str = "", type: str = "", style: str = "", source: str = "", collection: str = "", limit: int = 12,
+                   offset: int = 0) -> dict[str, Any]:
+    """Searches free, ready-made assets (CC0) that can be added to a project: 3D models, PBR materials, HDRI skies and packs.
+    USE IT BEFORE GENERATING: a good ready asset is faster and more consistent than a generated one; generate only the gaps.
+    query in English, 1-3 words ("barrel", "mossy rock"). type: model, material, hdri or pack. style: lowpoly (KayKit) or
+    realistic (Poly Haven, ambientCG): keep to one style per project. source: polyhaven, ambientcg or kaykit.
+    collection: a set that matches visually. A search without query and collection also returns the collections (each with a
+    style_prompt for what you generate to fill the gaps) and the sources where the user has to download by hand.
+    Add a result with library_add(item=id)."""
+    from .library import service
+
+    r = service.search(query, type, style, source, "", collection, "", max(0, offset), max(1, min(40, limit)))
+    keep = ("id", "type", "title", "author", "style", "group", "count", "polygons", "size_mm", "url")
+    out: dict[str, Any] = {"items": [{**{k: i[k] for k in keep if i[k]}, "license": i["license"]["name"], "tags": i["tags"][:8]}
+                                     for i in r["items"]], "total": r["total"], "more": r["more"], "errors": r["errors"]}
+    if not query and not collection:
+        s = service.sources()
+        out["collections"] = [{k: c[k] for k in ("id", "title", "description", "style", "style_prompt")} for c in s["collections"]]
+        out["download_by_hand"] = [{k: x[k] for k in ("title", "home", "description", "why")} for x in s["import"]]
+    return out
+
+
+@mcp.tool(structured_output=False)
+async def library_add(project: str, item: str, variant: str | None = None, name: str | None = None, folder: str | None = None,
+                      category: str | None = None, include_image: bool = True) -> list[Any]:
+    """Downloads an item found with library_search and saves it as an asset of the project, with source and license recorded.
+    variant: resolution or version ("1k", "2k", "4k", "1K-JPG"...); empty = a balanced one. A pack (type "pack") becomes one asset
+    per piece, in `folder`. A pack the user already downloaded as a .zip goes through run_pipeline library.import_pack
+    (params.file). A material can cover a model with run_pipeline library.apply_material."""
+    from .jobstore import record_direct_run
+
+    p = _projects().resolve(project)
+    params = {"item": item, "variant": variant, "folder": folder or ""}
+    av = await asyncio.to_thread(
+        record_direct_run, "mcp", p.slug, "library.add", params, None, name, ["library"],
+        lambda logs: _run(p, "library.add", params, name=name, tags=["library"], on_log=logs.append, folder=folder, category=category))
+    return _with_preview(p, av, include_image)
+
+
+@mcp.tool()
+def license_report(project: str, credits: bool = False) -> dict[str, Any]:
+    """Where the third-party assets of a project came from, their licenses and what they ask for, plus the AI models used:
+    warnings (non-commercial, no license recorded, needs credit) and one row per asset. credits=true also returns the text of
+    the credits file. Check it before publishing a game."""
+    from .library import register
+
+    p = _projects().resolve(project)
+    r = register.report(p)
+    rows = [{"ref": a["ref"], "name": a["name"], "flags": a["flags"], "ai": [x["model"] for x in a["ai"]],
+             "sources": [{k: s.get(k) for k in ("title", "author", "license_name", "url")} for s in a["sources"]]} for a in r["assets"]]
+    return {"warnings": r["warnings"], "counts": r["counts"], "assets": rows, **({"credits": register.project_credits(p)} if credits else {})}
+
+
+@mcp.tool()
+def engine_status() -> dict[str, Any]:
+    """Connected tools: installed Unreal versions, the Unreal projects the user allowed to receive assets (and whether each is
+    open), the Blender in use, and the rigging tools (Mixamo, AccuRIG, Cascadeur) with their manual steps."""
+    from .bridge.status import status
+
+    return status()
+
+
+@mcp.tool()
+def send_to_engine(project: str, refs: list[str], engine_project: str, options: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Imports assets into an Unreal project (meshes, characters with animations, materials, sounds, sprites, effects), all under
+    /Game/AssetForge; sending again updates in place. engine_project = name or .uproject path from engine_status: always ask the
+    user which one, there is no default. options: collision auto|none|box|convex|mesh, nanite auto|on|off, lods, scale, ik_rig,
+    character none|third_person|vr|both (a playable Blueprint for a rigged character), mannequin_animations. Takes minutes."""
+    from .bridge.status import send_to_engine as send
+
+    return send(_projects().resolve(project), refs, engine_project, options)
+
+
+@mcp.tool()
+def open_in_blender(project: str, ref: str, action: str = "open") -> dict[str, Any]:
+    """action=open: opens a 3D asset in the user's Blender (side panel "Asset Forge" > Send back). action=bring_back: saves what
+    the user sent back as a new version of the asset."""
+    from .bridge import blender
+
+    p = _projects().resolve(project)
+    return _asset_view(p, blender.bring_back(p, ref)) if action == "bring_back" else blender.open_asset(p, ref)
+
+
+@mcp.tool()
+def rig_hand_off(project: str, ref: str | None = None, tool: str = "mixamo", attach_file: str | None = None,
+                 options: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Manual loop with Mixamo, AccuRIG or Cascadeur, done by the user. ref: writes the FBX the tool accepts, opens the tool and
+    returns the steps to tell the user. Without ref: lists files that came back. attach_file (one of those): attaches the rig or
+    animation to the character (options: mode auto|animations|replace, in_place, loop). Never automate those sites."""
+    from .bridge import inbox
+
+    p = _projects().resolve(project)
+    if attach_file:
+        return _asset_view(p, inbox.attach(p, attach_file, ref, options))
+    if ref:
+        return inbox.hand_off(p, ref, tool)
+    return {"open": inbox.open_handoffs(p.slug), "files": inbox.scan(p.slug)}
 
 
 def main() -> None:

@@ -87,6 +87,19 @@ def _rock(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
     return _mix(c2, c1, np.clip(r * 0.7 + f * 0.3, 0, 1)) * (0.8 + 0.35 * r[..., None])
 
 
+def _strata(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
+    """Level layers of earth and rock, for the walls of a map (v = height)."""
+    rng = np.random.default_rng(seed)
+    warp = (fbm((n, n), n / 2, seed, wrap=True) - 0.5) * n * 0.05
+    y = (np.arange(n)[:, None] + warp) % n
+    edges = np.sort(rng.uniform(0, n, 9))
+    tone = rng.permutation(np.linspace(0, 1, len(edges)))[np.searchsorted(edges, y) % len(edges)]
+    seam = np.min([np.abs((y - e + n / 2) % n - n / 2) for e in edges], 0)
+    fine = fbm((n, n), 5, seed + 1, octaves=3, wrap=True)
+    out = _mix(c2, c1, np.clip(tone * 0.75 + fine * 0.3, 0, 1)) * (0.85 + 0.25 * fine[..., None])
+    return out * (0.72 + 0.28 * np.clip(seam / (n * 0.008), 0, 1))[..., None]
+
+
 def _gravel(n: int, seed: int, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
     f1, edge, cid = worley((n, n), max(8, n // 12), seed, jitter=1.0)
     tone = np.random.default_rng(seed).random(cid.max() + 1)[cid]
@@ -216,6 +229,7 @@ PRESETS: dict[str, Preset] = {p.id: p for p in [
     Preset("flagstone", "Flagstone", "#8a837a", "#3a3632", _stones(5, 0.045)),
     Preset("bricks", "Bricks", "#8a4b3a", "#3b3430", _bricks(8)),
     Preset("rock", "Rock", "#7d7a76", "#4a4744", _rock),
+    Preset("strata", "Layers of earth", "#9a7a56", "#5e4a3a", _strata),
     Preset("asphalt", "Asphalt", "#55565a", "#434448", _asphalt),
     Preset("gravel", "Gravel", "#8b857c", "#4f4a44", _gravel),
     Preset("sand", "Sand", "#d8c08a", "#b89a62", _sand),
@@ -233,11 +247,15 @@ PRESETS: dict[str, Preset] = {p.id: p for p in [
 
 
 def preset(pid: str | None) -> Preset:
+    if pid == "earth_cut":                  # not offered for the ground: only makes sense on a wall
+        from .earth_cut import pattern
+
+        return Preset(pid, "Cut of the ground", "#7d7a76", "#7a5c3e", pattern, 0.95)
     return PRESETS.get(pid or "grass") or PRESETS["grass"]
 
 
 def procedural_texture(m: Material, size: int = 256, seed: int = 0) -> Image.Image:
-    """Seamless RGB tile for a material (preset pattern in the material's colors)."""
+    """Seamless RGB tile for a material (preset pattern in the material's colors), `size` pixels high."""
     p = preset(m.preset)
     c1 = hex_rgb(m.color or p.color)
     c2 = hex_rgb(m.color2 or p.color2)

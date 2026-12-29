@@ -14,6 +14,7 @@ from PIL import Image
 from ..build import Built
 from ..geometry import path_points
 from ..kinds import kind
+from ..outline import lines
 from ..tiles import TILE_COUNT, TILESET_COLUMNS, char_grid, corner_indices, terrain_color, tileset_image, used_terrains
 from .common import dump, new_package
 
@@ -56,6 +57,11 @@ def export(b: Built, out_dir: Path, topdown: Image.Image, pixels_per_meter: floa
     regions = [obj(r.name or r.kind, r.kind, 0, 0, polygon=[{"x": round(x * ppm, 2), "y": round(y * ppm, 2)}
                                                            for x, y in r.polygon],
                    properties=props(team=r.team, material=r.material)) for r in doc.regions if len(r.polygon) >= 3]
+    shape = []
+    if b.grid.outside is not None:              # the ground ends here, the picture is transparent past it
+        shape = [obj("outline", "outline", 0, 0,
+                     polygon=[{"x": round(float(x) * ppm, 2), "y": round(float(y) * ppm, 2)} for x, y in r])
+                 for r in lines(doc)]
     paths = [obj(p.name or p.kind, p.kind, 0, 0, polyline=[{"x": round(x * ppm, 2), "y": round(y * ppm, 2)}
                                                           for x, y in path_points(p)],
                  properties=props(width=float(p.width), material=p.material, team=p.team)) for p in doc.paths
@@ -97,6 +103,8 @@ def export(b: Built, out_dir: Path, topdown: Image.Image, pixels_per_meter: floa
         {"name": "terrain", "type": "imagelayer", "image": "topdown.png", "opacity": 1, "visible": True,
          "x": 0, "y": 0},
         *tile_layers,
+        *([{"name": "outline", "type": "objectgroup", "objects": shape, "opacity": 1, "visible": True, "x": 0, "y": 0}]
+          if shape else []),
         {"name": "regions", "type": "objectgroup", "objects": regions, "opacity": 1, "visible": True,
          "x": 0, "y": 0},
         {"name": "paths", "type": "objectgroup", "objects": paths, "opacity": 1, "visible": True, "x": 0, "y": 0},

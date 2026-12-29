@@ -157,13 +157,13 @@ export function AnimationEditor({ asset, project }: PanelProps) {
             }} />}
             <OrbitControls makeDefault />
           </Canvas>
-          <div className="absolute top-2 left-2 flex gap-1 rounded-md bg-background/80 p-1 backdrop-blur">
+          <div className="absolute top-2 left-2 flex gap-1 rounded-md overlay p-1">
             <Toggle on={gizmo === "translate"} onClick={() => setGizmo("translate")} label={tr('Move (W)')}><Move3d /></Toggle>
             <Toggle on={gizmo === "rotate"} onClick={() => setGizmo("rotate")} label={tr('Rotate (E)')}><Rotate3d /></Toggle>
             <Toggle on={gizmo === "scale"} onClick={() => setGizmo("scale")} label={tr('Scale (R)')}><Scale3d /></Toggle>
           </div>
           {busy && (
-            <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm">
+            <div className="absolute inset-0 flex items-center justify-center bg-background/70">
               <span className="flex items-center gap-2 rounded-md bg-background px-3 py-2 text-sm shadow"><Loader2 className="size-4 animate-spin" />{busy}</span>
             </div>
           )}
