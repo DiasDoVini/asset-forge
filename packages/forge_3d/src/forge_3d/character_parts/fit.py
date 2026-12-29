@@ -108,6 +108,25 @@ def even_rim(mesh: trimesh.Trimesh, near: np.ndarray, passes: int = 30) -> trime
     return out
 
 
+def rim_crumbs(body: trimesh.Trimesh, axis: np.ndarray, neck: float, height: float) -> np.ndarray:
+    """Faces of specks welded to the edge of the collar (half an earring of the old head): tiny and of another color.
+
+    The trim of a collar is of another color too, but it is long.
+    """
+    c, color = body.triangles_center, face_colors(body)
+    near = (np.abs(c[:, 1] - neck) < 0.025 * height) & (np.hypot(c[:, 0] - axis[0], c[:, 2] - axis[1]) < 0.11 * height)
+    crumbs = np.zeros(len(c), bool)
+    if near.sum() < 50:
+        return crumbs
+    odd = near & (np.abs(color - np.median(color[near], axis=0)).sum(1) > 0.5)
+    lab = islands(body, odd)
+    for i in np.unique(lab[lab >= 0]):
+        patch = lab == i
+        if patch.sum() < 0.001 * len(c) and np.ptp(c[patch], axis=0).max() < 0.012 * height:
+            crumbs |= patch
+    return crumbs
+
+
 def islands(mesh: trimesh.Trimesh, faces: np.ndarray | None = None) -> np.ndarray:
     """Label per face of the pieces joined by shared (welded) edges, among ``faces`` (mask; others get -1)."""
     _, wf, _ = weld(mesh)
@@ -482,6 +501,7 @@ def attach_head(head: trimesh.Trimesh, body: trimesh.Trimesh, *, scale: float = 
         hairy = np.bincount(lab, btones.is_hair(face_colors(body), 0.3)) / np.maximum(count, 1)
         scraps |= small & (hairy > 0.6) & (height > neck - 0.12 * H) & (rad < 0.13 * H)
     body = keep_faces(body, ~scraps[lab])
+    body = keep_faces(body, ~rim_crumbs(body, axis, neck, H))
     rep.removed_faces = before - len(body.faces)
     bverts = np.asarray(body.vertices)
     away = np.hypot(bverts[:, 0] - axis[0], bverts[:, 2] - axis[1])

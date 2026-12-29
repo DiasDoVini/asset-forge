@@ -401,3 +401,18 @@ def test_same_hue_in_the_shade_but_not_greys():
     red = np.array([0.7, 0.3, 0.2])
     assert fit.same_hue(red[None] * 0.4, red).all() and not fit.same_hue(np.array([[0.2, 0.3, 0.7]]), red).any()
     assert not fit.same_hue(np.array([[0.5, 0.5, 0.5]]), np.array([0.6, 0.6, 0.62])).any()
+
+
+def test_crumbs_on_the_collar_go_but_its_trim_stays(monkeypatch):
+    tube = trimesh.creation.cylinder(radius=0.07, height=0.1, sections=64)
+    for _ in range(3):
+        tube = tube.subdivide()
+    tube.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0]))
+    c = tube.triangles_center
+    colors = np.tile([0.0, 0.1, 0.4], (len(c), 1))
+    speck = np.linalg.norm(c - c[np.argmax(c[:, 0] + c[:, 1])], axis=1) < 0.004
+    trim = np.abs(c[:, 1] - 0.02) < 0.004
+    colors[speck | trim] = [0.9, 0.7, 0.3]
+    monkeypatch.setattr(fit, "face_colors", lambda m: colors)
+    crumbs = fit.rim_crumbs(tube, np.zeros(2), 0.03, 1.75)
+    assert crumbs[speck].all() and not crumbs[~speck].any()
