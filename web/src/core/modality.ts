@@ -6,6 +6,7 @@ const KNOWN = ['2d', '3d', 'pixel', 'audio', 'map', 'vfx', 'video']
 
 const LABEL: Record<string, string> = {
   '2d': tr('Image'), '3d': '3D', pixel: tr('Pixel art'), audio: tr('Audio'), map: tr('Map'), vfx: tr('Effect'), video: tr('Video'),
+  library: tr('Library'),
 }
 
 export const modColor = (name: string) => (KNOWN.includes(name) ? `var(--mod-${name})` : 'var(--primary)')
