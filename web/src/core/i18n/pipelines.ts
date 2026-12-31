@@ -19,6 +19,7 @@ const TITLES: Record<string, string> = {
   '3d.cloud_texture': tr('Texture (Meshy / Tripo)'),
   '3d.cloud_remesh': tr('Retopology (Meshy / Tripo)'),
   '3d.cloud_rig': tr('Rig + animations (Meshy / Tripo)'),
+  '3d.script': tr('3D model by script'),
   '3d.from_raw': tr('Redo from the original'),
   '3d.edit': tr('Edit mesh'),
   '3d.ai_edit': tr('Edit with AI'),

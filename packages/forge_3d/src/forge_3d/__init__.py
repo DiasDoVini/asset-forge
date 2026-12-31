@@ -16,13 +16,14 @@ from .gen_pipelines import GEN_PIPELINES
 from .pipelines import PIPELINES
 from .refine_pipelines import PIPELINES as REFINE_PIPELINES
 from .refiner import REFINERS
+from .script_pipelines import SCRIPT_PIPELINES
 from .tex_pipelines import TEX_PIPELINES
 
 modality = Modality(
     name="3d",
     title="3D",
-    description="3D meshes for games and 3D printing: text/image to 3D, manual and AI editing, region refinement, texturing/painting, part animation, character rigging with library animations, simplify, low poly, repair, print prep, part splitting.",
-    pipelines=GEN_PIPELINES + EDIT_PIPELINES + REFINE_PIPELINES + TEX_PIPELINES + ANIM_PIPELINES + CHARACTER_PIPELINES + CHARACTER_PARTS_PIPELINES + CLOUD_PIPELINES + PIPELINES,
+    description="3D meshes for games and 3D printing: text/image to 3D, modeling by script, manual and AI editing, region refinement, texturing/painting, part animation, character rigging with library animations, simplify, low poly, repair, print prep, part splitting.",
+    pipelines=GEN_PIPELINES + EDIT_PIPELINES + REFINE_PIPELINES + TEX_PIPELINES + ANIM_PIPELINES + CHARACTER_PIPELINES + CHARACTER_PARTS_PIPELINES + CLOUD_PIPELINES + SCRIPT_PIPELINES + PIPELINES,
     exporters=EXPORTERS,
     importers=IMPORTERS,
     refiners=REFINERS,

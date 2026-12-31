@@ -30,7 +30,7 @@ export type SchemaFormProps = {
   essential?: Set<string>
 }
 
-const LONG_TEXT = new Set(['prompt', 'instruction', 'negative', 'system_prompt', 'notes'])
+const LONG_TEXT = new Set(['prompt', 'instruction', 'negative', 'system_prompt', 'notes', 'code'])
 
 function resolve(s: JsonSchema, root: JsonSchema): JsonSchema {
   if (s.$ref) {

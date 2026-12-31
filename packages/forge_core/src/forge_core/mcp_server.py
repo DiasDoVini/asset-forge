@@ -60,6 +60,9 @@ mcp = MCPServer(
         "map.build with doc (or map.fill with a prompt, map.link to use assets, also from other projects as "
         "'other-project:slug') → map_asset_plan to generate the missing props in the project style → export_asset "
         "with map.godot, map.unity, map.unreal or map.tiled. "
+        "Hard-surface 3D (props, furniture, architecture, mechanical parts): model it yourself, exactly and without a GPU: "
+        "modeling_guide -> run_pipeline 3d.script with code = the script -> look at the preview, fix and run again with "
+        "input_asset (new version). Organic shapes: 3d.image_to_3d. "
         "Before generating a common object, material or sky, look for a free ready-made one with library_search and add it with "
         "library_add; generate only what is missing. license_report lists the sources, licenses and credits of a project."
     ),
@@ -290,6 +293,17 @@ def tag_asset(project: str, ref: str, tags: list[str], name: str | None = None, 
     av = p.store.get(ref)
     av = p.store.update_meta(av.ref, tags=sorted(set(av.tags) | set(tags)), name=name, notes=notes)
     return _asset_view(p, av)
+
+
+@mcp.tool()
+def modeling_guide(topic: str = "") -> str:
+    """The language of 3d.script (Sculta), to model 3D objects by writing a script: no Blender, no GPU. Read it once without a
+    topic; "patterns" shows how to build detailed objects. Topics: patterns, deform, curves, uv, remesh, scene, stdlib, limits.
+    Then: run_pipeline("3d.script", {"code": "<script>"}, asset="<name>"); every named part is exported, z is up, the model stands on
+    z=0. An invalid script fails with the reason. Look at the preview and refine 2-3 times, sending the complete script with input_asset."""
+    from forge_3d import sculta
+
+    return sculta.spec(topic)
 
 
 @mcp.tool()

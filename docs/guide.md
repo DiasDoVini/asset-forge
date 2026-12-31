@@ -89,7 +89,7 @@ Standalone commands: `forge serve` (server only), `forge comfy up` (ComfyUI inst
 and `forge comfy start <name>`.
 
 **Setup and downloads** (sidebar, `/setup`): lists everything Asset Forge uses and its state on this machine.
-- **Tools and accounts**: Ollama, FFmpeg, Git and uv (installed through `winget`), Hugging Face token (pasted and
+- **Tools and accounts**: Ollama, FFmpeg, Git and uv (installed through `winget`), Sculta (modeling by script), Hugging Face token (pasted and
   checked on the screen) and the Claude credential (optional).
 - **ComfyUI**: Comfy Desktop (link), the Hunyuan3D and TRELLIS.2 instances (they run `comfy/install*.ps1`), the
   TRELLIS.2/DINOv3 weights and the Hunyuan3D PBR texture conversion.
@@ -782,7 +782,7 @@ Tools: `list_projects`, `create_project`, `get_project`, `update_project`, `add_
 `list_folders`, `organize_assets`, `list_jobs`, `retry_job`, `list_souls`, `soul_search`, `attach_soul`,
 `list_refiners`, `refine_start`, `refine_review`, `refine_status`, `refine_list`, `refine_cancel`,
 `pixel_config`, `pixel_validate`, `engine_status`, `send_to_engine`, `open_in_blender`, `rig_hand_off`,
-`character_build`.
+`character_build`, `modeling_guide`.
 `run_pipeline` and `get_asset` return a thumbnail of the image.
 
 ## Desktop shortcut
@@ -806,6 +806,23 @@ window (Edge `--app`). Logs in `.logs/forge-up*.log`.
 ## 3D
 
 The `3d.*` pipelines (generation with Hunyuan3D 2.1 or TRELLIS.2, editing, lowpoly, repair, UV and textures, rig and animation, 3D printing and part splitting) are documented in [`packages/forge_3d/README.md`](../packages/forge_3d/README.md). The dedicated ComfyUIs are installed by `comfy/` (see [`comfy/README.md`](../comfy/README.md)).
+
+### Modeling by script (Sculta)
+
+`3d.script` models hard-surface objects (props, furniture, architecture, mechanical parts) as exact, closed solids with
+materials. It runs on [Sculta](https://github.com/wrong-nebula/sculta) (MIT), a modeling engine for AI written in Rust, and needs
+neither Blender nor a graphics card. Install it in **Setup › Tools and accounts** (about 7 MB): Asset Forge downloads one
+fixed version from the project's GitHub release and checks its hash before using it.
+
+- **With a description** (`prompt`): the AI chosen for the project chat in Options (Claude or a local model) writes the script,
+  corrects the errors the engine reports, looks at the preview and improves the model (`review` rounds).
+- **With a script** (`code`): agents call `modeling_guide` (MCP) to learn the language and send the script themselves.
+- **To change a model**, use it as the input with a new description or script: the result is a new version. The script is
+  kept in the asset as `model.sculta`.
+- Scripts run without access to files and with a time limit.
+- Not for characters and other organic shapes: use `3d.image_to_3d`. Sculta does not rig or animate.
+
+`FORGE_SCULTA`, or `3d.sculta_path` in `settings.json`, points to another copy of the program.
 
 ### Meshy and Tripo (your own account)
 

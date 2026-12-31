@@ -16,6 +16,7 @@ const LABELS: Record<string, string> = {
   animations: tr('Animations'), rig: tr('Skeleton'), texture: tr('Texture'), format: tr('Format'), aspect: tr('Aspect ratio'), end_image: tr('Last frame'),
   first_frame: tr('First frame'), assets: 'Assets', references: tr('References'), amount: tr('Amount'), speed: tr('Speed'), blend: tr('Blending'), strategy: tr('Strategy'),
   // 3D and characters
+  code: tr('Script (optional)'), unit: tr('Unit'), review: tr('Rounds of improvement'),
   remove: tr('What to take off'), loose_clothing: tr('Loose clothing'), extract: tr('Pieces to make separately'), notes: tr('Notes for the AI'), mannequin: tr('Use a mannequin as the pose'),
   sets: tr('Movements'), names: tr('Other movements'), root_motion: tr('Move the character along'), naming: tr('Bone names'), fingers: tr('Finger bones'), mesh_fix: tr('Mesh fix'),
   binding: tr('How the skin follows the bones'), facing: tr('Direction it faces'), check: tr('Check the movements'), fix_depth_tilt: tr('Straighten long objects'),

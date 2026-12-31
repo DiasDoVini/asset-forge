@@ -3045,5 +3045,10 @@
  "Use a model kit in a map": "Usar um kit de modelos em um mapa",
  "Change the shape of a map": "Mudar o formato de um mapa",
  "AI textures for a map": "Texturas com IA para um mapa",
- "interrupted (server restarted or process ended)": "interrompido (o servidor reiniciou ou o processo terminou)"
+ "interrupted (server restarted or process ended)": "interrompido (o servidor reiniciou ou o processo terminou)",
+ "By script (exact shapes)": "Por script (formas exatas)",
+ "3D model by script": "Modelo 3D por script",
+ "Script (optional)": "Script (opcional)",
+ "Unit": "Unidade",
+ "Rounds of improvement": "Rodadas de melhoria"
 }

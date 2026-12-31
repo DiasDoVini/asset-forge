@@ -16,6 +16,7 @@ export const GOALS: Goal[] = [
     { title: tr('In the style of a Soul'), pipeline: '2d.soul' }, { title: tr('With my checkpoint'), pipeline: '2d.checkpoint' }] },
   { id: 'model', mod: '3d', icon: Box, title: tr('3D model'), description: tr('An object ready for the game, from an image or a text'), methods: [
     { title: tr('From an image'), pipeline: '3d.image_to_3d' }, { title: tr('From a text'), pipeline: '3d.text_to_3d' },
+    { title: tr('By script (exact shapes)'), pipeline: '3d.script' },
     { title: tr('Image with Meshy / Tripo'), hub: tr('In the cloud (Meshy / Tripo)'), pipeline: '3d.cloud_image_to_3d' }, { title: tr('Text with Meshy / Tripo'), hub: '', pipeline: '3d.cloud_text_to_3d' }] },
   { id: 'character', mod: '3d', icon: PersonStanding, title: tr('Character'), description: tr('A 3D character with skeleton and animations'), methods: [
     { title: tr('Part by part'), pipeline: '3d.character_parts' }, { title: tr('Quick, from a concept'), pipeline: '3d.character' }, { title: tr('I already have the model'), pipeline: '3d.character_rig' }] },

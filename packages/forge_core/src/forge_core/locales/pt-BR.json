@@ -768,5 +768,8 @@
  "Shapes of every country and of the states of the largest ones, to use as the shape of a map (Natural Earth, 1:50 million).": "Formatos de todos os países e dos estados dos maiores, para usar como formato de um mapa (Natural Earth, 1:50 milhões).",
  "map editor, shape of a map": "editor de mapas, formato do mapa",
  "Public domain (Natural Earth)": "Domínio público (Natural Earth)",
- "{name} is not the expected file: nothing was installed": "{name} não é o arquivo esperado: nada foi instalado"
+ "{name} is not the expected file: nothing was installed": "{name} não é o arquivo esperado: nada foi instalado",
+ "Sculta (modeling by script)": "Sculta (modelagem por script)",
+ "Small 3D modeling engine for AI: builds exact objects from a short script, without Blender or a graphics card.": "Pequeno motor de modelagem 3D para IA: monta objetos exatos a partir de um script curto, sem Blender nem placa de vídeo.",
+ "3D model from a script": "modelo 3D por script"
 }

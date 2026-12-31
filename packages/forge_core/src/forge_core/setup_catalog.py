@@ -479,8 +479,26 @@ def _kit_items() -> list[Item]:
             for k in KITS.values() if k.is_pack]
 
 
+def _sculta_items() -> list[Item]:
+    """The modeling engine of 3d.script (forge_3d.sculta)."""
+    try:
+        from forge_3d import sculta
+    except ImportError:
+        return []
+
+    def check() -> tuple[str, str]:
+        p = sculta.find()
+        return ("ok", str(p)) if p else ("missing", "")
+
+    rel = sculta.release()
+    return [Item("sculta", "tools", "Sculta (modeling by script)", "Small 3D modeling engine for AI: builds exact objects from a "
+                 "short script, without Blender or a graphics card.", "3D model from a script", size=rel.size if rel else 0,
+                 check=check, install=(lambda tm, it: tm.run_python(it.id, it.title, sculta.install)) if rel else None,
+                 link=sculta.HOME, license=sculta.LICENSE, license_use="open")]
+
+
 def items() -> list[Item]:
-    return ITEMS + _llm_items() + _kit_items() + map_outline_items(Item)
+    return ITEMS + _sculta_items() + _llm_items() + _kit_items() + map_outline_items(Item)
 
 
 def get(item_id: str) -> Item:
