@@ -22,7 +22,7 @@ from typing import Any, Literal
 
 import numpy as np
 from PIL import Image
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from forge_core.i18n import tr
 from forge_core import ComfyError, OutputFile, Pipeline, PipelineParams
@@ -211,7 +211,9 @@ class Text2DParams(_GenParams):
                                                         "best with text and composition) or qwen-image-2.1-full (25 "
                                                         "steps). Empty = the project's 2d.engine, otherwise z-image. The "
                                                         "Qwen-Image 2.1 license does not allow commercial use")
-    negative: str = Field("", description="negative prompt (Qwen-Image 2.1 only)")
+    negative: str = Field("", description=(
+        "what must not appear, separated by commas; the project's own list is added. Qwen-Image 2.1 takes it as a negative prompt; "
+        "Z-Image has none, so it goes at the end of the prompt as \"no X, no Y\""))
 
 
 class Text2D(Pipeline):
@@ -233,8 +235,11 @@ class Text2D(Pipeline):
         w = imaging.snap(p.width or int(style.get("width", 1024)))
         h = imaging.snap(p.height or int(style.get("height", 1024)))
         seed = _seed(p.seed)
-        ctx.log(f"prompt: {full}")
         engine = p.engine or style.get("engine") or "z-image"
+        negative = ", ".join(x for x in (p.negative, style.get("negative") if p.use_style and not p.raw_prompt else "") if x)
+        if engine == "z-image" and negative:
+            full = f"{full.rstrip(' .')}. {prompts.without(negative)}."
+        ctx.log(f"prompt: {full}")
         if engine not in ENGINES:
             raise ValueError(tr("unknown engine: {engine} (available: {ENGINES})", engine=engine, ENGINES=', '.join(ENGINES)))
         models = _models(style)
@@ -254,7 +259,7 @@ class Text2D(Pipeline):
                 need["background_removal"] = models["bg_removal"]
             _use_comfy_with(ctx, graphs.QI21_NODES, need, "o Qwen-Image 2.1")
             g, img_id, mask_id = graphs.text2img_qwen21(full, w, h, seed, models=models, turbo=turbo,
-                                                        steps=p.steps if p.steps != 8 else 25, negative=p.negative,
+                                                        steps=p.steps if p.steps != 8 else 25, negative=negative,
                                                         remove_bg=transparent, loras=style.get("qi21_loras") or [])
             model_name = "qwen-image-2.1-turbo" if turbo else "qwen-image-2.1"
         out = _run(ctx, g, [img_id, mask_id])
@@ -321,15 +326,37 @@ class Image2D(Pipeline):
 # ---------------------------------------------------------------- Edit
 
 class EditParams(PipelineParams):
-    instruction: str = Field(..., description="what to change, e.g. \"make the sword blade blue and add frost\"")
+    """`prompt` is accepted as another name of `instruction`."""
+    instruction: str = Field(..., min_length=1, description=(
+        "what to change, e.g. \"make the sword blade blue and add frost\" (also accepted as `prompt`). To move something, do it in two "
+        "edits, or it comes out twice: first \"remove the lantern and fill its place with the wall\", then \"add the same lantern on "
+        "the left of the door\" with the original in reference_assets. To change one spot only, use region or mask"))
     reference_assets: list[str] = Field(default_factory=list, description="up to 2 reference images (asset or file)")
     mask: str | None = Field(None, description="mask (file/asset; white = editable area). Outside it the original is kept")
+    region: tuple[float, float, float, float] | None = Field(None, description=(
+        "only change inside this rectangle: left, top, right, bottom, from 0 to 1 of the picture. The rest stays pixel by pixel"))
     keep_style: bool = True
     seed: int | None = None
     steps: int = Field(4, ge=1, le=50)
     megapixels: float = Field(1.0, ge=0.25, le=2.0)
     transparent: bool | None = Field(None, description="empty = keep transparency if the input had alpha")
     pixelize: bool | None = Field(None, description="empty = pixelize if the input was a sprite")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _prompt_is_instruction(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "prompt" in data:
+            data = dict(data)
+            text = data.pop("prompt")
+            if not data.get("instruction"):
+                data["instruction"] = text
+        return data
+
+    @model_validator(mode="after")
+    def _rectangle(self):
+        if self.region and not (0 <= self.region[0] < self.region[2] <= 1 and 0 <= self.region[1] < self.region[3] <= 1):
+            raise ValueError("region must be left, top, right, bottom between 0 and 1")
+        return self
 
 
 class Edit(Pipeline):
@@ -362,8 +389,14 @@ class Edit(Pipeline):
         out = _run(ctx, g, [img_id, mask_id])
         edited = out[img_id]
         alpha = out.get(mask_id) if mask_id else None
-        if p.mask:
-            region = _resolve_image(ctx, p.mask)
+        if p.mask or p.region:
+            region = _resolve_image(ctx, p.mask).convert("L") if p.mask else Image.new("L", original.size, 255)
+            if p.region:
+                w, h = region.size
+                box = [round(v * s) for v, s in zip(p.region, (w, h, w, h))]
+                inside = Image.new("L", region.size, 0)
+                inside.paste(region.crop(box), box[:2])
+                region = inside
             edited = imaging.composite_region(imaging.flatten(original), edited, region).convert("RGB")
             if alpha is not None:  # inside the mask uses the new alpha, outside keeps the original
                 orig_a = original.convert("RGBA").split()[3]
@@ -377,7 +410,7 @@ class Edit(Pipeline):
         if pixel_on:
             prev_pixel = (ctx.input.extra.get("pixel") if ctx.input else None) or {}
             pixel = _pixel_cfg(style, **{k: prev_pixel.get(k) for k in ("size", "colors", "outline", "dither", "scale", "mode")})
-        return _finish(ctx, edited, mask=alpha, trim=not p.mask, pixel=pixel, palette=_palette(style))
+        return _finish(ctx, edited, mask=alpha, trim=not (p.mask or p.region), pixel=pixel, palette=_palette(style))
 
 
 # ---------------------------------------------------------------- Enhancement

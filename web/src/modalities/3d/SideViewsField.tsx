@@ -41,7 +41,7 @@ export function SideViewsField({ value, set, project, schema }: FieldCtx & { pro
           : cloud
             ? tr('Straight-on views, with the sides at 90°, give the best proportions.')
             : count
-            ? tr('{count} images: uses Hunyuan3D 2.0 multi-view (hidden sides and more faithful proportions). Use straight-on views: the exact front as input and the sides at 90°; a 3/4 front confuses the model.', { count: count + 1 })
+            ? tr('{count} images: hidden sides and proportions follow them. Use straight-on views: the exact front as input and the sides at 90°; a 3/4 front confuses the model.', { count: count + 1 })
             : tr('Input only: uses the generation method chosen above.')}
       </p>
       </div>

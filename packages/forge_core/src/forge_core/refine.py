@@ -259,7 +259,7 @@ def local_runner(project: "Project", source: str = "local") -> RunAction:
             av = record_direct_run(
                 source, project.slug, action.pipeline, params, s.asset, None, ["refine", s.id],
                 lambda logs: run_pipeline(project, action.pipeline, params, asset=s.asset, tags=["refine", s.id],
-                                          on_log=logs.append))
+                                          on_log=logs.append, on_progress=logs.progress))
             return av.ref, None, None
         except Exception as e:  # noqa: BLE001 - the error becomes part of the iteration (the critic decides what to do)
             return None, None, f"{type(e).__name__}: {e}"

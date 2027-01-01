@@ -306,5 +306,10 @@
  "Increases resolution and sharpness (SeedVR2, ESRGAN 4x-UltraSharp or nearest for pixel art). Preserves transparency.": "Aumenta resolução e nitidez (SeedVR2, ESRGAN 4x-UltraSharp ou nearest para pixel art). Preserva a transparência.",
  "birefnet: general use, best with hair and thin parts; lucida: drawings, effects, glass and smoke (optional download in Setup)": "birefnet: uso geral, melhor com cabelo e partes finas; lucida: desenhos, efeitos, vidro e fumaça (download opcional em Instalação)",
  "Removes the background (BiRefNet or Lucida) and writes a transparent PNG.": "Remove o fundo (BiRefNet ou Lucida) e grava um PNG transparente.",
-  "generating": "gerando"
+ "generating": "gerando",
+ "{pct}% of the picture is in the range": "{pct}% da imagem está na faixa",
+ "say what to compare: assets or versions_of": "diga o que comparar: assets ou versions_of",
+ "at most {n} pictures fit in one sheet": "cabem no máximo {n} imagens em um painel",
+ "{ref} has no picture": "{ref} não tem imagem",
+ "no part of the picture has that color: widen the range (hue, tolerance, minimum saturation)": "nenhuma parte da imagem tem essa cor: aumente a faixa (matiz, tolerância, saturação mínima)"
 }

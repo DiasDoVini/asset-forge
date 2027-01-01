@@ -449,3 +449,44 @@ def test_leg_under_an_apron_moves_with_it_and_is_tucked_in():
     assert out[:len(v)][front, 1].min() > 0.8 and (np.asarray(mesh.vertices)[:len(v)][front, 2] < v[front, 2] - 0.01).all()
     assert np.allclose(out[:len(v)][back], w[:len(v)][back])
     assert np.allclose(out[len(v):], w[len(v):])
+
+
+# ---- views, draft quality, skin ----
+
+def test_changing_the_back_remakes_the_body_but_not_its_reference():
+    b = _build()
+    _finish(b)
+    b.spec["body"] = {"back": "guess"}
+    assert todo(b)[0] == "body_3d" and "body_ref" not in todo(b) and "head_3d" not in todo(b)
+
+
+def test_skin_is_matched_without_burning_it():
+    gain = fit.skin_gain([0.9, 0.7, 0.55], [0.6, 0.42, 0.32])
+    assert (gain >= 0.65).all() and (gain <= 1.5).all()
+    assert (gain * np.array([0.6, 0.42, 0.32])).max() <= 0.93
+    assert np.allclose(fit.skin_gain([0.1, 0.3, 0.9], [0.8, 0.55, 0.4]), 1)          # blue visor: not skin
+
+
+def test_body_is_made_from_front_and_back(monkeypatch):
+    """The step of the body, with the pipelines it calls replaced."""
+    from types import SimpleNamespace
+
+    asked = []
+
+    def run(project, pipeline, params, asset=None, **kw):
+        asked.append((pipeline, params))
+        return SimpleNamespace(ref=f"{asset}@v001")
+    monkeypatch.setattr(flow, "run_pipeline", run, raising=False)
+    monkeypatch.setattr("forge_core.runner.run_pipeline", run)
+    monkeypatch.setattr(flow, "_is_mesh", lambda ctx, ref: False)
+    monkeypatch.setattr(flow.CharacterParts, "_free_images", lambda *a: None)
+    ctx = SimpleNamespace(project=None, _cancel=None, comfy_url=None, log=lambda m: None, progress=lambda v, m=None: None)
+    for body, sides, steps in (({}, {"back": "royal-knight-body-back@v001"}, 25), ({"back": "guess"}, {}, 25),
+                               ({"side_views": {"back": "mine@v002"}}, {"back": "mine@v002"}, 12)):
+        b = _build(body=body, **({"quality": "draft"} if steps == 12 else {}))
+        _finish(b)
+        asked.clear()
+        flow.CharacterParts()._produce(ctx, b, b.params(), "body_3d", 7, (0, 1))
+        pipeline, params = asked[-1]
+        assert pipeline == "3d.image_to_3d" and params["side_views"] == sides and params["trellis"]["steps"] == steps
+        assert [p for p, _ in asked[:-1]] == (["2d.view"] if sides and not body else [])

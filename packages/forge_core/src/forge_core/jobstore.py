@@ -8,6 +8,8 @@ import json
 import os
 import sqlite3
 import threading
+import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -149,26 +151,77 @@ def default_store() -> JobStore:
     return JobStore(get_settings().projects_dir / ".forge" / "jobs.db")
 
 
-def record_direct_run(source: str, project: str, pipeline: str, params: dict[str, Any], asset: str | None,
-                      name: str | None, tags: list[str] | None, fn, retry_of: str | None = None):
-    """Runs `fn()` (synchronous run_pipeline) recording the job in the history (CLI/MCP)."""
-    import uuid
+class JobLog(list):
+    """Log lines of a job that is running, plus its progress: both reach the history while it runs, every couple of seconds."""
+    EVERY = 2.0
 
-    store = default_store()
-    now = lambda: datetime.now(timezone.utc).isoformat()  # noqa: E731
-    job: dict[str, Any] = {
-        "id": uuid.uuid4().hex[:12], "created": now(), "started": now(), "status": "running", "source": source,
-        "request": {"project": project, "pipeline": pipeline, "params": params, "asset": asset, "name": name, "tags": tags or []},
-        "logs": [], "retry_of": retry_of,
-    }
-    store.save(job)
+    def __init__(self) -> None:
+        super().__init__()
+        self.value, self.message = 0.0, None
+        self.save: Callable[[], None] | None = None
+        self._saved = 0.0
+
+    def append(self, line: str) -> None:
+        super().append(line)
+        self._news()
+
+    def progress(self, value: float, message: str | None = None) -> None:
+        self.value, self.message = value, message
+        self._news()
+
+    def _news(self) -> None:
+        if self.save is not None and time.monotonic() - self._saved >= self.EVERY:
+            self._saved = time.monotonic()
+            self.save()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def new_job(source: str, request: dict[str, Any], retry_of: str | None = None, status: str = "running") -> dict[str, Any]:
+    return {"id": uuid.uuid4().hex[:12], "created": _now(), "started": _now() if status == "running" else None, "status": status,
+            "source": source, "request": {**request, "tags": request.get("tags") or []}, "logs": JobLog(), "retry_of": retry_of}
+
+
+def run_job(store: JobStore, job: dict[str, Any], fn: Callable[[JobLog], Any], cancelled: Callable[[], bool] | None = None) -> Any:
+    """Runs `fn(log)` and keeps the history of the job up to date: progress while it runs, result or error at the end."""
+    from .pipeline import Cancelled
+
+    log: JobLog = job["logs"]
+
+    def news() -> None:
+        try:
+            store.save({**job, "progress": log.value, "message": log.message})
+        except sqlite3.Error:       # a busy history must not stop the job
+            pass
+
     try:
-        av = fn(job["logs"])
+        if cancelled is not None and cancelled():
+            raise Cancelled()
+        job.update(status="running", started=job["started"] or _now())
+        store.save(job)
+        log.save = news
+        av = fn(log)
         job.update(status="done", result=av.ref, progress=1.0)
         return av
+    except Cancelled:
+        job.update(status="cancelled")
+        raise
     except BaseException as e:
         job.update(status="error", error=f"{type(e).__name__}: {e}")
         raise
     finally:
-        job["finished"] = now()
+        log.save = None
+        job.setdefault("progress", log.value)
+        job["finished"] = _now()
         store.save(job)
+
+
+def record_direct_run(source: str, project: str, pipeline: str, params: dict[str, Any], asset: str | None,
+                      name: str | None, tags: list[str] | None, fn: Callable[[JobLog], Any], retry_of: str | None = None):
+    """Runs `fn(log)` (synchronous run_pipeline) recording the job in the history (CLI, advanced generation)."""
+    store = default_store()
+    job = new_job(source, {"project": project, "pipeline": pipeline, "params": params, "asset": asset, "name": name, "tags": tags},
+                  retry_of)
+    return run_job(store, job, fn)

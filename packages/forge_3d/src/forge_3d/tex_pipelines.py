@@ -14,8 +14,10 @@ from typing import Literal
 import numpy as np
 import trimesh
 from forge_core import Context, OutputFile, Pipeline, PipelineParams
+from forge_core.i18n import tr
 from PIL import Image
 from pydantic import Field
+from scipy import ndimage
 
 from . import geometry as g
 from .geometry import pbr
@@ -171,6 +173,47 @@ VIEW_PROMPTS = {
 VIEW_YAW = {"back": 180.0, "left": 90.0, "right": -90.0}
 
 
+#: how much of the picture's silhouette must overlap the model's: below this the colors end up beside what they belong to
+GOOD_MATCH = 0.6
+
+
+def _match_note(name: str, view: tx.View, match: float) -> str:
+    if match >= GOOD_MATCH:
+        return tr("{name} view: turned {yaw}°, fits the model {match}", name=name, yaw=round(view.yaw), match=f"{match:.0%}")
+    return tr("warning: the {name} view fits the model only {match}, so it is not used: that side comes from the other views. A picture with the same "
+              "pose and the whole subject visible works", name=name, match=f"{match:.0%}")
+
+
+def clear_background(img: Image.Image) -> Image.Image:
+    """The picture with a transparent background when it stands on a plain one that is not white (the other steps take white for background)."""
+    if img.mode in ("RGBA", "LA") and np.asarray(img.getchannel("A")).min() < 250:
+        return img.convert("RGBA")
+    rgb = np.asarray(img.convert("RGB")).astype(np.int16)
+    edge = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+    color = np.median(edge, axis=0)
+    if (color >= 244).all() or (np.abs(edge - color).max(1) < 40).mean() < 0.7:
+        return img.convert("RGB")
+    smooth = ndimage.gaussian_gradient_magnitude(rgb.astype(np.float32).mean(-1), 1.0) < 5
+    lab, n = ndimage.label(smooth & (np.abs(rgb - color).max(2) < 40))
+    outside = np.zeros(n + 1, bool)
+    outside[np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))] = True
+    area = np.bincount(lab.ravel(), minlength=n + 1)
+    tint = np.stack([np.bincount(lab.ravel(), rgb[..., c].ravel(), n + 1) for c in range(3)], 1) / np.maximum(area, 1)[:, None]
+    outside |= (area > 0.0005 * lab.size) & (np.abs(tint - color).max(1) < 8)      # seen between an arm and the body
+    outside[0] = False
+    clear = ndimage.binary_dilation(outside[lab], iterations=2)
+    return Image.fromarray(np.dstack([rgb.astype(np.uint8), (~clear).astype(np.uint8) * 255]))
+
+
+def _subject(ctx: Context, path: Path) -> Image.Image:
+    img = Image.open(path)
+    img.load()
+    out = clear_background(img)
+    if out.mode == "RGBA" and "A" not in img.getbands():
+        ctx.log(tr("{name}: background removed", name=path.name))
+    return out
+
+
 class TextureAIParams(PipelineParams):
     views: list[Views] = Field(default_factory=lambda: ["back", "left", "right"],
                                description="extra views generated with Qwen-Image-Edit (empty = project only the source image)")
@@ -218,8 +261,7 @@ class TextureAI(Pipeline):
         src_path = _mesh_or_image(ctx, params.source_image) if params.source_image else find_source_image(ctx)
         if src_path is None:
             raise ValueError("no source image to project (only generated meshes have one); pass source_image=<image asset or file>")
-        source = Image.open(src_path)
-        source.load()
+        source = _subject(ctx, src_path)
         meshes, state = _load(ctx)
         names = list(meshes)
         prepared = {}
@@ -238,9 +280,10 @@ class TextureAI(Pipeline):
         else:
             front, iou = tx.align_view(whole, tx.subject_mask(source), yaws=range(0, 360, 15))
         ctx.log(f"source view: yaw {front.yaw:.0f}°, pitch {front.pitch:.0f}°, silhouette match {iou:.0%}")
-        if iou < 0.45:
-            ctx.log("warning: the source image does not match the mesh silhouette well; colors may land off")
-        front_img = source.convert("RGB")
+        if iou < GOOD_MATCH:
+            ctx.log(tr("warning: the source image matches the shape of the model only {match}: colors will land in the wrong place. Use the picture the "
+                       "model was made from, or give its camera in source_view", match=f"{iou:.0%}"))
+        front_match, front_img = iou, source
         if params.local_align:
             front_img, shift = tx.local_align(whole, front, front_img)
             if shift:
@@ -249,27 +292,30 @@ class TextureAI(Pipeline):
         extra_files: list[OutputFile] = []
 
         real = self._real_views(ctx, params)
+        matches: dict[str, float] = {}
         for side, path in real.items():
-            img = Image.open(path).convert("RGB")
+            img = _subject(ctx, path)
             v, iou = self._align_side(whole, front, side, img)
-            ctx.log(f"{side} view ({path.name}): yaw {v.yaw:.0f}°, match {iou:.0%}" + ("" if iou >= 0.45 else " (skipped: poor match)"))
-            if iou >= 0.45:
+            matches[side] = round(iou, 3)
+            ctx.log(_match_note(f"{side} ({path.name})", v, iou))
+            if iou >= GOOD_MATCH:
                 if params.local_align:
                     img, _ = tx.local_align(whole, v, img)
                 views.append((img, v, 1.5))  # real views outrank generated ones
-        missing = [v for v in params.views if v not in real]
+        missing = [v for v in params.views if v not in real or matches[v] < GOOD_MATCH]
         if missing:
             views += self._generate_views(ctx, src_path, whole, front, params.model_copy(update={"views": missing}),
-                                          extra_files)
+                                          extra_files, matches)
 
         ctx.progress(0.85, "projecting")
         textures = tx.project_images([prepared[n][0] for n in names], [prepared[n][1] for n in names], views,
                                      [prepared[n][2] for n in names], occluder=whole)
         out = {n: tx.with_texture(prepared[n][0], t) for n, t in zip(names, textures)}
         ctx.meta.setdefault("extra", {})["texture_ai"] = jsonable({
-            "source_image": src_path.name, "source_view": {"yaw": front.yaw, "pitch": front.pitch, "match": round(iou, 3)},
+            "source_image": src_path.name, "source_view": {"yaw": front.yaw, "pitch": front.pitch, "match": round(front_match, 3)},
+            "matches": matches,
             "views": [{"yaw": v.yaw, "pitch": v.pitch} for _, v, _ in views[1:]],
-            "real_views": {k: p.name for k, p in real.items()}})
+            "real_views": {k: p.name for k, p in real.items() if matches[k] >= GOOD_MATCH}})
         return _save(ctx, out, state, extra_files, pbr_maps=params.pbr)
 
     @staticmethod
@@ -368,7 +414,8 @@ class TextureAI(Pipeline):
         return _save(ctx, out, state, files, pbr_maps=params.pbr)
 
     @staticmethod
-    def _generate_views(ctx, src_path: Path, whole, front: tx.View, params: TextureAIParams, files: list[OutputFile]):
+    def _generate_views(ctx, src_path: Path, whole, front: tx.View, params: TextureAIParams, files: list[OutputFile],
+                        matches: dict[str, float]):
         from forge_2d.graphs import DEFAULT_MODELS as MODELS_2D
         from forge_2d.graphs import qwen_edit
 
@@ -388,12 +435,14 @@ class TextureAI(Pipeline):
             graph, img_id, _ = qwen_edit(prompt, [name], seed, params.image_steps, models=models)
             outs = client.run_workflow(graph.to_dict(), output_nodes=[img_id])
             img = Image.open(io.BytesIO(_fetch(client, outs[0]))).convert("RGB")
+            img = clear_background(img)
             path = ctx.version_dir / f"view_{view}.png"
             img.save(path)
             files.append(OutputFile(path, "source", "image/png"))
             v, iou = TextureAI._align_side(whole, front, view, img)
-            ctx.log(f"{view} view: yaw {v.yaw:.0f}°, match {iou:.0%}" + ("" if iou >= 0.45 else " (skipped: poor match)"))
-            if iou >= 0.45:
+            matches[view] = round(iou, 3)
+            ctx.log(_match_note(view, v, iou))
+            if iou >= GOOD_MATCH:
                 out.append((img, v, 1.0))
         return out
 

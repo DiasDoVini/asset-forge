@@ -20,7 +20,7 @@ from scipy.spatial.transform import Rotation
 
 from ..geometry.bridge import weld
 from ..geometry.pbr import maps_of, with_maps
-from ..geometry.skeleton import _shoulders_and_neck
+from ..geometry.skeleton import _shoulders_and_neck, surface_points
 from ..geometry.texture import rasterize_uv, texel_points, texture_image
 
 BINS = 48   # azimuth steps of a neck profile
@@ -255,7 +255,7 @@ def neck_height(body: trimesh.Trimesh) -> float:
     lo, hi = body.bounds
     H = float(hi[1] - lo[1])
     cx = float(np.median(v[(v[:, 1] > lo[1] + 0.45 * H) & (v[:, 1] < lo[1] + 0.75 * H), 0]))
-    return _shoulders_and_neck(v, cx, float(lo[1]), H)[1]
+    return _shoulders_and_neck(v, cx, float(lo[1]), H, surface_points(body))[1]
 
 
 def register_head(head: trimesh.Trimesh, body: trimesh.Trimesh) -> HeadPlacement:
@@ -385,7 +385,15 @@ def attach_head(head: trimesh.Trimesh, body: trimesh.Trimesh, *, scale: float = 
     cx = float(np.median(p[:, 0]))
     crown = main_color(c[p[:, 1] > top - 0.12 * size])
     front = (p[:, 1] > neck + 0.32 * size) & (p[:, 1] < neck + 0.62 * size) & (np.abs(p[:, 0] - cx) < 0.2 * size) & (n[:, 2] > 0.35)
-    tones = Tones(main_color(c[front], crown) if front.sum() > 50 else np.array([0.8, 0.6, 0.5]), crown)
+    face = c[front]
+    stump = c[p[:, 1] < p[:, 1].min() + 0.06 * np.ptp(p[:, 1])]      # the bare neck the head was made with
+    if front.sum() > 50 and len(stump) > 50:
+        bare = main_color(stump)
+        like = np.linalg.norm(_chroma(face) - _chroma(bare), axis=1) < 0.25
+        if 30 < like.sum() < 0.5 * len(face):                    # goggles or a visor must not be taken for skin
+            face = face[like]
+            crown = main_color(c[p[:, 1] > top - 0.12 * size], bare)
+    tones = Tones(main_color(face, crown) if len(face) > 30 else np.array([0.8, 0.6, 0.5]), crown)
     skin_h = smooth_faces(head, tones.is_skin(hc)) > 0.5
     hair_h = smooth_faces(head, tones.is_hair(hc)) > 0.5
     lab = islands(head, hair_h)
@@ -453,10 +461,13 @@ def attach_head(head: trimesh.Trimesh, body: trimesh.Trimesh, *, scale: float = 
     bverts = np.asarray(body.vertices)
     away = np.hypot(bverts[:, 0] - axis[0], bverts[:, 2] - axis[1])
     shell = cloth & (r > reach) & (bv[:, 1] < chin + 0.15 * size) & (dist > 0.05 * size)
+    worn = islands(body, shell | (cloth & (bv[:, 1] < neck)))     # what hangs from the old head (straps, ear pieces) is not worn
+    shell &= np.isin(worn, np.unique(worn[(worn >= 0) & (bv[:, 1] < neck - 0.03 * H)]))
     old = ~cloth & (away[np.asarray(body.faces)].mean(1) < 0.13 * H) & \
         (bv[:, 1] > _at(cut, _azimuth(bv, axis)) + 0.004 * H)      # skin and hair up here belong to the old head
     old |= (r < 0.12 * H) & (bv[:, 1] > chin + 0.03 * size)       # nothing worn reaches this high next to the face
     old |= ((r < reach) | (dist < 0.07 * size)) & (bv[:, 1] > _at(cut, _azimuth(bv, axis)) + 0.004 * H)
+    old |= ~shell & (r > reach) & (r < 0.17 * H) & (bv[:, 1] > neck + 0.06 * size)
     faces = np.nonzero(~old)[0]
     body, shell = keep_faces(body, ~old), shell[faces]
     bverts = np.asarray(body.vertices)
@@ -513,9 +524,10 @@ def attach_head(head: trimesh.Trimesh, body: trimesh.Trimesh, *, scale: float = 
     level = _at(cut, _azimuth(hverts, axis)) - tuck
     hv = head.triangles_center
     core = np.hypot(hv[:, 0] - axis[0], hv[:, 2] - axis[1]) < 1.05 * column
-    # a chin that reaches below a high collar's edge stays in front of it
-    chin_part = (np.abs(_azimuth(hv, axis)) < 1.0) & (hv[:, 1] > jaw) & ~core
-    head = clip(head, hverts[:, 1] - level, only=(~hair_h & ~chin_part) | core)
+    # a chin or a helmet that reaches below a high collar's edge stays in front of it
+    outside = smoothstep((np.hypot(hverts[:, 0] - axis[0], hverts[:, 2] - axis[1]) / column - 1.1) / 0.25)
+    level = level + (np.minimum(level, jaw - 0.004 * H) - level) * outside
+    head = clip(head, hverts[:, 1] - level, only=~hair_h | core)
     lab = islands(head)
     count = np.bincount(lab)
     head = keep_faces(head, (count >= max(40, 0.0015 * len(head.faces)))[lab])
@@ -555,11 +567,21 @@ def attach_head(head: trimesh.Trimesh, body: trimesh.Trimesh, *, scale: float = 
     moved[:, 2] = axis[1] + (hv[:, 2] - axis[1]) * k
     head.vertices = moved
     if match_skin:
-        gain = np.clip(tones.skin / np.maximum(btones.skin, 0.02), 0.6, 1.7)
+        gain = skin_gain(tones.skin, btones.skin)
         rep.skin_gain = [round(float(x), 3) for x in gain]
         body = tone_skin(body, btones, gain)
         head = tone_skin(head, tones, np.ones(3))
     return head, body, rep
+
+
+def skin_gain(want: np.ndarray, have: np.ndarray) -> np.ndarray:
+    """Per-channel factor from one skin tone to another. Kept small, and never so bright that the shading of the skin is lost
+    in a flat color; 1 when the two are not the same kind of color (one of them is then not skin)."""
+    want, have = np.asarray(want, dtype=np.float64), np.asarray(have, dtype=np.float64)
+    if np.linalg.norm(_chroma(want) - _chroma(have)) > 0.6:
+        return np.ones(3)
+    gain = np.clip(want / np.maximum(have, 0.02), 0.65, 1.5)
+    return gain / max(1.0, float((gain * have).max()) / 0.92)
 
 
 def tone_skin(mesh: trimesh.Trimesh, tones: Tones, gain: np.ndarray) -> trimesh.Trimesh:

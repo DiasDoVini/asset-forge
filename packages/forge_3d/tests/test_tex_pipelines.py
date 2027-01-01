@@ -153,3 +153,28 @@ def test_texture_ai_writes_the_four_pbr_maps(project):
 
     maps = pbr.maps_of(g.load_mesh(project.store.files_of(av, "primary")[0]))
     assert maps.metallic is not None and maps.roughness is not None
+
+
+def test_gray_background_is_not_the_subject():
+    from PIL import ImageDraw
+
+    from forge_3d.geometry.texture import subject_mask
+    from forge_3d.tex_pipelines import clear_background
+
+    img = Image.new("RGB", (200, 200), (190, 192, 195))
+    ImageDraw.Draw(img).ellipse((60, 40, 140, 180), fill=(200, 60, 30))
+    out = clear_background(img)
+    assert out.mode == "RGBA"
+    share = subject_mask(out).mean()
+    assert 0.2 < share < 0.35
+    assert clear_background(Image.new("RGB", (50, 50), "white")).mode == "RGB"
+
+
+def test_view_is_found_with_its_exact_size_and_place():
+    from forge_3d.geometry.texture import align_view, silhouette
+
+    mesh = trimesh.util.concatenate([trimesh.creation.box((1, 2, 0.5)), trimesh.creation.box(
+        (1.2, 0.4, 0.5), transform=trimesh.transformations.translation_matrix((0.9, 0.5, 0)))])
+    real = View(0.0, 0.0, 91.0, 130.0, 117.0, mesh.bounds.mean(axis=0))
+    _, fit = align_view(mesh, silhouette(mesh, real, (256, 256)), yaws=range(0, 360, 45))
+    assert fit > 0.93

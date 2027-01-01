@@ -98,10 +98,11 @@ def _slice_components(pts2d: np.ndarray, cell: float, min_cells: int = 3) -> lis
     return [gp for gp in groups if len(np.unique(np.floor((gp - lo) / cell).astype(int), axis=0)) >= min_cells]
 
 
-def _shoulders_and_neck(v: np.ndarray, cx: float, y0: float, H: float) -> tuple[float, float]:
+def _shoulders_and_neck(v: np.ndarray, cx: float, y0: float, H: float, surface: np.ndarray | None = None) -> tuple[float, float]:
     """(shoulder joint height, neck height). The shoulder line is the top of the silhouette a little to each
     side of the centre (where the deltoids / shoulder pads are): unlike widths, it isn't fooled by capes,
-    high collars or hats, which sit on the centre line or hang below the shoulders."""
+    high collars or hats, which sit on the centre line or hang below the shoulders. ``surface``: points spread evenly
+    over the mesh, to find the neck of a character whose helmet is as wide as the shoulders."""
     tops = []
     for sign in (1.0, -1.0):
         for off in (0.10, 0.12, 0.14):
@@ -112,7 +113,49 @@ def _shoulders_and_neck(v: np.ndarray, cx: float, y0: float, H: float) -> tuple[
     if not tops:
         return y0 + 0.80 * H, y0 + 0.84 * H
     top = float(np.median(tops))
+    thin = _narrow_neck(surface, cx, y0, H) if surface is not None else None
+    if thin is not None and top + 0.03 * H > thin + 0.03 * H:      # a wide helmet or ear pieces were taken for the shoulders
+        top = thin - 0.03 * H
     return top - 0.035 * H, top + 0.03 * H
+
+
+def _narrow_neck(v: np.ndarray, cx: float, y0: float, H: float) -> float | None:
+    """Height where the column in the middle is thinnest, between the shoulders and the head; None when there is no clear
+    narrowing (long hair, a cape, too few vertices)."""
+    q = 0.008 * H
+    levels, areas, widths = np.arange(0.70, 0.97, 0.01), [], []
+    for f in levels:
+        s = v[(np.abs(v[:, 1] - y0 - f * H) < 0.006 * H) & (np.abs(v[:, 0] - cx) < 0.2 * H)]
+        if len(s) < 60:
+            areas.append(np.nan)
+            widths.append(np.nan)
+            continue
+        cells = np.round((s[:, [0, 2]] - [cx, 0]) / q).astype(int)
+        low = cells.min(0) - 2
+        grid = np.zeros(cells.max(0) - low + 3, dtype=bool)
+        grid[tuple((cells - low).T)] = True
+        lab, n = ndimage.label(ndimage.binary_fill_holes(ndimage.binary_dilation(grid)))
+        k = range(1, n + 1)
+        off = np.abs(np.array(ndimage.center_of_mass(lab > 0, lab, k))[:, 0] + low[0]) * q
+        one = lab == 1 + int(np.argmax(ndimage.sum(lab > 0, lab, k) * (off < 0.05 * H)))
+        areas.append(float(one.sum()) * q * q)
+        widths.append(float(np.ptp(np.nonzero(one.any(1))[0])) * q)
+    a, w = np.array(areas), np.array(widths)
+    wide = np.nonzero(w > 0.3 * H)[0]
+    if not len(wide) or wide[-1] + 4 >= len(a):
+        return None
+    above = a[wide[-1] + 1:]
+    if np.isnan(above[:8]).any():
+        return None
+    head = int(np.nanargmax(np.where(np.arange(len(above)) >= 2, above, np.nan)))
+    k = int(np.argmin(above[:head + 1]))
+    if above[k] > 0.72 * above[head]:
+        return None
+    return y0 + float(levels[wide[-1] + 1 + k]) * H
+
+
+def surface_points(mesh: trimesh.Trimesh, count: int = 150_000) -> np.ndarray:
+    return trimesh.sample.sample_surface(mesh, count, seed=0)[0] if len(mesh.faces) else np.asarray(mesh.vertices)
 
 
 def fit_humanoid(mesh: trimesh.Trimesh) -> Skeleton:
@@ -139,7 +182,7 @@ def fit_humanoid(mesh: trimesh.Trimesh) -> Skeleton:
         feet[side] = (fx, fz, toe_z, heel_z)
     # the neck: where the torso narrows above the shoulders. Proportions come from it, not from the total
     # height, so hats, horns or tall hair don't push everything up
-    shoulder_y, neck_y = _shoulders_and_neck(v, cx, y0, H)
+    shoulder_y, neck_y = _shoulders_and_neck(v, cx, y0, H, surface_points(mesh))
     hips_y = y0 + 0.62 * (neck_y - y0)
     pos["Hips"] = np.array([cx, hips_y, 0.0])
     span = neck_y - hips_y

@@ -209,3 +209,14 @@ def test_trellis_retries_lighter_when_memory_runs_out(project, tmp_path, monkeyp
                                              "trellis": {"resolution": 1536, "texture": False}})
     assert len(fake.graphs) == 3 and len(freed) == 2
     assert fake.graphs[0] != fake.graphs[1] != fake.graphs[2]
+
+
+def test_trellis_takes_several_views_of_the_same_thing():
+    from forge_3d.generation import trellis_image_to_mesh
+
+    LOAD = "Trellis2LoadImageWithTransparency"
+    one = [n["class_type"] for n in trellis_image_to_mesh("a.png", 1)[0].to_dict().values()]
+    nodes = trellis_image_to_mesh(["a.png", "b.png", "c.png"], 1)[0].to_dict().values()
+    many = [n["class_type"] for n in nodes]
+    assert one.count(LOAD) == 1 and many.count(LOAD) == 3 and many.count("ImageBatch") == 2
+    assert any(n["inputs"].get("max_views") == 3 for n in nodes)

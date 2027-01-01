@@ -14,7 +14,8 @@ const EXPORTERS: Record<string, { title: string; description?: string }> = {
   '3d.print_kit': { title: tr('Print kit'), description: tr('All printable files (model or split parts + dowel pin) and a README with counts and tolerances.') },
   '3d.animation_glb': { title: tr('Animated GLB'), description: tr('glTF binary with the part hierarchy and animation clips (Unity, Godot, Unreal, Blender, three.js).') },
   '3d.animation_media': { title: tr('GIF / video'), description: tr('Turns frames rendered by the web viewer (a sprite sheet) into a GIF, MP4 or WebM.') },
-  '3d.fbx': { title: 'FBX', description: tr('FBX with embedded textures for Mixamo, AccuRIG, Cascadeur and other tools. Converted by the installed Blender.') },
+  '3d.fbx': { title: 'FBX', description: tr('FBX for Unreal Engine (static mesh with sockets), Mixamo, AccuRIG, Cascadeur and other tools. Converted by the installed Blender.') },
+  '3d.unreal_kit': { title: tr('Unreal kit with placement'), description: tr('For scenes with repeated pieces (3d.script with instances): one FBX per different piece, in centimeters, a layout.json with the place of every copy and a script that imports them and builds the scene in Unreal. Converted by the installed Blender.') },
   'audio.file': { title: tr('Audio file'), description: tr('WAV / OGG / MP3 / FLAC with rate, channels and variations; optional loop metadata.') },
   'map.godot': { title: tr('Godot 4 scene'), description: tr('A .tscn with the terrain mesh, water, assets (glTF), placeholders and lights, plus a Terrain3D heightmap and splat maps. Copy the folder into the project.') },
   'map.unity': { title: tr('Unity terrain'), description: tr('RAW 16-bit heightmap, splat maps and terrain layers, with an editor script (Tools > Asset Forge) that builds the Terrain and places assets, placeholders and lights.') },
@@ -29,8 +30,26 @@ const EXPORTERS: Record<string, { title: string; description?: string }> = {
 
 // Field(description=...) of the exporters' params, keyed by the English text.
 const PARAMS: Record<string, string> = {
-  'animated: mesh, skeleton and every animation (Cascadeur, Unity, Maya); auto_rig: only the mesh in its rest pose, what Mixamo and AccuRIG ask for':
-    tr('animated: mesh, skeleton and every animation (Cascadeur, Unity, Maya); auto_rig: only the mesh in its rest pose, what Mixamo and AccuRIG ask for'),
+  'A named point where the game attaches something: muzzle, grip, magazine.':
+    tr('A named point where the game attaches something: muzzle, grip, magazine.'),
+  'point of the model in meters (X, Y up, Z front), as in its preview':
+    tr('point of the model in meters (X, Y up, Z front), as in its preview'),
+  'degrees around X, Y and Z':
+    tr('degrees around X, Y and Z'),
+  'animated: mesh, skeleton and every animation (Cascadeur, Unity, Maya); auto_rig: only the mesh in its rest pose, what Mixamo and AccuRIG ask for; unreal_static: one Static Mesh in centimeters with clean transforms. In Unreal, X is the model\'s X, Y is its front (Z) and Z is its height':
+    tr('animated: mesh, skeleton and every animation (Cascadeur, Unity, Maya); auto_rig: only the mesh in its rest pose, what Mixamo and AccuRIG ask for; unreal_static: one Static Mesh in centimeters with clean transforms. In Unreal, X is the model\'s X, Y is its front (Z) and Z is its height'),
+  'unreal_static: the side of the model that must point to +X in Unreal (characters and generated props face +z; weapons in the standard position already point to +x)':
+    tr('unreal_static: the side of the model that must point to +X in Unreal (characters and generated props face +z; weapons in the standard position already point to +x)'),
+  'unreal_static: origin of the mesh, or a point [x, y, z] of the model in meters':
+    tr('unreal_static: origin of the mesh, or a point [x, y, z] of the model in meters'),
+  'unreal_static: sockets created in the Static Mesh when it is imported':
+    tr('unreal_static: sockets created in the Static Mesh when it is imported'),
+  'reduce larger textures to this':
+    tr('reduce larger textures to this'),
+  'embed: inside the FBX; alongside: PNG files next to it, named by their content, so parts cut from one model share one texture (keep them in the same folder when importing). Empty: alongside for unreal_static, where Unreal links them by itself; embed for the rest (choose alongside for a character that goes to Unreal)':
+    tr('embed: inside the FBX; alongside: PNG files next to it, named by their content, so parts cut from one model share one texture (keep them in the same folder when importing). Empty: alongside for unreal_static, where Unreal links them by itself; embed for the rest (choose alongside for a character that goes to Unreal)'),
+  'folder of the Unreal project, e.g. /Game/Props/Arena (default: /Game/AssetForge/<name>)':
+    tr('folder of the Unreal project, e.g. /Game/Props/Arena (default: /Game/AssetForge/<name>)'),
   'OGG/MP3: 1 = best': tr('OGG/MP3: 1 = best'),
   'WAV/FLAC only': tr('WAV/FLAC only'),
   'additive effects: writes color×alpha (use additive blend in the engine)': tr('additive effects: writes color×alpha (use additive blend in the engine)'),

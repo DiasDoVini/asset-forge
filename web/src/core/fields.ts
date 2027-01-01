@@ -32,6 +32,15 @@ const LABELS: Record<string, string> = {
   pixels_per_meter: tr('Pixels per meter'), tile_size: tr('Tile size (px)'), labels: tr('Names of the objects'), objects: tr('Objects'), channels: tr('Channels'), sample_rate: tr('Sample rate'),
   bit_depth: tr('Bit depth'), gain_db: tr('Gain (dB)'), start: tr('Start (s)'), end: tr('End (s)'), target: tr('Engine'), prefix: tr('File prefix'), background: tr('Background'),
   include_variations: tr('Include the variations'), include_base: tr('Include the still sprite'), include_views: tr('Include the other views'),
+  // pieces, colors and engines
+  color: tr('Color'), hue: tr('Hue (0 to 360)'), tolerance: tr('Width of the range'), min_saturation: tr('Leave grays alone below'),
+  brightness: tr('Brightness range'), softness: tr('Soft edge'), to: tr('New color'), range: tr('Color to change'),
+  region: tr('Only in this area'), preview_only: tr('Only show what would change'), versions_of: tr('All versions of'), cell: tr('Size of each picture'),
+  numbers: tr('Number them'), plane: tr('Cut with a plane'), box: tr('Cut with a box'), rest: tr('What is left of the model'),
+  cap_color: tr('Color of the cut'), center: tr('Center (X, Y, Z in meters)'), out: tr('Side it sticks out to'), inset: tr('Press deeper by'),
+  rotation: tr('Rotation (degrees)'), point: tr('Point (X, Y, Z in meters)'), normal: tr('Direction of the piece'), orient: tr('Direction it points to'),
+  bake: tr('Paint the texture again'), code_file: tr('Script file'), subject: tr('What it is'), purpose: tr('Use'),
+  front: tr('Side that points to +X'), sockets: 'Sockets', textures: tr('Textures'), folder: tr('Folder'),
 }
 
 export function fieldLabel(name: string) {
@@ -48,6 +57,10 @@ const OPTIONS: Record<string, string> = {
   basic: tr('Basic'), combat: tr('Combat'), social: tr('Social'), all: tr('All'), fit: tr('Adjusted to the body'), keep: tr('As it is'), remove: tr('Take off'), clean: tr('Clean'), rebuild: tr('Rebuild'),
   center: tr('Center'), bottom_center: tr('Center of the base'), stereo: tr('Stereo'), row: tr('Row'), column: tr('Column'), grid: tr('Grid'),
   surface: tr('Surface'), volume: tr('Volume'), fast: tr('Fast'), sheet: tr('Sheet'), frames: tr('Frames'),
+  as_image: tr('As in the picture'), long_axis_x: tr('Length along X (weapons)'), front: tr('Front'), back: tr('Back'), left: tr('Its left'),
+  right: tr('Its right'), up: tr('Up'), down: tr('Down'), asset: tr('A new asset'), version: tr('A new version'),
+  animated: tr('With animations'), auto_rig: tr('For automatic rigging'), unreal_static: tr('Static Mesh for Unreal'), embed: tr('Inside the file'), alongside: tr('Next to the file'),
+  draw: tr('Draw it'), guess: tr('Let the AI guess'),
 }
 /** Readable name of a choice; technical values (sizes, formats, engines) stay as they are. */
 export const optionLabel = (value: string) => OPTIONS[value] ?? value

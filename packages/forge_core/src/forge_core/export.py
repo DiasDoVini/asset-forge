@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from .i18n import tr
 from .pipeline import ExportContext, ExportParams, get_registry
 from .project import Project
-from .runner import PipelineError
+from .runner import PipelineError, explain
 
 
 def run_export(project: Project, ref: str, exporter_id: str, params: dict[str, Any] | None = None,
@@ -23,7 +23,7 @@ def run_export(project: Project, ref: str, exporter_id: str, params: dict[str, A
     try:
         p: ExportParams = exporter.Params.model_validate(params or {})
     except ValidationError as e:
-        raise PipelineError(tr("invalid parameters for {exporter_id}:\n{e}", exporter_id=exporter_id, e=e)) from None
+        raise PipelineError(tr("invalid parameters for {exporter_id}:\n{e}", exporter_id=exporter_id, e=explain(e, exporter.Params))) from None
     out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="forge-export-"))
     out.mkdir(parents=True, exist_ok=True)
     files = exporter.run(ExportContext(project=project, asset=asset, out_dir=out), p)

@@ -12,7 +12,7 @@ type Method = "auto" | "trellis2" | "hunyuan3d-2.1"
 const METHODS: { id: Method; title: string; note: string }[] = [
   { id: "auto", title: tr('Automatic'), note: tr('Uses TRELLIS.2 when it is running, otherwise Hunyuan3D 2.1.') },
   { id: "trellis2", title: tr('TRELLIS.2'), note: tr('Microsoft TRELLIS.2-4B: sharp edges, face and small parts, optional texture in the same run. ~4–8 min.') },
-  { id: "hunyuan3d-2.1", title: tr('Hunyuan3D 2.1'), note: tr('Tencent Hunyuan3D 2.1: faster (~1 min), smoother shape. Also the one used with extra views (multi-view).') },
+  { id: "hunyuan3d-2.1", title: tr('Hunyuan3D 2.1'), note: tr('Tencent Hunyuan3D 2.1: faster (~1 min), smoother shape.') },
 ]
 const BLOCK: Partial<Record<Method, "trellis" | "hunyuan">> = { trellis2: "trellis", "hunyuan3d-2.1": "hunyuan" }
 
@@ -46,7 +46,7 @@ export function GeneratorField({ value, set, values, setField, root }: Ctx) {
         ))}
       </div>
       <p className="text-xs text-muted-foreground">
-        {multiView ? tr('With extra views the Hunyuan3D multi-view model is used.') : METHODS.find((m) => m.id === effective)!.note}
+        {multiView ? tr('Every view goes to the chosen generator: TRELLIS.2 reads them together; Hunyuan3D switches to its multi-view model.') : METHODS.find((m) => m.id === effective)!.note}
       </p>
       {block && schema && (
         <div className="mt-1 border-t pt-3">

@@ -294,9 +294,28 @@ def align_view(mesh: trimesh.Trimesh, mask: np.ndarray, yaws, pitches=(0, 10, 20
         v, i = fit_view(mesh, float(yaw), view.pitch, small)
         if i > iou:
             view, iou = v, i
+    view, iou = _refine_view(mesh, view, iou, small)
     view.scale /= k
     view.cx = (view.cx + 0.5) / k - 0.5
     view.cy = (view.cy + 0.5) / k - 0.5
+    return view, iou
+
+
+def _refine_view(mesh: trimesh.Trimesh, view: View, iou: float, target: np.ndarray) -> tuple[View, float]:
+    """Nudge size and position: one antenna or a strap drawn a little differently is enough to throw off a fit on the bounding box."""
+    h, w = target.shape
+    step = np.array([0.04, 0.02 * w, 0.02 * h])
+    for _ in range(4):
+        for axis in range(3):
+            for sign in (1, -1):
+                d = np.zeros(3)
+                d[axis] = sign * step[axis]
+                v = View(view.yaw, view.pitch, view.scale * (1 + d[0]), view.cx + d[1], view.cy + d[2], view.center)
+                sil = silhouette(mesh, v, (w, h))
+                score = float((sil & target).sum() / max((sil | target).sum(), 1))
+                if score > iou:
+                    view, iou = v, score
+        step /= 1.7
     return view, iou
 
 
@@ -432,10 +451,11 @@ def local_align(mesh: trimesh.Trimesh, view: View, img: Image.Image, bands: int 
     dy = np.interp(rows, centers, shifts[:, 1]) / k
     if np.abs(np.concatenate([dx, dy])).max() < 0.5:
         return img, 0.0
-    arr = np.asarray(img.convert("RGB"), dtype=np.float64)
+    clear = img.mode in ("RGBA", "LA")
+    arr = np.asarray(img.convert("RGBA" if clear else "RGB"), dtype=np.float64)
     gy, gx = np.mgrid[0:H, 0:W].astype(np.float64)
     sx, sy = gx + dx[:, None], gy + dy[:, None]
-    out = np.stack([ndimage.map_coordinates(arr[..., c], [sy, sx], order=1, mode="nearest") for c in range(3)], axis=-1)
+    out = np.stack([ndimage.map_coordinates(arr[..., c], [sy, sx], order=1, mode="nearest") for c in range(arr.shape[2])], axis=-1)
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)), float(np.abs(np.concatenate([dx, dy])).max())
 
 

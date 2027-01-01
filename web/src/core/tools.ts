@@ -46,13 +46,13 @@ export const PURPOSES: { id: Purpose; title: string }[] = [
 ]
 
 const IDS: Record<Exclude<Purpose, 'make'>, string[]> = {
-  edit: ['2d.edit', '2d.remove_bg', '2d.enhance', '2d.view', '2d.pixelize', '2d.slice', '2d.anim_edit', '3d.edit', '3d.ai_edit',
-    '3d.refine_region', '3d.texture_ai', '3d.cloud_texture', '3d.transform', 'audio.edit', 'audio.variation', 'audio.mix', 'vfx.shader_edit',
+  edit: ['2d.edit', '2d.recolor', '2d.remove_bg', '2d.enhance', '2d.view', '2d.pixelize', '2d.slice', '2d.anim_edit', '3d.edit', '3d.ai_edit',
+    '3d.refine_region', '3d.cut', '3d.flatten', '3d.recolor', '3d.texture_ai', '3d.cloud_texture', '3d.transform', 'audio.edit', 'audio.variation', 'audio.mix', 'vfx.shader_edit',
     'vfx.particles_edit', 'video.extend', 'video.edit', 'video.regen_segment', 'map.fill', 'map.textures', 'map.kit', 'map.link', 'pixel.fit'],
   animate: ['2d.animate', '3d.rig', '3d.skeleton', '3d.animate', '3d.character_rig', '3d.retarget', '3d.cloud_rig', 'video.from_animation', 'pixel.poses'],
   game: ['3d.simplify', '3d.lowpoly', '3d.repair', '3d.cloud_remesh', '3d.bake_pbr', '3d.unwrap', '3d.convert', '3d.print', '3d.split',
     '2d.atlas', '2d.normalmap', 'pixel.autotile', 'pixel.slice', 'pixel.parallax'],
-  advanced: ['map.build', 'map.generate', '3d.from_raw', '3d.apply_texture', '2d.anim_frame', 'pixel.map',
+  advanced: ['2d.contact_sheet', 'map.build', 'map.generate', '3d.from_raw', '3d.apply_texture', '2d.anim_frame', 'pixel.map',
     '3d.character_ref', '3d.character_assemble', '3d.character_finish'],
 }
 

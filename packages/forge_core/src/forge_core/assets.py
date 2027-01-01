@@ -349,6 +349,7 @@ class AssetStore:
                 raise
             try:
                 meta = dict(ctx.meta)
+                outs = [*outs, *get_registry().preview(meta.get("modality", imp.modality), d, outs, meta.get("kind", imp.kind))]
                 extra = {**meta.pop("extra", {}), "import": {"importer": imp.id, "source": src.name}}
                 disp = name or meta.pop("name", None) or slug_
                 meta.pop("name", None)

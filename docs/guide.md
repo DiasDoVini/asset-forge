@@ -558,6 +558,8 @@ head and the body apart, so the face gets the detail of a whole model, and joins
 - **Items** are only what is held, floats, hangs or sits on top (`hand_r`, `head_top`, `back`, `floating`...). Clothes that hug the
   body come out better as part of it. Each one is generated, skipped, or taken from an existing asset (`asset`).
 - **`cape`** is not generated: it is cut to the body and dropped on it with a cloth simulation.
+- **The back of the body** is drawn first and given to the 3D generator together with the front (`body.back: draw`); `guess` leaves
+  it to the generator. `body.side_views` takes your own pictures. `quality: draft` is faster, for trying ideas.
 - **Long hair**: set `body.hair_up`, so the hair of the body reference does not melt into the shoulders. The reference instructions
   do not name hair, beard or gloves on purpose: the image editor adds what it reads. Use `notes` when one gets lost.
 - **Memory**: both ComfyUI instances together can take the whole memory of a 64 GB PC. If TRELLIS.2 goes down during a build,
@@ -782,7 +784,11 @@ Tools: `list_projects`, `create_project`, `get_project`, `update_project`, `add_
 `list_folders`, `organize_assets`, `list_jobs`, `retry_job`, `list_souls`, `soul_search`, `attach_soul`,
 `list_refiners`, `refine_start`, `refine_review`, `refine_status`, `refine_list`, `refine_cancel`,
 `pixel_config`, `pixel_validate`, `engine_status`, `send_to_engine`, `open_in_blender`, `rig_hand_off`,
-`character_build`, `modeling_guide`.
+`character_build`, `modeling_guide`, `run_batch`, `job_status`, `cancel_job`.
+
+**Long jobs**: `run_pipeline` with `wait=0` answers at once with a `job_id`, and a call that reaches its time limit leaves the job
+running and gives the same id. `job_status` waits for it, `cancel_job` stops it and `run_batch` queues several runs. Jobs started
+by an agent end when its session closes.
 `run_pipeline` and `get_asset` return a thumbnail of the image.
 
 ## Desktop shortcut
@@ -816,13 +822,38 @@ fixed version from the project's GitHub release and checks its hash before using
 
 - **With a description** (`prompt`): the AI chosen for the project chat in Options (Claude or a local model) writes the script,
   corrects the errors the engine reports, looks at the preview and improves the model (`review` rounds).
-- **With a script** (`code`): agents call `modeling_guide` (MCP) to learn the language and send the script themselves.
+- **With a script** (`code`, or `code_file` for a long one): agents call `modeling_guide` (MCP) to learn the language and send the script themselves.
 - **To change a model**, use it as the input with a new description or script: the result is a new version. The script is
   kept in the asset as `model.sculta`.
+- **Models of the project** can be placed in the script with `asset("slug")`: move, turn, scale and repeat them with `inst(...)`.
+  Generated models are not clean solids, so they can't be cut or joined there; use `3d.cut` for that.
 - Scripts run without access to files and with a time limit.
 - Not for characters and other organic shapes: use `3d.image_to_3d`. Sculta does not rig or animate.
 
 `FORGE_SCULTA`, or `3d.sculta_path` in `settings.json`, points to another copy of the program.
+
+### Fixing a generated model
+
+| Problem | Pipeline |
+|---|---|
+| A lump or backpack the AI invented | `3d.flatten`: a box around it and the side it sticks out to |
+| A piece must move by itself (magazine, wheel, lid) | `3d.cut`: a plane or a box; both sides are closed and the piece gets its own pivot |
+| One color is wrong | `3d.recolor` (model) or `2d.recolor` (image); `preview_only` shows the affected area in pink |
+| The texture tears after a strong reduction | `3d.simplify` with `bake: true` |
+| Something in the character's hands became part of the model | generate again with `remove: ["the rifle in the hands"]` |
+| The back was guessed | `side_views` with straight back and side pictures (`2d.view` draws them) |
+
+The preview of every model shows the axes and the size in meters, which is what these parameters use. Extra views help, but do not
+guarantee every detail: look at the back and the sides before going on. When you describe an object with repeated parts, say
+where each one is ("two wheels at the front, one at the back"), not only how many there are.
+
+### Sending models to Unreal
+
+- **One model**: export with `3d.fbx` and `purpose: unreal_static`: a Static Mesh in centimeters, with `front`, `pivot` and
+  `sockets` (muzzle, grip...). Textures are saved next to the FBX, named by their content: import the whole folder and the material
+  comes with them already linked. Base color and normal are linked; metal and roughness are not carried by the FBX.
+- **A scene of repeated pieces** (`3d.script` with instances): export with `3d.unreal_kit`: one FBX for each different piece,
+  `layout.json` and `import_in_unreal.py`, which imports the pieces and puts every copy in its place.
 
 ### Meshy and Tripo (your own account)
 

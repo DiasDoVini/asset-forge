@@ -278,6 +278,21 @@ function Field({ name, schema: raw, value, set, required, root }: FieldCtx & { r
     )
   }
 
+  // a choice or a vector (an origin: "center" or "0, 1, 0")
+  if (base.anyOf?.some((o) => typeOf(resolve(o, root)) === 'array')) {
+    return (
+      <div>
+        <FieldLabel name={name} schema={base} required={required} htmlFor={id} />
+        <Input id={id} placeholder={placeholder} defaultValue={Array.isArray(value) ? value.join(', ') : value === undefined ? '' : String(value)}
+          onBlur={(e) => {
+            const text = e.target.value.trim()
+            const numbers = text.split(/[,;\s]+/).filter(Boolean).map(Number)
+            set(text === '' ? undefined : numbers.every(Number.isFinite) ? numbers : text)
+          }} />
+      </div>
+    )
+  }
+
   // string
   const str = value === undefined ? '' : String(value)
   if (LONG_TEXT.has(name)) {

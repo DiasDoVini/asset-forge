@@ -10,9 +10,11 @@ import numpy as np
 import trimesh
 from forge_core import Context, OutputFile, Pipeline, PipelineParams
 from forge_core.assets import parse_ref
+from forge_core.i18n import tr
 from pydantic import Field
 
 from . import geometry as g
+from .geometry.lod import make_lod
 from .settings import MeshFormat, Settings3D
 
 FORMAT_MIME = {
@@ -126,6 +128,10 @@ class SimplifyParams(PipelineParams):
     ratio: float | None = Field(None, gt=0, le=1, description="keep this fraction of faces (overrides target_faces)")
     preserve_uv: bool = Field(True, description="keep UVs/texture (texture-aware quadric)")
     preserve_boundary: bool = True
+    bake: bool | None = Field(None, description=(
+        "true: give the reduced model new UVs and paint the texture again from the original, so strong reductions do not tear or smear; "
+        "false: always keep the original UVs; empty = automatic, baking only when keeping the UVs would open the surface"))
+    texture_size: Literal[512, 1024, 2048, 4096] | None = Field(None, description="texture of the baked model (default: the one it has, up to 2048)")
     format: MeshFormat | None = Field(None, description="output format (default: project 3d.export_format)")
 
 
@@ -144,10 +150,31 @@ class Simplify(Pipeline):
         mesh = load_input(ctx)
         target = None if params.ratio else (params.target_faces or cfg.poly_budget)
         ctx.progress(0.2, f"decimating {len(mesh.faces)} faces")
-        out = g.simplify(mesh, target_faces=target, ratio=params.ratio,
-                         preserve_uv=params.preserve_uv, preserve_boundary=params.preserve_boundary)
+        textured = params.preserve_uv and g.pbr.maps_of(mesh) is not None
+        out = None
+        if not (params.bake and textured):
+            out = g.simplify(mesh, target_faces=target, ratio=params.ratio,
+                             preserve_uv=params.preserve_uv, preserve_boundary=params.preserve_boundary)
         ctx.check_cancelled()
-        record(ctx, mesh, out)
+        wanted = target or int(len(mesh.faces) * params.ratio)
+        baked = out is None
+        if textured and out is not None and len(out.faces) < len(mesh.faces):
+            torn = g.open_edges(out) - g.open_edges(mesh)
+            short = len(out.faces) > 1.15 * wanted
+            if torn > max(12, 0.01 * len(out.faces)) or short:
+                why = (tr("the reduction opened {n} edges along the texture seams", n=torn) if torn > 0 else
+                       tr("the texture seams stopped the reduction at {n} faces", n=len(out.faces)))
+                baked = params.bake is None
+                ctx.log(tr("{why}: painting the texture again on the reduced model", why=why) if baked else
+                        tr("warning: {why}; use bake to avoid it", why=why))
+        if baked:
+            ctx.progress(0.5, tr("painting the texture on the reduced model"))
+            size = params.texture_size or min(2048, max(g.pbr.maps_of(mesh).base.size))
+            out = make_lod(mesh, wanted, size)
+            maps = g.pbr.maps_of(out)
+            maps.normal = g.pbr.bake_normal_map(out, mesh, maps.base.size)
+            out = g.pbr.with_maps(out, maps)
+        record(ctx, mesh, out, baked=baked)
         ctx.log(f"{len(mesh.faces)} -> {len(out.faces)} faces")
         return [write_mesh(ctx, out, "model", params.format or cfg.export_format, src_up=up_axis(input_file(ctx)))]
 
@@ -243,7 +270,10 @@ class TransformParams(PipelineParams):
     target_height: float | None = Field(None, gt=0, description="rescale so the height (up axis) equals this (project units)")
     rotate_deg: tuple[float, float, float] = Field((0.0, 0.0, 0.0), description="rotation around X, Y, Z in degrees (applied in that order)")
     translate: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    pivot: Literal["keep", "center", "bottom_center"] = Field("keep", description="move the origin after transforming")
+    orient: Literal["keep", "long_axis_x"] = Field("keep", description=(
+        "long_axis_x: first turn the longest side along X, thin end (barrel, blade) to +X, top up: the same for every weapon"))
+    pivot: Literal["keep", "center", "bottom_center"] | tuple[float, float, float] = Field(
+        "keep", description="move the origin after transforming: center, bottom_center, or a point [x, y, z] of the model (the grip, a hinge)")
     format: MeshFormat | None = None
 
 
@@ -261,6 +291,14 @@ class Transform(Pipeline):
         cfg = settings(ctx)
         up = up_axis(input_file(ctx))
         out = load_input(ctx)
+        if params.orient == "long_axis_x":
+            if up == 2:
+                raise ValueError(tr("this option needs a model with Y up: convert it to glb first"))
+            out, turn = g.long_axis_to_x(out)
+            if not turn["turned"]:
+                ctx.log(tr("the model has no long side: it was not turned"))
+            elif not turn["sure"]:
+                ctx.log(tr("both ends are alike: check the preview; to flip it, use rotate_deg [0, 180, 0]"))
         for axis, deg in zip(np.eye(3), params.rotate_deg):
             if deg:
                 out.apply_transform(trimesh.transformations.rotation_matrix(np.radians(deg), axis))
@@ -268,13 +306,7 @@ class Transform(Pipeline):
             out.apply_scale(params.target_height / out.extents[up])
         elif params.scale != 1.0:
             out.apply_scale(params.scale)
-        lo, hi = out.bounds
-        if params.pivot == "center":
-            out.apply_translation(-(lo + hi) / 2)
-        elif params.pivot == "bottom_center":
-            shift = -(lo + hi) / 2
-            shift[up] = -lo[up]
-            out.apply_translation(shift)
+        g.move_pivot(out, params.pivot, up)
         out.apply_translation(params.translate)
         record(ctx, None, out)
         return [write_mesh(ctx, out, "model", params.format or cfg.export_format, src_up=up)]

@@ -1,6 +1,7 @@
 """Prompt composition: content + asset type hint + the project's global style."""
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 AssetType = Literal["object", "character", "creature", "tile", "icon", "ui", "background", "effect", "free"]
@@ -53,6 +54,17 @@ def to2d_instruction(extra: str, style: dict[str, Any], asset_type: str, has_ref
     if pixel:
         s += f". {PIXEL_HINT}"
     return s + ". Keep the subject's shape, pose and identity."
+
+
+def without(*negatives: str, limit: int = 12) -> str:
+    """"no X, no Y" for models that take no negative prompt: what should not appear, said at the end of the prompt."""
+    words: list[str] = []
+    for text in negatives:
+        for w in re.split(r"[,;\n]+", text or ""):
+            w = re.sub(r"^(no|without|avoid)\s+", "", re.sub(r"[()\[\]]|:\d+(\.\d+)?", "", w).strip(" ."), flags=re.I)
+            if w and w.lower() not in (x.lower() for x in words):
+                words.append(w)
+    return ", ".join(f"no {w}" for w in words[:limit])
 
 
 def edit_instruction(instruction: str, style: dict[str, Any], keep_style: bool = True) -> str:

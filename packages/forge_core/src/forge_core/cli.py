@@ -217,7 +217,7 @@ def run(pipeline_id: str,
 def _run_and_report(p, pipeline_id: str, params: dict[str, Any], asset: str | None, name: str | None,
                     tag: list[str], as_json: bool, retry_of: str | None = None, folder: str | None = None,
                     category: str | None = None) -> None:
-    from .jobstore import record_direct_run
+    from .jobstore import JobLog, record_direct_run
     from .runner import PipelineError, run_pipeline
 
     last = {"pct": -1}
@@ -228,14 +228,18 @@ def _run_and_report(p, pipeline_id: str, params: dict[str, Any], asset: str | No
             last["pct"] = pct
             typer.echo(f"\r{pct:3d}% {msg or ''}".ljust(60), nl=False, err=True)
 
-    def run(logs: list[str]):
+    def run(logs: JobLog):
         def on_log(line: str) -> None:
             logs.append(line)
             if not as_json:
                 typer.echo(f"\n{line}", err=True)
 
+        def news(v: float, msg: str | None) -> None:
+            logs.progress(v, msg)
+            on_progress(v, msg)
+
         return run_pipeline(p, pipeline_id, params, asset=asset, name=name, tags=tag,
-                            on_progress=on_progress, on_log=on_log, folder=folder, category=category)
+                            on_progress=news, on_log=on_log, folder=folder, category=category)
 
     try:
         av = record_direct_run("cli", p.slug, pipeline_id, params, asset, name, tag, run, retry_of=retry_of)

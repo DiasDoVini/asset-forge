@@ -10,13 +10,15 @@ import tempfile
 from pathlib import Path
 from typing import Any, Literal
 
+import numpy as np
+import trimesh
 from forge_core import Context, OutputFile, Pipeline, PipelineParams
 from forge_core.i18n import tr
 from pydantic import Field
 
 from . import geometry as g
 from . import sculta
-from .pipelines import jsonable, write_report
+from .pipelines import Y_UP_TO_Z_UP, jsonable, up_axis, write_report
 
 SCRIPT = "model.sculta"
 ATTEMPTS = 3
@@ -46,6 +48,103 @@ def ask(system: str, history: list[dict[str, Any]]) -> str:
     return out["text"]
 
 
+ASSET = re.compile(r"\basset\(\s*(['\"])([^'\"]+)\1")
+
+
+def bring_assets(ctx: Context, code: str, out: Path, unit: str) -> tuple[str, list[str], dict[int, trimesh.Trimesh]]:
+    """Copies the project models a script asks for with asset("name") next to it: (script that loads the copies, their refs,
+    the models that go in as stand-ins).
+
+    The engine only takes clean solids of moderate size. What it refuses (most generated models) is replaced by its bounding box
+    while the script runs, and put back by ``put_back``. The copies stay in meters: load() turns them into the unit of the script."""
+    used: dict[str, str] = {}
+    refs: list[str] = []
+    later: dict[int, trimesh.Trimesh] = {}
+
+    def bring(m: re.Match) -> str:
+        name = m.group(2)
+        if name not in used:
+            store = ctx.project.store
+            try:
+                av = store.get(name)
+            except (FileNotFoundError, ValueError, KeyError) as e:
+                raise ValueError(tr('asset("{name}"): there is no such model in this project', name=name)) from e
+            path = next((f for f in store.files_of(av, "primary") if f.suffix.lower() in g.MESH_EXTENSIONS), None)
+            if path is None:
+                raise ValueError(tr('asset("{name}") is not a 3D model', name=name))
+            mesh = g.load_mesh(path)
+            if up_axis(path) == 2:
+                mesh.apply_transform(np.linalg.inv(Y_UP_TO_Z_UP))
+            n = len(used) + 1
+            used[name] = f"asset_{n}.glb"
+            if not _accepted(mesh, out / used[name], unit):
+                later[n] = mesh
+                g.save_mesh(stand_in(mesh, n), out / used[name])
+            refs.append(av.ref)
+        return f'load("{used[name]}"'
+
+    return ASSET.sub(bring, code), refs, later
+
+
+def _accepted(mesh: trimesh.Trimesh, path: Path, unit: str) -> bool:
+    if len(mesh.faces) > 60_000:
+        return False
+    g.save_mesh(mesh, path)
+    with tempfile.TemporaryDirectory(prefix="forge-script-") as tmp:
+        (Path(tmp) / path.name).write_bytes(path.read_bytes())
+        try:
+            sculta.build(f'_a = load("{path.name}")\nx = inst(_a, at=[(0,0,0)])', Path(tmp), unit=unit, models=True, size=64)
+            return True
+        except sculta.ScultaError:
+            return False
+
+
+def stand_in(mesh: trimesh.Trimesh, number: int) -> trimesh.Trimesh:
+    """The bounding box of a model. Each corner has its own UV, by which it is recognized after the script has moved it."""
+    from PIL import Image
+
+    box = trimesh.creation.box(bounds=mesh.bounds)
+    box.visual = trimesh.visual.TextureVisuals(uv=_codes(number), material=trimesh.visual.material.PBRMaterial(
+        name=f"forge_asset_{number}", baseColorTexture=Image.new("RGB", (4, 4), (170, 172, 178)), metallicFactor=0.0, roughnessFactor=0.8))
+    return box
+
+
+def _codes(number: int) -> np.ndarray:
+    return np.stack([(np.arange(8) + 0.5) / 8, np.full(8, (number + 0.5) / 512)], 1)
+
+
+def put_back(glb: Path, models: dict[int, trimesh.Trimesh]) -> trimesh.Scene:
+    """Swaps the stand-ins of an exported scene for the real models, with the moves, turns and scales the script gave them."""
+    scene = trimesh.load(glb, force="scene", process=False)
+    found = set()
+    for key, geo in list(scene.geometry.items()):
+        name = str(getattr(getattr(geo.visual, "material", None), "name", "") or "")
+        m = re.match(r"forge_asset_(\d+)", name)
+        if not m:
+            continue
+        number = int(m.group(1))
+        uv, codes = getattr(geo.visual, "uv", None), _codes(number)
+        if uv is None or len(uv) != len(geo.vertices):            # cutting or joining it dropped the marks
+            raise ValueError(tr("a model used with asset() is not a clean solid, so it can be placed, turned and scaled, but not cut or joined"))
+        uv = np.asarray(uv)
+        which = np.argmin(np.abs(uv[:, None, 0] - codes[None, :, 0]), axis=1)
+        corners = np.asarray(trimesh.creation.box(bounds=models[number].bounds).vertices)
+        known = np.column_stack([corners[which], np.ones(len(which))])
+        move, *_ = np.linalg.lstsq(known, np.asarray(geo.vertices), rcond=None)
+        off = np.abs(known @ move - geo.vertices).max() / max(float(np.ptp(geo.vertices, axis=0).max()), 1e-9)
+        if off > 1e-3 or np.abs(uv[:, 0] - codes[which, 0]).max() > 1e-3 or len(geo.faces) != 12:
+            raise ValueError(tr("a model used with asset() is not a clean solid, so it can be placed, turned and scaled, but not cut or joined"))
+        real = models[number].copy()
+        t = np.eye(4)
+        t[:3] = move.T
+        real.apply_transform(t)
+        scene.geometry[key] = real
+        found.add(number)
+    if found != set(models):
+        raise ValueError(tr("a model used with asset() is not a clean solid, so it can be placed, turned and scaled, but not cut or joined"))
+    return scene
+
+
 def code_of(answer: str) -> str:
     blocks = re.findall(r"```[^\n`]*\n(.*?)```", answer, flags=re.S)
     return (max(blocks, key=len) if blocks else answer).strip()
@@ -55,6 +154,7 @@ class ScriptParams(PipelineParams):
     prompt: str = Field("", description="the object, or what to change in the input asset: \"wooden barrel with iron hoops\", "
                                         "\"make it taller and add a tap\"")
     code: str | None = Field(None, description="ready-made Sculta script (agents: read modeling_guide first); it is used as it is")
+    code_file: str | None = Field(None, description="instead of code: path of a text file with the script (long scripts)")
     unit: Literal["m", "cm", "mm"] = Field("m", description="unit of the numbers in the script; the model is always saved in meters")
     review: int = Field(1, ge=0, le=3, description="how many times the AI looks at the preview and improves the model (only with a "
                                                   "description)")
@@ -78,11 +178,17 @@ class Script(Pipeline):
         before = next((f.read_text(encoding="utf-8") for f in ctx.input_files("source") if f.name == SCRIPT), None)
         if ctx.input is not None and before is None:
             raise ValueError(tr("this model was not made from a script: only models made with this tool can be changed here"))
-        if not params.code and not params.prompt.strip():
+        given = (params.code or "").strip()
+        if params.code_file:
+            path = Path(params.code_file)
+            if not path.is_file() or path.stat().st_size > 1_000_000:
+                raise ValueError(tr("the script file was not found or is too large: {path}", path=path))
+            given = path.read_text(encoding="utf-8-sig").strip()
+        if not given and not params.prompt.strip():
             raise ValueError(tr("describe the object or send a script"))
         with tempfile.TemporaryDirectory(prefix="forge-script-") as tmp:
-            if params.code:
-                code, out = params.code.strip(), Path(tmp)
+            if given:
+                code, out = given, Path(tmp)
                 ctx.progress(0.3, tr("building the model"))
                 report = self._build(ctx, code, out, params)
             else:
@@ -99,12 +205,21 @@ class Script(Pipeline):
         ctx.meta["prompt"] = params.prompt or (ctx.input.prompt if ctx.input is not None else None)
         ctx.meta["extra"] = jsonable({"stats": {"after": g.mesh_stats(g.load_mesh(ctx.version_dir / "model.glb"))},
                                       "script": {"engine": f"sculta {sculta.VERSION}", "parts": sorted(report.get("parts") or {}),
-                                                 "warnings": report.get("warnings") or [], "summary": report.get("text", "")}})
+                                                 "copies": report.get("copies") or {}, "warnings": report.get("warnings") or [], "summary": report.get("text", "")}})
+        if report.get("uses"):
+            ctx.meta["extra"]["uses"] = report["uses"]
         return [*files, OutputFile(source, "source", "text/plain"), write_report(ctx, report)]
 
     def _build(self, ctx: Context, code: str, out: Path, params: ScriptParams) -> dict[str, Any]:
-        report = sculta.build(code, out, unit=params.unit, smooth=params.smooth, cancel=ctx._cancel)
+        ready, uses, later = bring_assets(ctx, code, out, params.unit)
+        report = sculta.build(ready, out, unit=params.unit, smooth=params.smooth, cancel=ctx._cancel, models=bool(uses))
+        report["uses"] = uses
+        if later:
+            g.save_mesh(put_back(out / "model.glb", later), out / "model.glb")
+            g.preview_sheet(g.load_mesh(out / "model.glb")).save(out / "preview.png")
         ctx.log(report.get("text", "").strip())
+        if report["copies"]:
+            ctx.log("copies: " + ", ".join(f"{n} x{k}" for n, k in report["copies"].items()))
         return report
 
     def _write(self, ctx: Context, params: ScriptParams, before: str | None, tmp: Path) -> tuple[str, Path, dict[str, Any]]:

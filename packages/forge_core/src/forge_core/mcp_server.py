@@ -7,35 +7,93 @@ Generation results include an image thumbnail so the agent can see what was crea
 from __future__ import annotations
 
 import asyncio
+import functools
+import inspect
 import io
 import json
+import logging
+import threading
 from pathlib import Path
 from typing import Any
 
-from mcp.server.mcpserver import Image, MCPServer
+from mcp import MCPError
+from mcp.server.mcpserver import Context, Image, MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 
 from .i18n import tr
 from .config import get_settings
-from .pipeline import get_registry
+from .pipeline import Cancelled, get_registry
 from .project import ProjectRegistry, Style
 
 
+class JobFailed(RuntimeError):
+    """A job ended with an error; the message is the one of the job."""
+
+
 def _run(project, pipeline: str, params: dict[str, Any], *, asset: str | None = None, name: str | None = None,
-         tags: list[str] | None = None, on_log=None, folder: str | None = None, category: str | None = None):
+         tags: list[str] | None = None, on_log=None, folder: str | None = None, category: str | None = None,
+         on_progress=None, cancel: threading.Event | None = None):
     """Runs the pipeline in a subprocess, like the server: each job loads the current code (the MCP process lives for the
     agent's session and would keep the code from when it opened) and a native crash does not take MCP down."""
     from .worker import WorkerRequest, describe_exit, run_isolated
 
     res = run_isolated(WorkerRequest(str(project.root), pipeline, params, asset, name, tags or [], None, folder, category),
-                       on_log=on_log)
+                       on_log=on_log, on_progress=on_progress, cancel=cancel)
     if res.ref is None:
         if res.reserved:  # worker died midway: collect the incomplete version
             project.store.sweep_incomplete(only=res.reserved)
-        raise RuntimeError(res.error or tr("worker failure ({describe_exit})", describe_exit=describe_exit(res.exitcode)))
+        if res.cancelled:
+            raise Cancelled()
+        raise JobFailed(res.error or tr("worker failure ({describe_exit})", describe_exit=describe_exit(res.exitcode)))
     return project.store.get(res.ref)
 
 
-mcp = MCPServer(
+def _reason(e: Exception) -> str:
+    """What the agent reads: our own errors already are sentences; others keep their type."""
+    text = str(e).strip()
+    if isinstance(e, Cancelled):
+        return tr("the job was cancelled")
+    if isinstance(e, KeyError) and len(e.args) == 1:
+        text = str(e.args[0])
+    if not text:
+        return type(e).__name__
+    plain = isinstance(e, (JobFailed, ValueError, KeyError, FileNotFoundError)) or type(e).__module__.startswith("forge_")
+    return text if plain else f"{type(e).__name__}: {text}"
+
+
+class ForgeMCP(MCPServer):
+    """An MCP server hides what an exception says unless it is a ToolError; here the agent needs it to correct the call."""
+
+    def tool(self, *args: Any, **kw: Any):
+        register = super().tool(*args, **kw)
+
+        def decorate(fn):
+            if inspect.iscoroutinefunction(fn):
+                @functools.wraps(fn)
+                async def call(*a: Any, **k: Any) -> Any:
+                    try:
+                        return await fn(*a, **k)
+                    except (ToolError, ResourceError, MCPError):
+                        raise
+                    except Exception as e:
+                        logging.getLogger("forge.mcp").info("%s failed", fn.__name__, exc_info=True)
+                        raise ToolError(_reason(e)) from e
+            else:
+                @functools.wraps(fn)
+                def call(*a: Any, **k: Any) -> Any:
+                    try:
+                        return fn(*a, **k)
+                    except (ToolError, ResourceError, MCPError):
+                        raise
+                    except Exception as e:
+                        logging.getLogger("forge.mcp").info("%s failed", fn.__name__, exc_info=True)
+                        raise ToolError(_reason(e)) from e
+            register(call)
+            return fn
+        return decorate
+
+
+mcp = ForgeMCP(
     "asset-forge",
     instructions=(
         "Asset Forge generates and edits 2D/3D assets, audio (SFX, music, retro sounds), VFX (shaders, particles) "
@@ -46,7 +104,8 @@ mcp = MCPServer(
         "variation pass asset='<new-slug>'). Organize with folders/categories (list_folders, organize_assets). For "
         "demanding results use advanced generation (list_refiners, refine_start, refine_review): generate, evaluate "
         "the previews and ask for adjustments until it is good. The project style is applied automatically by the "
-        "pipelines; describe only the content in the prompt. VFX: you can write the shader yourself (vfx.shader with "
+        "pipelines; describe only the content in the prompt. Long jobs: run_pipeline with wait=0 (or run_batch) answers with a "
+        "job_id, then job_status waits for it. VFX: you can write the shader yourself (vfx.shader with "
         "code = GLSL 'vec4 effect(vec2 uv)' + uniform_defs; the server compiles it and returns the error per line) "
         "or the particle system (vfx.particles with definition = JSON). Audio: audio.sfx/audio.music need the models "
         "downloaded; audio.retro (sfxr) and audio.edit run on CPU. 3d.cloud_* spend credits of the user's paid Meshy or "
@@ -62,7 +121,11 @@ mcp = MCPServer(
         "with map.godot, map.unity, map.unreal or map.tiled. "
         "Hard-surface 3D (props, furniture, architecture, mechanical parts): model it yourself, exactly and without a GPU: "
         "modeling_guide -> run_pipeline 3d.script with code = the script -> look at the preview, fix and run again with "
-        "input_asset (new version). Organic shapes: 3d.image_to_3d. "
+        "input_asset (new version); asset('slug') in the script uses a model of the project. Organic shapes: 3d.image_to_3d; describe "
+        "how many pieces there are and where each one is, not only the number, and use `remove` for things the character is holding. "
+        "Fixing a model without generating again: 3d.cut (take a piece off), 3d.flatten (remove a lump the AI invented), 3d.recolor "
+        "and 2d.recolor (one color, try preview_only first). 2d.contact_sheet puts versions side by side to choose. Unreal: export "
+        "with 3d.fbx (purpose unreal_static: front, pivot and sockets) or 3d.unreal_kit for a scene of repeated pieces. "
         "Before generating a common object, material or sky, look for a free ready-made one with library_search and add it with "
         "library_add; generate only what is missing. license_report lists the sources, licenses and credits of a project."
     ),
@@ -109,10 +172,15 @@ def _with_preview(project, av, include_image: bool = True) -> list[Any]:
     if is_nsfw(project):  # 18+ project: the agent does not receive images
         include_image = False
         out.append("(18+ project: previews are not sent to the agent; see them in the UI)")
+    if (av.extra or {}).get("ip_terms"):
+        from . import ip_terms
+
+        out.append(ip_terms.warning(av.extra["ip_terms"]))
     if include_image:
         pv = av.preview()
         if pv:
-            img = _thumb(project.store.file_path(av, pv))
+            # sheets with several views need more pixels to be judged
+            img = _thumb(project.store.file_path(av, pv), 896 if av.modality == "3d" or av.pipeline == "2d.contact_sheet" else 512)
             if img:
                 out.append(img)
     return out
@@ -164,13 +232,51 @@ def list_pipelines(modality: str | None = None) -> list[dict[str, Any]]:
     return [p.describe() for p in reg.pipelines.values() if not modality or p.modality == modality]
 
 
+def _job(project, pipeline: str, params: dict[str, Any], asset: str | None = None, name: str | None = None,
+         tags: list[str] | None = None, folder: str | None = None, category: str | None = None, retry_of: str | None = None):
+    request = {"project": project.slug, "pipeline": pipeline, "params": params, "asset": asset, "name": name, "tags": tags,
+               "retry_of": retry_of}
+    return request, lambda r: _run(project, pipeline, params, asset=asset, name=name, tags=tags, on_log=r.log.append,
+                                   on_progress=r.log.progress, cancel=r.cancel, folder=folder, category=category)
+
+
+async def _result(job_id: str, wait: float, ctx: Context | None, include_image: bool) -> list[Any]:
+    """Waits up to `wait` seconds telling the progress; the asset when it ended, the state of the job otherwise."""
+    from . import mcp_jobs
+
+    loop = asyncio.get_running_loop()
+
+    def news(value: float, message: str) -> None:
+        if ctx is not None:
+            asyncio.run_coroutine_threadsafe(ctx.report_progress(round(100 * value, 1), 100, message or None), loop)
+
+    ended = await asyncio.to_thread(mcp_jobs.wait, job_id, max(0.0, wait), news)
+    r = mcp_jobs.get(job_id)
+    if ended and r is not None:
+        if r.error is not None:
+            raise r.error
+        return _with_preview(_projects().resolve(mcp_jobs.status(job_id)["project"]), r.asset, include_image)
+    state = mcp_jobs.status(job_id)
+    if state["status"] == "done" and state.get("result"):
+        p = _projects().resolve(state["project"])
+        return [json.dumps(state, ensure_ascii=False, indent=2), *_with_preview(p, p.store.get(state["result"]), include_image)]
+    if state["status"] in ("queued", "running"):
+        state["next"] = "still working: call job_status with this job_id to wait for it, or cancel_job to stop it"
+    return [json.dumps(state, ensure_ascii=False, indent=2)]
+
+
 @mcp.tool(name="run_pipeline", structured_output=False)
 async def run_pipeline_tool(project: str, pipeline: str, params: dict[str, Any] | None = None,
                             asset: str | None = None, name: str | None = None,
                             tags: list[str] | None = None, include_image: bool = True,
-                            folder: str | None = None, category: str | None = None) -> list[Any]:
+                            folder: str | None = None, category: str | None = None, wait: float = 1500,
+                            ctx: Context | None = None) -> list[Any]:
     """Runs a pipeline (e.g. "2d.text2d") and returns the new version (files + thumbnail).
     params follows the schema from list_pipelines; params.input_asset = "slug" or "slug@v003" uses an asset as input.
+
+    LONG JOBS: wait = seconds to stay in the call. wait=0 answers at once with a job_id; when the time is over the job goes on and
+    the answer is its job_id too. Follow it with job_status, stop it with cancel_job. If your program gives up on a call, the job
+    is still running: find it with list_jobs instead of starting it again. Jobs end when this agent session closes.
 
     WHERE THE RESULT IS SAVED:
     - Pipelines with same_asset=true (2d.edit, 2d.enhance, 2d.remove_bg, 2d.pixelize, 2d.anim_edit...) save by
@@ -181,14 +287,72 @@ async def run_pipeline_tool(project: str, pipeline: str, params: dict[str, Any] 
     - Pipelines with same_asset=false (text2d, image2d, animate, view...) always create a new asset; `asset` only
       chooses the name (if the slug already exists, it becomes a new version of it).
     folder/category organize the asset (default: inherits from the input)."""
-    from .jobstore import record_direct_run
+    from . import mcp_jobs
 
     p = _projects().resolve(project)
-    av = await asyncio.to_thread(
-        record_direct_run, "mcp", p.slug, pipeline, params or {}, asset, name, tags,
-        lambda logs: _run(p, pipeline, params or {}, asset=asset, name=name, tags=tags, on_log=logs.append,
-                          folder=folder, category=category))
-    return _with_preview(p, av, include_image)
+    job, = mcp_jobs.start([_job(p, pipeline, params or {}, asset, name, tags, folder, category)])
+    return await _result(job.id, wait, ctx, include_image)
+
+
+@mcp.tool()
+def run_batch(project: str, runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Queues several pipeline runs at once and answers right away with a job_id for each: many pieces of a set, seeds of an
+    image, scripts of a level kit. They run one after the other; one that fails does not stop the others. Each run:
+    {"pipeline": "...", "params": {...}, "asset": "slug", "name", "tags", "folder", "category"} (as in run_pipeline).
+    Follow them with job_status."""
+    from . import mcp_jobs
+
+    p = _projects().resolve(project)
+    known = {"pipeline", "params", "asset", "name", "tags", "folder", "category"}
+    if not runs:
+        raise ValueError(tr("the list of runs is empty"))
+    for i, run in enumerate(runs):
+        if not run.get("pipeline") or set(run) - known:
+            raise ValueError(tr("run {n}: needs pipeline and accepts only {names}", n=i + 1, names=", ".join(sorted(known))))
+        get_registry().get(run["pipeline"])
+    jobs = mcp_jobs.start([_job(p, r["pipeline"], r.get("params") or {}, r.get("asset"), r.get("name"), r.get("tags"), r.get("folder"),
+                                r.get("category")) for r in runs])
+    return [{"job_id": j.id, "pipeline": r["pipeline"], "asset": r.get("asset")} for j, r in zip(jobs, runs)]
+
+
+@mcp.tool(structured_output=False)
+async def job_status(job_id: str | list[str], wait: float = 0, include_image: bool = True, ctx: Context | None = None) -> list[Any]:
+    """State of a job from run_pipeline, run_batch, the UI or the CLI: progress, last log lines and, when it is done, the asset
+    with its preview. wait = seconds to wait for it to end (up to 1500). With a list of ids: a summary of each, without pictures,
+    waiting for all of them."""
+    from . import mcp_jobs
+
+    wait = min(wait, mcp_jobs.WAIT)
+    if isinstance(job_id, list):
+        end = asyncio.get_running_loop().time() + wait
+        for j in job_id:
+            left = end - asyncio.get_running_loop().time()
+            if left > 0:
+                await _wait(j, left, ctx)
+        return [json.dumps([mcp_jobs.status(j) for j in job_id], ensure_ascii=False, indent=2)]
+    return await _result(job_id, wait, ctx, include_image)
+
+
+async def _wait(job_id: str, seconds: float, ctx: Context | None) -> None:
+    from . import mcp_jobs
+
+    loop = asyncio.get_running_loop()
+    await asyncio.to_thread(mcp_jobs.wait, job_id, seconds, lambda v, m: ctx and asyncio.run_coroutine_threadsafe(
+        ctx.report_progress(round(100 * v, 1), 100, m or None), loop))
+
+
+@mcp.tool()
+def cancel_job(job_id: str) -> dict[str, Any]:
+    """Stops a job started in this session with run_pipeline or run_batch."""
+    from . import mcp_jobs
+
+    if not mcp_jobs.cancel(job_id):
+        state = mcp_jobs.status(job_id)
+        if state["status"] in ("queued", "running"):
+            raise ValueError(tr("this job belongs to another program: cancel it where it was started"))
+        return state
+    mcp_jobs.wait(job_id, 20)
+    return mcp_jobs.status(job_id)
 
 
 @mcp.tool()
@@ -204,9 +368,11 @@ def list_jobs(project: str | None = None, failed_only: bool = False, limit: int 
 
 @mcp.tool(structured_output=False)
 async def retry_job(job_id: str, params: dict[str, Any] | None = None, new_seed: bool = False,
-                    include_image: bool = True) -> list[Any]:
-    """Repeats a job from the history with the same parameters; `params` overrides fields; new_seed=True generates a variation."""
-    from .jobstore import default_store, record_direct_run
+                    include_image: bool = True, wait: float = 1500, ctx: Context | None = None) -> list[Any]:
+    """Repeats a job from the history with the same parameters; `params` overrides fields; new_seed=True generates a variation.
+    wait: as in run_pipeline."""
+    from . import mcp_jobs
+    from .jobstore import default_store
 
     old = default_store().get(job_id)
     if not old:
@@ -216,12 +382,8 @@ async def retry_job(job_id: str, params: dict[str, Any] | None = None, new_seed:
     if new_seed:
         merged.pop("seed", None)
     p = _projects().resolve(req["project"])
-    av = await asyncio.to_thread(
-        record_direct_run, "mcp", p.slug, req["pipeline"], merged, req.get("asset"), req.get("name"), req.get("tags"),
-        lambda logs: _run(p, req["pipeline"], merged, asset=req.get("asset"), name=req.get("name"),
-                          tags=req.get("tags"), on_log=logs.append),
-        job_id)
-    return _with_preview(p, av, include_image)
+    job, = mcp_jobs.start([_job(p, req["pipeline"], merged, req.get("asset"), req.get("name"), req.get("tags"), retry_of=job_id)])
+    return await _result(job.id, wait, ctx, include_image)
 
 
 @mcp.tool()
@@ -299,11 +461,12 @@ def tag_asset(project: str, ref: str, tags: list[str], name: str | None = None, 
 def modeling_guide(topic: str = "") -> str:
     """The language of 3d.script (Sculta), to model 3D objects by writing a script: no Blender, no GPU. Read it once without a
     topic; "patterns" shows how to build detailed objects. Topics: patterns, deform, curves, uv, remesh, scene, stdlib, limits.
-    Then: run_pipeline("3d.script", {"code": "<script>"}, asset="<name>"); every named part is exported, z is up, the model stands on
+    Then: run_pipeline("3d.script", {"code": "<script>"}, asset="<name>") (or code_file with a path; asset("slug") inside the script uses
+    a model of the project); every named part is exported, z is up, the model stands on
     z=0. An invalid script fails with the reason. Look at the preview and refine 2-3 times, sending the complete script with input_asset."""
     from forge_3d import sculta
 
-    return sculta.spec(topic)
+    return sculta.spec(topic) if topic else f"{sculta.GUIDE}\n{sculta.spec()}"
 
 
 @mcp.tool()
@@ -646,19 +809,21 @@ def library_search(query: str = "", type: str = "", style: str = "", source: str
 
 @mcp.tool(structured_output=False)
 async def library_add(project: str, item: str, variant: str | None = None, name: str | None = None, folder: str | None = None,
-                      category: str | None = None, include_image: bool = True) -> list[Any]:
+                      category: str | None = None, include_image: bool = True, asset: str | None = None, wait: float = 1500,
+                      ctx: Context | None = None) -> list[Any]:
     """Downloads an item found with library_search and saves it as an asset of the project, with source and license recorded.
+    asset: slug of the new asset (default: made from `name`, or from the item when there is no name).
     variant: resolution or version ("1k", "2k", "4k", "1K-JPG"...); empty = a balanced one. A pack (type "pack") becomes one asset
     per piece, in `folder`. A pack the user already downloaded as a .zip goes through run_pipeline library.import_pack
-    (params.file). A material can cover a model with run_pipeline library.apply_material."""
-    from .jobstore import record_direct_run
+    (params.file). A material can cover a model with run_pipeline library.apply_material. wait: as in run_pipeline."""
+    from . import mcp_jobs
+    from .project import slugify
 
     p = _projects().resolve(project)
     params = {"item": item, "variant": variant, "folder": folder or ""}
-    av = await asyncio.to_thread(
-        record_direct_run, "mcp", p.slug, "library.add", params, None, name, ["library"],
-        lambda logs: _run(p, "library.add", params, name=name, tags=["library"], on_log=logs.append, folder=folder, category=category))
-    return _with_preview(p, av, include_image)
+    slug = asset or (p.store.unique_slug(slugify(name)) if name else None)
+    job, = mcp_jobs.start([_job(p, "library.add", params, slug, name, ["library"], folder, category)])
+    return await _result(job.id, wait, ctx, include_image)
 
 
 @mcp.tool()

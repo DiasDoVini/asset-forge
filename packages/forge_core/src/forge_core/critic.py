@@ -53,6 +53,7 @@ How to evaluate:
 - Compare the result with the brief, the references and each acceptance criterion. Be specific and visual (what is wrong, where, in which views).
 - score from 0 to 10. Accept (verdict="accept") when the result meets the brief in a way that is usable in a game; do not chase perfection the tools cannot reach.
 - verdict="revise": adjust from the current result (use "$current" as input). verdict="restart": the current result is a dead end; generate again from the references ("$reference"/"$references") with different parameters or prompt.
+- Originality: when the result looks like a known character, creature, logo or product of somebody else's game, film, comic or brand and the brief did not ask for that license, say so in issues, name what it resembles and ask for changes in silhouette, colors and emblem.
 - Choose ONE next action from the catalog, the one most likely to fix the most serious problems. Do not repeat an action that already failed the same way; change parameters, seed or strategy.
 - params_json must follow the action's schema. Accepted placeholders: "$current", "$best", "$reference", "$references".
 - Prompts and instructions inside the params in English (generation models understand them better); summary and issues in {language}, short and actionable."""

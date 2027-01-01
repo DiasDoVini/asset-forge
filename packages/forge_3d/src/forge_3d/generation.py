@@ -12,6 +12,7 @@ import threading
 import numpy as np
 from forge_2d.graphs import Graph
 from forge_core import ComfyClient, ComfyError, Context, comfy_supervisor
+from forge_core.i18n import tr
 from PIL import Image
 
 DEFAULT_MODELS = {
@@ -44,8 +45,9 @@ def comfy_for(ctx: Context, configured: str | None = None) -> ComfyClient:
 TRELLIS_MODELS = Path(__file__).resolve().parents[4] / "comfy" / "instance-trellis" / "ComfyUI" / "models"
 
 
-def trellis_for(ctx: Context, configured: str | None = None) -> ComfyClient:
+def trellis_for(ctx: Context, configured: str | None = None, start: bool = False) -> ComfyClient:
     """The TRELLIS.2 ComfyUI instance: project 3d.trellis_url, FORGE_COMFY_URL_TRELLIS, then the supervised one (:8190).
+    ``start``: bring the local one up when it is installed but stopped (``started_here`` is then set on the client).
 
     For the local instance, the official DINOv3 weights must be in place: otherwise ComfyUI-Trellis2 would
     download an unofficial mirror of that gated model on its own."""
@@ -61,8 +63,16 @@ def trellis_for(ctx: Context, configured: str | None = None) -> ComfyClient:
         client = ComfyClient(url, timeout=1800, cancel_event=getattr(ctx, "_cancel", threading.Event()))
         if client.ping():
             return client
-    raise ComfyError("the TRELLIS.2 ComfyUI is not running. Install/start it with: powershell -File comfy/install_trellis.ps1 "
-                     "then comfy/start_trellis.ps1 (port 8190)")
+    inst = comfy_supervisor.get("trellis")
+    cancel = getattr(ctx, "_cancel", threading.Event())
+    if start and local and inst.installed:
+        comfy_supervisor.ensure(inst, ctx.log, cancel.is_set)
+        client = ComfyClient(inst.url, timeout=1800, cancel_event=cancel)
+        client.started_here = True
+        return client
+    raise ComfyError(tr("the TRELLIS.2 ComfyUI is not running (port {port}). Start it in Options > ComfyUI or with: powershell -File "
+                        "comfy/start_trellis.ps1. Not installed yet: powershell -File comfy/install_trellis.ps1. Or choose the "
+                        "generator hunyuan3d-2.1", port=inst.port))
 
 
 def free_memory(url: str) -> None:
@@ -75,11 +85,12 @@ def free_memory(url: str) -> None:
         pass
 
 
-def trellis_image_to_mesh(image_name: str, seed: int, *, resolution: int = 1024, texture: bool = False,
+def trellis_image_to_mesh(image_name: str | list[str], seed: int, *, resolution: int = 1024, texture: bool = False,
                           texture_size: int = 2048, max_faces: int = 500_000, steps: int = 12,
                           guidance: float = 7.5, cascade: bool = False, prefix: str = "forge/3d/trellis") -> tuple[Graph, dict[str, str]]:
     """TRELLIS.2-4B (ComfyUI-Trellis2 nodes): RGBA image -> mesh, optionally textured (PBR baked to a texture).
 
+    ``image_name``: one image, or the front followed by other sides of the same subject (up to 4): the model then sees them all.
     ``resolution``: 512 (fast), 1024, 1536 (cascade from 512 -> 1024/1536, the high-quality path).
     ``cascade``: reach 1024 from 512 as well, instead of directly: far less video memory for compact subjects.
     Returns (graph, {"mesh": save node[, "textured": save node]}). The meshes are Y-up GLBs facing +Z.
@@ -88,9 +99,13 @@ def trellis_image_to_mesh(image_name: str, seed: int, *, resolution: int = 1024,
     pipe = g("Trellis2LoadModel", modelname="microsoft/TRELLIS.2-4B", backend="sdpa", device="cuda", low_vram=True,
              keep_models_loaded=False, conv_backend="flex_gemm", sparse_backend="xformers", use_reconviagen=False,
              pixal3d_multiview=False)
-    img = g("Trellis2LoadImageWithTransparency", image=image_name)
-    pre = g("Trellis2PreProcessImage", image=img[2], padding=10, remove_background=False, max_size=1024)
-    cond = g("Trellis2ImageCondGenerator", pipeline=pipe, image=pre, max_views=1)
+    names = [image_name] if isinstance(image_name, str) else list(image_name)[:4]
+    pre = None
+    for name in names:
+        img = g("Trellis2LoadImageWithTransparency", image=name)
+        one = g("Trellis2PreProcessImage", image=img[2], padding=10, remove_background=False, max_size=1024)
+        pre = one if pre is None else g("ImageBatch", image1=pre, image2=one)
+    cond = g("Trellis2ImageCondGenerator", pipeline=pipe, image=pre, max_views=len(names))
     sampling = dict(verbose=False, dino_substeps=4, dino_foundation_cap=1.0)
     sparse = g("Trellis2SparseGenerator", pipeline=cond[2], image_cond=cond[0], seed=seed, sparse_structure_steps=steps,
                sparse_structure_guidance_strength=guidance, sparse_structure_guidance_rescale=0.01,

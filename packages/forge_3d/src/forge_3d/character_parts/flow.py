@@ -50,6 +50,11 @@ class BodySpec(PartSpec):
     outfit: str | None = Field(None, description="the clothes that stay on the body, in words (helps when a removed item hid part of them)")
     hair_up: bool = Field(False, description=(
         "for long hair: pin it up on the body reference, so it does not merge with the shoulders (the detailed head keeps the real hairstyle)"))
+    back: Literal["draw", "guess"] = Field("draw", description=(
+        "what is behind: draw = a picture of the back is made from the body reference and used for the 3D model, which otherwise invents things "
+        "there (a backpack because of two straps); guess = only the front is used"))
+    side_views: dict[Literal["back", "left", "right"], str] = Field(default_factory=dict, description=(
+        "your own pictures of the other sides of the body, in the pose of the body reference (asset or file); left = its own left side"))
 
 
 class ItemSpec(BaseModel):
@@ -67,6 +72,10 @@ QUALITY = {
     "high": {"ref_steps": 8, "head": (1024, True, 80_000, 4096), "body": (1536, False, 80_000, 4096), "item": (1024, True, 20_000, 2048)},
     "draft": {"ref_steps": 4, "head": (512, False, 40_000, 2048), "body": (1024, True, 40_000, 2048), "item": (512, False, 10_000, 1024)},
 }
+
+
+#: sampling steps of the 3D generator. Not part of what makes a step outdated: characters finished with fewer stay finished
+STEPS = {"high": 25, "draft": 12}
 
 
 class CharacterPartsParams(PipelineParams):
@@ -203,10 +212,10 @@ def config_of(step: str, p: CharacterPartsParams, concept: str | None) -> dict[s
     return {
         "concept": lambda: {"prompt": p.prompt, "n": p.concepts},
         "head_ref": lambda: {**p.head.model_dump(exclude_defaults=True), "worn": worn, "steps": q["ref_steps"], "from": concept if not p.head.portrait else None},
-        "body_ref": lambda: {**p.body.model_dump(exclude_defaults=True), "off": taken_off(p), "steps": q["ref_steps"], "from": concept},
+        "body_ref": lambda: {**p.body.model_dump(exclude_defaults=True, exclude={"back", "side_views"}), "off": taken_off(p), "steps": q["ref_steps"], "from": concept},
         "item_ref": lambda: {**item.model_dump(include={"description", "name", "in_concept", "asset"}), "held": SLOT_VIEW.get(item.slot),
                              "steps": q["ref_steps"], "from": concept},
-        "head_3d": lambda: {"q": q["head"]}, "body_3d": lambda: {"q": q["body"]}, "item_3d": lambda: {"q": q["item"]},
+        "head_3d": lambda: {"q": q["head"]}, "body_3d": lambda: {"q": q["body"], **p.body.model_dump(exclude_defaults=True, include={"back", "side_views"})}, "item_3d": lambda: {"q": q["item"]},
         "assembly": lambda: {"cape": p.cape.model_dump() if p.cape else None, "fit": p.head_fit.model_dump(exclude_defaults=True), "height": p.height,
                              "items": [(slug_of(i.name), i.slot, i.placement.model_dump(exclude_defaults=True)) for i in p.items if not i.skip]},
         "finish": lambda: {"animations": p.animations.model_dump(exclude_defaults=True), "lods": p.lods},
@@ -410,14 +419,24 @@ class CharacterParts(Pipeline):
             part = kind.split("_")[0]
             source = b.steps[f"{part}_ref" + (f":{which}" if which else "")].asset
             if _is_mesh(ctx, source):
-                return source
+                if _has_colors(ctx, source):
+                    return source
+                if part != "body" or not b.concept:
+                    ctx.log(tr("warning: {asset} has no texture, so this part will be gray: give it one first with 3d.texture_ai", asset=source))
+                    return source
+                ctx.log(tr("{asset} has no texture: painting it from the concept", asset=source))
+                painted = nested("3d.texture_ai", {"input_asset": source, "source_image": b.concept, "seed": seed % 2**31}, "body")
+                return painted
             resolution, cascade, faces, texture = q[part]
             height = {"head": 0.4, "body": p.height or 1.8, "item": 0.6}[part]
+            sides = dict(p.body.side_views) if part == "body" else {}
+            if part == "body" and p.body.back == "draw" and "back" not in sides:
+                sides["back"] = nested("2d.view", {"input_asset": source, "view": "back", "subject": "character", "seed": seed % 2**31}, "body-back")
             self._free_images(ctx)
             return nested("3d.image_to_3d", {
-                "input_asset": source, "generator": "trellis2", "target_faces": faces, "seed": seed % 2**31, "height": height,
+                "input_asset": source, "generator": "trellis2", "side_views": sides, "target_faces": faces, "seed": seed % 2**31, "height": height,
                 "fix_depth_tilt": False,
-                "trellis": {"resolution": resolution, "texture": True, "texture_size": texture, "cascade": cascade}}, which or part)
+                "trellis": {"resolution": resolution, "texture": True, "texture_size": texture, "cascade": cascade, "steps": STEPS[p.quality]}}, which or part)
         if kind == "assembly":
             return nested("3d.character_assemble", {
                 "input_asset": b.steps["body_3d"].asset, "head": b.steps["head_3d"].asset, "head_fit": p.head_fit.model_dump(),
@@ -495,6 +514,18 @@ def _stack(images: list) -> Any:
         out.paste(i, (0, y))
         y += i.height
     return out
+
+
+def _has_colors(ctx: Context, ref: str) -> bool:
+    from forge_core.runner import resolve_input
+
+    from .. import geometry as g
+
+    av, path = resolve_input(ctx.project, ref)
+    files = ctx.project.store.files_of(av, "primary") if av else [path]
+    mesh = g.load_mesh(next(f for f in files if f.suffix.lower() in g.MESH_EXTENSIONS))
+    plain = getattr(getattr(mesh.visual, "material", None), "baseColorFactor", None)      # low-poly models color each piece, without a texture
+    return g.pbr.maps_of(mesh) is not None or mesh.visual.kind in ("vertex", "face") or (plain is not None and min(plain[:3]) < 250)
 
 
 def _is_mesh(ctx: Context, ref: str) -> bool:

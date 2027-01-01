@@ -4,13 +4,15 @@ Used directly by the CLI/MCP and, inside a thread, by the server's JobManager.
 """
 from __future__ import annotations
 
+import difflib
 import shutil
 import threading
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, get_args
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
+from . import ip_terms
 from .i18n import tr
 from .assets import AssetVersion, parse_ref
 from .pipeline import Context, Pipeline, PipelineParams, get_registry
@@ -27,7 +29,34 @@ def validate_params(pipeline: Pipeline, params: dict[str, Any] | PipelineParams)
     try:
         return pipeline.Params.model_validate(params or {})
     except ValidationError as e:
-        raise PipelineError(tr("invalid parameters for {id}:\n{e}", id=pipeline.id, e=e)) from None
+        raise PipelineError(tr("invalid parameters for {id}:\n{e}", id=pipeline.id, e=explain(e, pipeline.Params))) from None
+
+
+def explain(e: ValidationError, model: type[BaseModel]) -> str:
+    """One line per problem: the field, what is wrong with it, what came and what is accepted."""
+    lines = []
+    for err in e.errors(include_url=False):
+        where = ".".join(str(x) for x in err["loc"]) or "params"
+        if err["type"] == "extra_forbidden":
+            owner: Any = model
+            for step in err["loc"][:-1]:
+                f = owner.model_fields.get(str(step)) if isinstance(owner, type) and issubclass(owner, BaseModel) else None
+                inner = [t for t in (f.annotation, *get_args(f.annotation)) if isinstance(t, type) and issubclass(t, BaseModel)] if f else []
+                owner = inner[0] if inner else None
+            names = list(owner.model_fields) if owner is not None else []
+            near = difflib.get_close_matches(str(err["loc"][-1]), names, 1, 0.6)
+            line = tr("{field}: there is no such parameter", field=where)
+            if near:
+                line += " " + tr("(did you mean {name}?)", name=near[0])
+            if names:
+                line += ". " + tr("Accepted: {names}", names=", ".join(names))
+        elif err["type"] == "missing":
+            line = tr("{field}: required", field=where)
+        else:
+            got = repr(err.get("input"))
+            line = f"{where}: {err['msg']} ({tr('received {value}', value=got if len(got) < 120 else got[:117] + '...')})"
+        lines.append("- " + line)
+    return "\n".join(lines)
 
 
 def resolve_input(project: Project, ref: str | None) -> tuple[AssetVersion | None, Path | None]:
@@ -89,7 +118,7 @@ def run_pipeline(
     store = project.store
     if asset:
         slug = slugify(asset)
-    elif pipeline.same_asset and input_av is not None:
+    elif pipeline.edits_input(p) and input_av is not None:
         slug = input_av.slug
     else:
         slug = store.unique_slug(pipeline.default_slug(p))
@@ -101,8 +130,15 @@ def run_pipeline(
                   input=input_av, input_path=input_path, comfy_url=comfy_url,
                   _on_log=on_log, _on_progress=on_progress, _cancel=cancel or threading.Event())
     try:
+        risky = ip_terms.check(p.model_dump(mode="json"))
+        if risky:
+            ctx.log(ip_terms.warning(risky))
         outputs = pipeline.run(ctx, p)
         ctx.check_cancelled()
+        outputs = [*outputs, *get_registry().preview(ctx.meta.get("modality", pipeline.modality), vdir, outputs,
+                                                     ctx.meta.get("kind", pipeline.kind), ctx.log)]
+        if risky:
+            ctx.meta.setdefault("extra", {})["ip_terms"] = risky
         if check_nsfw(project):  # local visual check before writing anything
             from .safety import verify_outputs
 
@@ -111,7 +147,7 @@ def run_pipeline(
             verify_outputs([o.path for o in outputs], on_log)
         meta = dict(ctx.meta)
         extra = meta.pop("extra", {})
-        if pipeline.same_asset and input_av is not None and slug != input_av.slug:
+        if pipeline.edits_input(p) and input_av is not None and slug != input_av.slug:
             extra.setdefault("base", input_av.ref)  # derived variation written as a separate asset
         av = store.finalize(
             slug, version, [(o.path, o.role, o.mime) for o in outputs],

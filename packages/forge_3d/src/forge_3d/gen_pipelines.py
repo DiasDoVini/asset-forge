@@ -76,6 +76,9 @@ class _MeshGenParams(PipelineParams):
     keep_raw: bool = Field(True, description="also keep the dense surface before simplification (highres.glb, role=source): "
                            "source of normal maps and of 3d.from_raw")
     height: float | None = Field(None, gt=0, description="scale so the model is this tall in project units (default: project 3d.default_height)")
+    orient: Literal["auto", "as_image", "long_axis_x"] = Field("auto", description=(
+        "where the model points. long_axis_x: its length along X with the thin end (barrel, blade, tip) to +X and its top up, the same "
+        "for every weapon. as_image: as drawn. auto: long_axis_x for weapons (asset type or category), as_image for the rest"))
     fix_depth_tilt: bool = Field(True, description="thin elongated objects (staffs, swords) that come out leaning toward "
                                  "the camera are stood back into the image plane")
 
@@ -133,34 +136,49 @@ def _default_generator(ctx: Context, cfg) -> str:
         return "hunyuan3d-2.1"
 
 
+def _is_weapon(ctx: Context, params: _MeshGenParams) -> bool:
+    if getattr(params, "asset_type", None) == "weapon":
+        return True
+    if ctx.input is None:
+        return False
+    drawn = (ctx.input.params or {}).get("asset_type") or (ctx.input.extra or {}).get("asset_type")
+    return drawn == "weapon" or ctx.project.store.get_meta(ctx.input.slug).category == "weapon"
+
+
 def _image_to_mesh(ctx: Context, client, image: Image.Image, mask: Image.Image | None, params: _MeshGenParams,
                    seed: int, span: tuple[float, float],
                    side_views: dict[str, tuple[Image.Image, Image.Image | None]] | None = None) -> list[OutputFile]:
     """Shared tail of image/text -> 3D: prep, Hunyuan3D, cleanup, scale, write files.
 
-    ``side_views`` (left/back/right images of the same subject) switch to Hunyuan3D 2.0 multi-view."""
+    ``side_views`` (left/back/right images of the same subject) are read together by TRELLIS.2; with Hunyuan3D they switch to
+    its 2.0 multi-view model."""
     cfg = settings(ctx)
     models = _models(ctx)
     subject_path = ctx.version_dir / "input.png"
     extra_files: list[OutputFile] = []
     generator = params.generator or cfg.generator or _default_generator(ctx, cfg)
     textured = None
-    if generator == "trellis2" and side_views:
-        ctx.log("side views need the Hunyuan3D multi-view model: using it instead of TRELLIS.2")
-        generator = "hunyuan3d-2.1"
     if generator == "trellis2":
         prepare_subject(image, mask).save(subject_path)
         # TRELLIS.2 wants the cut-out subject with real transparency, not composited on white
         rgba_path = ctx.version_dir / "input_rgba.png"
         prepare_subject(image, mask, keep_alpha=True).save(rgba_path)
-        client = trellis_for(ctx, cfg.trellis_url)
+        client = trellis_for(ctx, cfg.trellis_url, start=True)
         ctx.log(f"TRELLIS.2: {client.url}")
         # a textured mesh must not be decimated afterwards (UV seams split it open): TRELLIS reduces it to the
         # budget before texturing; untextured output stays dense and goes through our own simplification
         budget = cfg.poly_budget if params.target_faces is None else params.target_faces
         opts = params.trellis
         max_faces = budget if opts.texture and budget else 500_000
-        uploaded = client.upload_image(rgba_path)
+        uploaded = [client.upload_image(rgba_path)]
+        for side in ("back", "left", "right"):               # the model sees the other sides as well, instead of inventing them
+            if side in (side_views or {}):
+                path = ctx.version_dir / f"view_{side}.png"
+                prepare_subject(*side_views[side], keep_alpha=True).save(path)
+                uploaded.append(client.upload_image(path))
+                extra_files.append(OutputFile(path, "source", "image/png"))
+        if side_views:
+            ctx.log(f"multi-view: front, {', '.join(side_views)}")
 
         def trellis_graph(resolution: int, cascade: bool):
             return trellis_image_to_mesh(uploaded, seed, resolution=resolution, texture=opts.texture,
@@ -171,7 +189,7 @@ def _image_to_mesh(ctx: Context, client, image: Image.Image, mask: Image.Image |
         lighter = [(1024, True)] if opts.resolution == 1536 or (opts.resolution == 1024 and not opts.cascade) else []
         lighter += [(512, False)] if opts.resolution > 512 else []
         save_id = saves["mesh"]
-        model_name, workflow = "TRELLIS.2-4B", f"trellis2-{opts.resolution}"
+        model_name, workflow = "TRELLIS.2-4B", f"trellis2-{opts.resolution}" + ("-mv" if side_views else "")
         extra_files.append(OutputFile(rgba_path, "source", "image/png"))
     elif side_views:
         if models["hunyuan3d_mv"] not in client.models("checkpoints"):
@@ -227,6 +245,8 @@ def _image_to_mesh(ctx: Context, client, image: Image.Image, mask: Image.Image |
         if saves.get("dense") in by_node:
             dense = trimesh.load(io.BytesIO(_fetch(client, by_node[saves["dense"]])), file_type="glb", force="mesh")
 
+    if getattr(client, "started_here", False):   # nobody had it running: give the video memory back
+        free_memory(client.url)
     ctx.progress(b, "cleaning up")
     reconstruct = generator != "trellis2" and params.hunyuan.reconstruct
     if textured is not None:
@@ -241,6 +261,13 @@ def _image_to_mesh(ctx: Context, client, image: Image.Image, mask: Image.Image |
         mesh, tilt = g.remove_depth_tilt(mesh)
         if tilt:
             ctx.log(f"elongated object leaning {tilt:.0f}° in depth: rotated back into the image plane")
+    if params.orient == "long_axis_x" or (params.orient == "auto" and _is_weapon(ctx, params)):
+        mesh, turn = g.long_axis_to_x(mesh)
+        if dense is not None:
+            dense.apply_transform(turn["matrix"])
+        if turn["turned"]:
+            ctx.log("turned to the standard position: length along X, thin end to +X"
+                    + ("" if turn["sure"] else " (both ends are alike: check the preview; to flip it, 3d.transform with rotate_deg [0, 180, 0])"))
     if dense is None:
         dense = mesh.copy()  # what simplification starts from: the detail source for normal maps
     if len(dense.faces) > 500_000:  # plenty for normal maps, half the file size of Hunyuan's ~1M-face surface
@@ -292,8 +319,13 @@ class ImageTo3DParams(_MeshGenParams):
     side_views: dict[Side, str] = Field(default_factory=dict, description=(
         "extra images of the same subject by side, the input image being the front: "
         '{"left": "slug@v002" | file, "back": ..., "right": ...}. "left" = its own left side (it faces '
-        'the left of the image), "right" = its right side (faces the right of the image). Any subset; uses '
-        "Hunyuan3D 2.0 multi-view (better hidden sides and proportions, less detail than 2.1 from one image)"))
+        'the left of the image), "right" = its right side (faces the right of the image). Any subset; the generator sees '
+        "them, so hidden sides and proportions follow the pictures instead of a guess (TRELLIS.2 reads all of them; Hunyuan3D switches "
+        "to its 2.0 multi-view model, with less detail). They must show the same subject in the same pose"))
+    remove: list[str] = Field(default_factory=list, description=(
+        "things in the picture that must not become part of the model, e.g. [\"the rifle in his hands\", \"the cape\"]: they are erased "
+        "from the image first (Qwen-Image-Edit) and what was behind is completed. To have the item as its own model, run "
+        "3d.character_ref with part item, or 3d.image_to_3d on a picture of it alone"))
     strip_outline: bool = Field(True, description="remove a sticker-style outline/halo around the subject "
                                 "(it would become geometry); only acts when one is detected")
 
@@ -302,7 +334,7 @@ class ImageTo3D(Pipeline):
     id = "3d.image_to_3d"
     title = "Image → 3D"
     description = ("Build a 3D mesh from an image with the chosen method (TRELLIS.2 or Hunyuan3D 2.1), optionally with "
-                   "left/back/right views of the same subject (Hunyuan3D 2.0 multi-view). Background removed and subject "
+                   "left/back/right views of the same subject. Background removed and subject "
                    "centered automatically.")
     resources = {"gpu"}
     kind = "mesh"
@@ -340,12 +372,36 @@ class ImageTo3D(Pipeline):
             return image, mask
 
         ctx.progress(0.02, "preparing images")
-        image, mask = cutout(files[0])
+        source = files[0]
+        if params.remove:
+            source = self._without(ctx, source, params)
+        image, mask = cutout(source)
         sides = {side: cutout(_resolve_image_path(ctx, ref)) for side, ref in params.side_views.items() if ref}
         files = _image_to_mesh(ctx, client, image, mask, params, _seed(params.seed), span=(0.1, 0.95),
                                side_views=sides)
+        if params.remove:
+            files.append(OutputFile(source, "source", "image/png"))
         mark_base(ctx)
         return files
+
+    @staticmethod
+    def _without(ctx: Context, path: Path, params: ImageTo3DParams) -> Path:
+        """The picture with the unwanted things erased."""
+        from forge_2d import graphs, imaging
+        from forge_2d.pipelines import _ensure_comfy, _models as models_2d, _run, _upload
+
+        what = ", ".join(w.strip().rstrip(".") for w in params.remove if w.strip())
+        image = _open(path)
+        _ensure_comfy(ctx)
+        instruction = (f"Remove {what}. Complete naturally what was hidden behind, with open empty hands when something was being held. Keep "
+                       "the subject, its pose, design, colors, size and position exactly the same. Plain white background.")
+        ctx.log(f"erasing from the image: {what}")
+        graph, img_id, _ = graphs.qwen_edit(instruction, [_upload(ctx, imaging.flatten(image), "src.png")], _seed(params.seed), 4,
+                                            models=models_2d(ctx.style("2d")), megapixels=1.0, remove_bg=False)
+        out = _run(ctx, graph, [img_id], span=(0.02, 0.08), label="erasing from the image")[img_id]
+        dest = ctx.version_dir / "input_clean.png"
+        out.convert("RGB").save(dest)
+        return dest
 
 
 # ---- 3d.text_to_3d --------------------------------------------------------------

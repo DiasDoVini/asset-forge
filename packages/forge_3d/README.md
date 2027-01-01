@@ -10,7 +10,7 @@ Run everything from the monorepo root: `uv run forge ...`. Every pipeline writes
 | id | GPU | input | output | what it does |
 |---|---|---|---|---|
 | `3d.text_to_3d` | yes | – | new asset | prompt → concept image in the project style (Z-Image Turbo) → mesh (Hunyuan3D 2.1) |
-| `3d.image_to_3d` | yes | image | new asset `<slug>-3d` | background removal + centering → mesh (Hunyuan3D 2.1). Optional `side_views` ({"left"/"back"/"right": asset or file}, input = front) switch to Hunyuan3D 2.0 multi-view; views are scaled to one common subject height. Views must be straight (exact front, sides at 90°; "left" = the subject's own left side, facing the left of the image). Sticker-style outlines are stripped from every image (`strip_outline`) |
+| `3d.image_to_3d` | yes | image | new asset `<slug>-3d` | background removal + centering → mesh (Hunyuan3D 2.1). Optional `side_views` ({"left"/"back"/"right": asset or file}, input = front) are read together by TRELLIS.2 (fewer invented parts on the back); with Hunyuan3D they switch to its 2.0 multi-view model; views are scaled to one common subject height. Views must be straight (exact front, sides at 90°; "left" = the subject's own left side, facing the left of the image). Sticker-style outlines are stripped from every image (`strip_outline`) |
 | `3d.edit` | – | mesh | new version | list of `ops` in Y-up viewer coordinates: `transform`, `cut`, `primitive` (box/cylinder/sphere/cone, add/subtract/intersect), `text` (emboss/engrave), `mirror` (mirror/symmetrize), `mesh` (combine another asset) |
 | `3d.ai_edit` | yes | generated mesh | new version | edits the asset's source image with Qwen-Image-Edit from an instruction and regenerates the mesh (same seed) |
 | `3d.unwrap` | – | mesh / animation | new version | automatic UV (xatlas) + texture keeping the current colors (per part on animation assets) |
@@ -29,9 +29,12 @@ Run everything from the monorepo root: `uv run forge ...`. Every pipeline writes
 | `3d.character_ref` | yes | concept image | image `<slug>-<part>-ref` | clean picture of the head, the body or one item, made for 3D generation |
 | `3d.character_assemble` | no | body mesh | mesh `<slug>-assembled` | places `head`, hides or blends the neck seam, matches skin tone, simulated `cape`, `items` by slot |
 | `3d.character_finish` | no | assembled character | animation asset `<slug>-character` | Unreal-named rig with cloth/weapon/prop bones, clips, `report.json`, previews, `SK_<Name>*.glb` with LODs |
-| `3d.simplify` | – | mesh | new version | quadric decimation, keeps UVs/texture |
+| `3d.simplify` | – | mesh | new version | quadric decimation, keeps UVs/texture; `bake` gives new UVs and paints the texture again for strong reductions |
 | `3d.lowpoly` | – | mesh | new asset `<slug>-lowpoly` | stylized low poly, flat colors sampled from the source, project palette |
 | `3d.repair` | – | mesh | new version | duplicates, non-manifold, floaters, holes, normals; `make_solid` for a watertight solid |
+| `3d.cut` | – | mesh | the piece (new asset) + `<slug>-rest` | plane or box cut; both sides closed, textures kept, own pivot for the piece |
+| `3d.flatten` | – | mesh | new version | presses a region down to the surface around it and repaints it: removes lumps the AI invented |
+| `3d.recolor` | – | textured mesh | new version | changes one hue of the texture, optionally only inside a box; `preview_only` shows the area first |
 | `3d.transform` | – | mesh | new version | scale / rotate / translate / pivot (bottom_center = stands on the ground) |
 | `3d.convert` | – | mesh | new version | glb, obj, stl, ply, 3mf |
 | `3d.print` | – | mesh | new asset `<slug>-print` | mm scale, watertight solid, auto-orientation, wall + build-volume checks → STL + 3MF + report |

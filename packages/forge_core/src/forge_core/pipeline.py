@@ -165,6 +165,10 @@ class Pipeline:
             return " ".join(words[:4])
         return self.id.split(".", 1)[-1]
 
+    def edits_input(self, params: PipelineParams) -> bool:
+        """Whether this run saves a new version of the input (see `same_asset`)."""
+        return self.same_asset
+
     def describe(self) -> dict[str, Any]:
         return {
             "id": self.id,
@@ -293,6 +297,8 @@ class Modality:
     exporters: list[Exporter] = field(default_factory=list)
     importers: list[Importer] = field(default_factory=list)
     refiners: list[Any] = field(default_factory=list)   # forge_core.refine.Refiner (advanced generation)
+    # (version folder, files, kind) -> extra files: draws the picture of an asset that came without one
+    previewer: Callable[[Path, list[OutputFile], str], list[OutputFile]] | None = None
 
 
 class Registry:
@@ -317,6 +323,19 @@ class Registry:
             self.importers[i.id] = i
         for r in modality.refiners:
             self.refiners[r.id] = r
+
+    def preview(self, modality: str, folder: Path, outputs: list[OutputFile], kind: str,
+                log: Callable[[str], None] | None = None) -> list[OutputFile]:
+        """Missing preview of a new asset; a picture that fails never loses the asset."""
+        m = self.modalities.get(modality)
+        if m is None or m.previewer is None:
+            return []
+        try:
+            return m.previewer(folder, outputs, kind)
+        except Exception as e:  # noqa: BLE001
+            if log:
+                log(tr("no preview: {error}", error=f"{type(e).__name__}: {e}"))
+            return []
 
     def importers_for(self, path: Path) -> list[Importer]:
         """Importers that handle the file, from highest to lowest priority."""

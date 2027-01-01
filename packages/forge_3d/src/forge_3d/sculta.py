@@ -5,7 +5,8 @@ program is a single file, so it is an optional download (Setup > Tools): one fix
 GitHub release and checked against the hash below before it is ever run.
 
 Looked for in FORGE_SCULTA, settings.json "3d.sculta_path" and ``<data folder>/tools/sculta/<version>``.
-Scripts come from language models, so they run with ``--no-fs`` (no reading of files) and a time limit.
+Scripts come from language models, so they run with ``--no-fs`` (no reading of files) and a time limit. A script that uses
+models of the project gets copies of them in its own temporary folder and can read nothing outside it.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import io
 import json
 import os
 import platform
+import re
 import subprocess
 import tarfile
 import tempfile
@@ -188,11 +190,13 @@ def spec(topic: str = "") -> str:
 
 
 def build(script: str, out_dir: Path, *, unit: Unit = "m", pivot: str = "base", smooth: float = 35, size: int = 1024,
-          timeout: float = 120, cancel: threading.Event | None = None) -> dict[str, Any]:
+          timeout: float = 120, cancel: threading.Event | None = None, models: bool = False) -> dict[str, Any]:
     """Runs a script and writes ``model.glb`` (every named part, Y-up) and ``preview.png`` (four views) to ``out_dir``.
 
-    Returns the engine's report: ``parts`` (measures and checks of each one), ``text``, ``warnings`` and ``lint``."""
-    args = ["eval", "--json", "--strict", "--critique", "--profile", "visual", "--no-fs", "--scene", "--unit", unit,
+    ``models``: the script loads files that were put in ``out_dir``; only that folder can be read.
+    Returns the engine's report: ``parts`` (measures and checks of each one), ``text``, ``warnings``, ``lint`` and ``copies``
+    ({piece: how many times it appears in the model})."""
+    args = ["eval", "--json", "--strict", "--critique", "--profile", "visual", *(["--fs-root", "."] if models else ["--no-fs"]), "--scene", "--unit", unit,
             "--pivot", pivot, "--smooth", str(smooth), "--out", "model.glb", "--render", "preview.png", "--view", "quad",
             "--size", str(size), "-"]
     code, out, err = _call(args, stdin=script, cwd=out_dir, timeout=timeout, cancel=cancel)
@@ -202,7 +206,47 @@ def build(script: str, out_dir: Path, *, unit: Unit = "m", pivot: str = "base", 
     except ValueError:
         report = {}
     if code != 0 or not report.get("ok"):
-        raise ScultaError(str(report.get("error") or report.get("text") or err.strip() or f"exit code {code}"))
+        raise ScultaError(with_hint(str(report.get("error") or report.get("text") or err.strip() or f"exit code {code}"), script))
     if not (out_dir / "model.glb").is_file():
         raise ScultaError(tr("the script did not create any part"))
+    report["copies"] = copies(out_dir / "model.glb")
     return report
+
+
+def copies(glb: Path) -> dict[str, int]:
+    """How many times each mesh of the file is placed, for the ones placed more than once."""
+    data = glb.read_bytes()
+    doc = json.loads(data[20:20 + int.from_bytes(data[12:16], "little")])
+    count: dict[int, int] = {}
+    for n in doc.get("nodes", []):
+        if "mesh" in n:
+            count[n["mesh"]] = count.get(n["mesh"], 0) + 1
+    return {doc["meshes"][m].get("name") or f"mesh {m}": n for m, n in count.items() if n > 1}
+
+
+GUIDE = """Using it in Asset Forge (these notes come from Asset Forge, the rest is the engine's own text):
+- at=(x,y,z) is the CENTER of a solid; z0=Z puts its BASE at that height. To stand something on the ground use z0=0.
+- Operations go after a piece with "|":  body = box(1,1,1,z0=0) | mat("steel",color=(0.6,0.6,0.65),metallic=1). A mat(...) or
+  move(...) alone on a line does nothing by itself and fails with "expected mesh". A line may continue after a final "|".
+- asset("slug") or asset("slug@v002") brings a 3D model of the project into the script, in the size it has, Z up:
+  _crate = asset("wooden-crate")   then   crates = inst(_crate, at=[(0,0,0),(2,0,0)], rot=[(0,0,0),(0,0,30)]). Copies made with inst()
+  share one mesh, also in the exported file (export 3d.unreal_kit keeps them as instances). Only 3d.script knows asset().
+- Long script? Save it to a file and pass code_file with its path instead of code. Several models: run_batch.
+- If you run the sculta program yourself: --camera and --aa cannot be used together.
+"""
+
+
+def with_hint(error: str, script: str) -> str:
+    """The engine's message, the line it talks about and, for frequent mistakes, how to fix it."""
+    m = re.match(r"line (\d+):", error)
+    lines = script.splitlines()
+    line = lines[int(m.group(1)) - 1].strip() if m and 0 < int(m.group(1)) <= len(lines) else ""
+    call = re.match(r"(?:\w+\s*=\s*)?([a-z_]+)\(", line)
+    hint = ""
+    if "expected mesh" in error and call:
+        hint = tr("{op}(...) changes a piece: write it after the piece with |, for example: body = box(1,1,1) | {op}(...)", op=call.group(1))
+    elif "expected op name after '|'" in error:
+        hint = tr("after | comes an operation, on the same line or on the next one")
+    elif "filesystem" in error or "import path" in error or "--no-fs" in error:
+        hint = tr('files cannot be read here: to use a model of the project write asset("name")')
+    return "\n".join(x for x in (error, line and f"> {line}", hint) if x)

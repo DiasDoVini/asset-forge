@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -10,7 +11,7 @@ import numpy as np
 import trimesh
 from forge_core.i18n import tr
 from forge_core import Exporter, ExportContext, ExportParams
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import geometry as g
 from .pipelines import Y_UP_TO_Z_UP, up_axis
@@ -206,16 +207,42 @@ class AnimationMediaExporter(Exporter):
         return [write_media(frames, ctx.out_dir / f"{ctx.asset.slug}-{p.name}.{p.format}", p.fps, p.loop)]
 
 
+class Socket(BaseModel):
+    """A named point where the game attaches something: muzzle, grip, magazine."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(..., pattern=r"^[A-Za-z0-9_]+$")
+    position: tuple[float, float, float] = Field(..., description="point of the model in meters (X, Y up, Z front), as in its preview")
+    rotation: tuple[float, float, float] = Field((0.0, 0.0, 0.0), description="degrees around X, Y and Z")
+
+
 class FbxParams(ExportParams):
-    purpose: Literal["animated", "auto_rig"] = Field(
+    purpose: Literal["animated", "auto_rig", "unreal_static"] = Field(
         "animated", description="animated: mesh, skeleton and every animation (Cascadeur, Unity, Maya); auto_rig: only the mesh in its rest pose, "
-                                "what Mixamo and AccuRIG ask for")
+                                "what Mixamo and AccuRIG ask for; unreal_static: one Static Mesh in centimeters with clean transforms. In Unreal, X is the "
+                                "model's X, Y is its front (Z) and Z is its height")
+    front: Literal["keep", "+x", "-x", "+z", "-z"] = Field("keep", description=(
+        "unreal_static: the side of the model that must point to +X in Unreal (characters and generated props face +z; weapons in the standard "
+        "position already point to +x)"))
+    pivot: Literal["keep", "center", "bottom_center"] | tuple[float, float, float] = Field(
+        "keep", description="unreal_static: origin of the mesh, or a point [x, y, z] of the model in meters")
+    sockets: list[Socket] = Field(default_factory=list, description="unreal_static: sockets created in the Static Mesh when it is imported")
+    texture_size: Literal[256, 512, 1024, 2048, 4096] | None = Field(None, description="reduce larger textures to this")
+    textures: Literal["embed", "alongside"] | None = Field(None, description=(
+        "embed: inside the FBX; alongside: PNG files next to it, named by their content, so parts cut from one model share one texture (keep "
+        "them in the same folder when importing). Empty: alongside for unreal_static, where Unreal links them by itself; embed for the rest (choose alongside for a character that goes to Unreal)"))
+
+    @model_validator(mode="after")
+    def _static_only(self):
+        if self.purpose != "unreal_static" and (self.front != "keep" or self.pivot != "keep" or self.sockets):
+            raise ValueError("front, pivot and sockets need purpose unreal_static")
+        return self
 
 
 class FbxExporter(Exporter):
     id = "3d.fbx"
     title = "FBX"
-    description = "FBX with embedded textures for Mixamo, AccuRIG, Cascadeur and other tools. Converted by the installed Blender."
+    description = ("FBX for Unreal Engine (static mesh with sockets), Mixamo, AccuRIG, Cascadeur and other tools. Converted by the installed "
+                   "Blender.")
     kinds = {"mesh", "animation"}
     Params = FbxParams
 
@@ -223,8 +250,44 @@ class FbxExporter(Exporter):
         from forge_core.bridge import blender
 
         out = ctx.out_dir / f"{ctx.asset.slug}.fbx"
-        blender.convert(_mesh_file(ctx), out, mesh_only=p.purpose == "auto_rig")
-        return [out]
+        options: dict = {"texture_size": p.texture_size,
+                         "textures": p.textures or ("alongside" if p.purpose == "unreal_static" else "embed")}
+        if p.purpose == "unreal_static":
+            options["static"] = {"name": unreal_name(ctx.asset.slug), "front": p.front, "pivot": p.pivot,
+                                 "sockets": [s.model_dump() for s in p.sockets]}
+        info = blender.convert(_mesh_file(ctx), out, mesh_only=p.purpose != "animated", **options)
+        return [out, *(ctx.out_dir / name for name in info.get("textures") or [])]
 
 
-EXPORTERS: list[Exporter] = [MeshExporter(), PrintKitExporter(), AnimationGlbExporter(), AnimationMediaExporter(), FbxExporter()]
+def unreal_name(slug: str) -> str:
+    return "SM_" + "".join(w[:1].upper() + w[1:] for w in re.split(r"[^A-Za-z0-9]+", slug) if w)
+
+
+class UnrealKitParams(ExportParams):
+    texture_size: Literal[256, 512, 1024, 2048, 4096] | None = Field(None, description="reduce larger textures to this")
+    folder: str = Field("", description="folder of the Unreal project, e.g. /Game/Props/Arena (default: /Game/AssetForge/<name>)")
+
+
+class UnrealKitExporter(Exporter):
+    id = "3d.unreal_kit"
+    title = "Unreal kit with placement"
+    description = ("For scenes with repeated pieces (3d.script with instances): one FBX per different piece, in centimeters, a layout.json with the "
+                   "place of every copy and a script that imports them and builds the scene in Unreal. Converted by the installed Blender.")
+    kinds = {"mesh"}
+    Params = UnrealKitParams
+
+    def run(self, ctx: ExportContext, p: UnrealKitParams) -> list[Path]:
+        from forge_core.bridge import blender
+
+        layout = ctx.out_dir / "layout.json"
+        folder = p.folder.rstrip("/") or f"/Game/AssetForge/{unreal_name(ctx.asset.slug)[3:]}"
+        if not re.fullmatch(r"/Game(/[A-Za-z0-9_]+)+", folder):
+            raise ValueError(tr("the Unreal folder must look like /Game/Props/Arena"))
+        info = blender.convert(_mesh_file(ctx), layout, mesh_only=True, texture_size=p.texture_size, textures="alongside",
+                               kit={"name": ctx.asset.slug, "folder": folder})
+        script = ctx.out_dir / "import_in_unreal.py"
+        script.write_text((Path(__file__).parent / "engine_scripts" / "unreal_kit.py").read_text(encoding="utf-8"), encoding="utf-8")
+        return [layout, script, *(ctx.out_dir / n for n in [*info["files"], *(info.get("textures") or [])])]
+
+
+EXPORTERS: list[Exporter] = [MeshExporter(), PrintKitExporter(), AnimationGlbExporter(), AnimationMediaExporter(), FbxExporter(), UnrealKitExporter()]

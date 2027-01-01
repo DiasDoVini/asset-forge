@@ -278,6 +278,37 @@ def start(inst: Instance, detached: bool = False) -> subprocess.Popen:
         cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags)
 
 
+START_WAIT = 240.0   # seconds an instance has to come up (it loads its nodes and libraries)
+
+
+def ensure(inst: Instance, log: Callable[[str], None] | None = None, cancelled: Callable[[], bool] | None = None,
+           timeout: float = START_WAIT) -> bool:
+    """Brings up a stopped instance because a job needs it, and waits until it answers. True when it was started here,
+    False when it already was up. Whether the supervisor keeps it up afterwards does not change."""
+    if ready(inst):
+        return False
+    if not inst.installed:
+        raise RuntimeError(tr("{title} is not installed. {install_hint}", title=inst.title, install_hint=inst.install_hint))
+    if not held(inst.name) and not port_open(inst.port):      # nobody is starting it already
+        update_control(inst.name, hold_until=time.time() + timeout)
+        start(inst, detached=True)
+    if log:
+        log(tr("starting {title} for this job; it takes about a minute", title=inst.title))
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cancelled is not None and cancelled():
+            from .pipeline import Cancelled
+
+            raise Cancelled()
+        if ready(inst):
+            update_control(inst.name, hold_until=0)
+            return True
+        time.sleep(1.5)
+    update_control(inst.name, hold_until=0)
+    last = log_tail(inst, 3).strip()
+    raise RuntimeError(tr("{title} did not start in {n} seconds. Last lines of its log: {last}", title=inst.title, n=round(timeout), last=last))
+
+
 def kill_tree(proc: subprocess.Popen) -> None:
     if proc.poll() is not None:
         return

@@ -110,7 +110,8 @@ def run_script(script: str | Path, args: dict[str, Any], *, timeout: float = 900
 
 
 def convert(src: Path, dst: Path, **options: Any) -> dict[str, Any]:
-    """Converts between model formats, with bones and animations. Destinations: .glb and .fbx."""
+    """Converts between model formats, with bones and animations. Destinations: .glb, .fbx, and a
+    layout.json with one .fbx per different mesh (option ``kit``)."""
     if src.suffix.lower() not in READS:
         raise BridgeError(tr("Blender does not open {ext} files", ext=src.suffix))
     info = run_script(SCRIPTS / "convert.py", {"src": str(src), "dst": str(dst), **options})

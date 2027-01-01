@@ -476,7 +476,49 @@ VIEWS: dict[str, str] = {
 }
 
 
+OBJECT_VIEWS: dict[str, str] = {
+    "front": "seen straight from its front",
+    "back": "seen straight from behind, its back side",
+    "right": "seen exactly from the side, its front pointing to the right",
+    "left": "seen exactly from the side, its front pointing to the left",
+    "front_right": "three-quarter view, its front turned to the right",
+    "front_left": "three-quarter view, its front turned to the left",
+    "back_right": "three-quarter view from behind, its front turned away to the right",
+    "back_left": "three-quarter view from behind, its front turned away to the left",
+}
+VIEW_INSTRUCTIONS = {
+    "character": ("Redraw this exact same character (identical design, outfit, colors, proportions and art style), full body, {view}. "
+                  "Same scale, neutral standing pose, plain white background."),
+    "object": ("Redraw this exact same object (identical design, parts, materials, colors, proportions and art style), {view}. Only the "
+               "object, alone: nobody holding it, no person, no hands, nothing added. Whole object visible, same scale, plain white background."),
+    "unknown": ("Redraw this exact same subject (identical design, colors, proportions and art style), {view}. Nothing added that the picture "
+                "does not show. Whole subject visible, same scale and pose, plain white background."),
+}
+PEOPLE, THINGS = {"character", "enemy"}, {"weapon", "item", "environment", "ui", "effect"}
+
+
+def subject_of(ctx: Context) -> str:
+    """character, object or unknown: from what the asset was drawn as, then from its category."""
+    store, av = ctx.project.store, ctx.input
+    for _ in range(12):
+        if av is None:
+            break
+        drawn = (av.extra or {}).get("asset_type") or (av.params or {}).get("asset_type")
+        if drawn in ("character", "creature"):
+            return "character"
+        if drawn in ("object", "icon", "ui", "effect", "weapon", "vehicle", "building"):
+            return "object"
+        try:
+            av = store.get(av.parent) if av.parent else None
+        except (FileNotFoundError, ValueError):
+            break
+    category = store.get_meta(ctx.input.slug).category if ctx.input is not None else None
+    return "character" if category in PEOPLE else "object" if category in THINGS else "unknown"
+
+
 class ViewParams(PipelineParams):
+    subject: Literal["auto", "character", "object"] = Field("auto", description=(
+        "object = weapon, prop, vehicle: drawn alone, without anyone holding it. auto = from how the asset was made and its category"))
     view: Literal[tuple(VIEWS)] = Field(..., description="direction: " + ", ".join(VIEWS))  # type: ignore[valid-type]
     prompt: str = Field("", description="extra adjustments")
     mirror_from: str | None = Field(None, description="instead of generating, mirrors another view (e.g. left from right)")
@@ -509,8 +551,9 @@ class View(Pipeline):
             dest = ctx.version_dir / ("sprite.png" if av and av.kind == "sprite" else "image.png")
             out.save(dest)
             return [OutputFile(dest, "primary")]
-        instr = (f"Redraw this exact same character (identical design, outfit, colors, proportions and art style), "
-                 f"full body, {VIEWS[p.view]}. Same scale, neutral standing pose, plain white background.")
+        what = p.subject if p.subject != "auto" else subject_of(ctx)
+        ctx.log(f"subject: {what}")
+        instr = VIEW_INSTRUCTIONS[what].format(view=(OBJECT_VIEWS if what == "object" else VIEWS)[p.view])
         if p.prompt:
             instr += f" {p.prompt.strip()}"
         _ensure_comfy(ctx)

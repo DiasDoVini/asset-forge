@@ -134,3 +134,49 @@ def test_unpack_checks_the_hash_and_writes_only_the_program(tmp_path):
     assert not dest.exists()
     sculta.unpack(archive, sculta.Release("a.zip", 1, hashlib.sha256(buf.getvalue()).hexdigest()), dest)
     assert dest.read_bytes() == b"program" and [p.name for p in dest.parent.iterdir()] == ["sculta.exe"]
+
+
+def test_script_from_a_file(project, engine, tmp_path):
+    f = tmp_path / "crate.scs"
+    f.write_text("body = box(1, 2, 1)", encoding="utf-8")
+    av = run_pipeline(project, "3d.script", {"code_file": str(f)})
+    assert "box(1, 2, 1)" in str(av.params) + str(av.extra) + "".join(
+        p.read_text(encoding="utf-8") for p in project.store.files_of(av) if p.suffix not in (".glb", ".png"))
+
+
+def test_stand_ins_take_the_real_model_back_but_not_when_cut(tmp_path):
+    import numpy as np
+    import trimesh
+
+    real = trimesh.creation.icosphere(2)
+    real.apply_scale((1, 2, 0.5))
+    box = script_pipelines.stand_in(real, 1)
+    turn = trimesh.transformations.rotation_matrix(0.5, [0, 1, 0]) @ np.diag([2, 2, 2, 1])
+    box.apply_transform(turn)
+    trimesh.Scene({"a": box}).export(tmp_path / "s.glb")
+    out = script_pipelines.put_back(tmp_path / "s.glb", {1: real}).to_geometry()
+    want = real.copy()
+    want.apply_transform(turn)
+    assert len(out.faces) == len(real.faces) and np.allclose(out.bounds, want.bounds, atol=1e-4)
+
+    bare = trimesh.creation.box()
+    bare.visual = trimesh.visual.TextureVisuals(material=box.visual.material)          # what a boolean leaves: no marks
+    trimesh.Scene({"a": bare}).export(tmp_path / "cut.glb")
+    with pytest.raises(ValueError, match="not cut or joined"):
+        script_pipelines.put_back(tmp_path / "cut.glb", {1: real})
+
+
+@pytest.mark.skipif(sculta.find() is None, reason="Sculta is not installed")
+@pytest.mark.parametrize("unit", ["m", "cm", "mm"])
+def test_project_models_keep_their_size_in_any_unit(project, tmp_path, unit):
+    import trimesh
+    from forge_3d import geometry as g
+
+    solid, rough = trimesh.creation.box((1, 2, 0.5)), trimesh.creation.icosphere(2)
+    rough.update_faces(list(range(5, len(rough.faces))))                                # open: goes in as a stand-in
+    for name, mesh in (("crate", solid), ("rock", rough)):
+        g.save_mesh(mesh, tmp_path / f"{name}.glb")
+        project.store.import_file(tmp_path / f"{name}.glb", slug=name, modality="3d", kind="mesh")
+        av = run_pipeline(project, "3d.script", {"code": f'x = asset("{name}")', "unit": unit}, asset=f"{name}-{unit}")
+        out = g.load_mesh(project.store.files_of(av, "primary")[0])
+        assert out.extents == pytest.approx(mesh.extents, abs=0.01)
